@@ -1,6 +1,11 @@
 import axios from 'axios'
 
-const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
+// Fall back to /api when VITE_API_BASE is empty (Docker builds default the ARG
+// to "") — `||` treats "" as unset so axios calls always go through the /api
+// prefix, which nginx strips. Bare /queue/… paths collided with SPA page routes
+// in nginx (query strings are stripped for location matching), so the UW and
+// Case queues rendered empty instead of proxying.
+const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
 export const api = axios.create({
   baseURL: API_BASE,

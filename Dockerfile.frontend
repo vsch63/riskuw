@@ -20,8 +20,11 @@ COPY frontend/package*.json ./
 RUN npm ci --frozen-lockfile
 
 # Copy source and build
-# VITE_API_BASE is injected at build time via --build-arg
-ARG VITE_API_BASE=
+# VITE_API_BASE is injected at build time via --build-arg. Default to /api so
+# axios calls go through the nginx /api/ proxy (which strips the prefix) instead
+# of bare /queue/… paths that collide with SPA page routes. An absolute URL
+# override (--build-arg VITE_API_BASE=http://host:8000) is still honored.
+ARG VITE_API_BASE=/api
 ENV VITE_API_BASE=$VITE_API_BASE
 
 COPY frontend/ ./
