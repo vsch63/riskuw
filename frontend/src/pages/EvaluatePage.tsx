@@ -1825,7 +1825,6 @@ export default function EvaluatePage() {
           {evalMode === 'single' && (
             <>
               <DecisionCard result={result} loading={submitting} appRef={appRef} />
-              <AIAssessmentPanel aiScore={aiResult} loading={aiLoading} />
             </>
           )}
 
@@ -2031,7 +2030,6 @@ export default function EvaluatePage() {
               )}
             </>
           )}
-        </div>
 
         {/* ── AI Assist Panel ── */}
         {result && (
@@ -2149,6 +2147,7 @@ export default function EvaluatePage() {
             )}
           </div>
         )}
+      </div>
       </div>
         </div>
       ),
