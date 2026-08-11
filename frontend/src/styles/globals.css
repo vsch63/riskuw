@@ -133,8 +133,12 @@ html, body, #root {
   border: 1px solid rgba(255,255,255,0.12) !important;
 }
 
-/* Scrollbar */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.22); }
+/* Scrollbar — visible on the dark theme (the 12%-opacity thumb was effectively
+   invisible, so scrollable panels like the Evaluate decision pane looked stuck).
+   Firefox ignores ::-webkit-scrollbar; the scrollbar-* properties cover it. */
+* { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.35) rgba(255,255,255,0.06); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: rgba(255,255,255,0.06); border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.35); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.55); }
+::-webkit-scrollbar-corner { background: transparent; }

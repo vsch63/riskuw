@@ -327,7 +327,7 @@ function DecisionCard({ result, loading, appRef }: {
   const rulesFired: RuleFired[] = result.rules_fired ?? []
 
   return (
-    <div style={{ height: '100%', overflow: 'hidden auto', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
       {/* Outcome hero */}
       <div style={{
         background: cfg.bg,

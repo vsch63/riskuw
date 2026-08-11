@@ -200,8 +200,15 @@ def test_smtp(body: TestEmail, current: CurrentUser):
 
 
 @router.post("/smtp/test-connection")
-def test_smtp_connection(current: CurrentUser):
-    """Test SMTP connection without sending email."""
+def test_smtp_connection(current: CurrentUser, body: Optional[SmtpSave] = None):
+    """Test SMTP connection without sending email.
+
+    When a body is sent (the SMTP form posts its current values), test THOSE
+    credentials — not a stale snapshot from smtp_config. Previously the body
+    was ignored, so "Test Connection" validated whatever was last saved: a user
+    typing a fresh app password saw success/failure against the OLD config and
+    was misled. Falls back to the DB config when called without a body.
+    """
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -210,6 +217,10 @@ def test_smtp_connection(current: CurrentUser):
         cur.close()
         cfg = {(r[0] if isinstance(r, tuple) else r["key"]): (r[1] if isinstance(r, tuple) else r["value"]) for r in rows}
         release(conn)
+
+        if body is not None:
+            for k, v in body.model_dump(exclude_none=True).items():
+                cfg[k] = "True" if v is True else "False" if v is False else str(v)
 
         import smtplib
         host = cfg.get("smtp_host", "")
