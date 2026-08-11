@@ -20,7 +20,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from deps import CurrentUser
 from api_key_auth import FlexibleAuth
@@ -1107,6 +1107,18 @@ class AIScoreRequest(BaseModel):
     # Pass UW decision context for richer AI assessment
     uw_outcome:           str   = ""
     net_debit_points:     int   = 0
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_blank_form_fields(cls, data):
+        """The Evaluate form posts blank numeric fields as empty strings, which
+        pydantic rejects for int/float types -> 422 -> the frontend swallows the
+        error and the XGBoost decision is never shown. Drop empty-string values
+        so blank fields fall back to their schema defaults (height/weight -> None,
+        age -> 35, systolic -> 120, etc.)."""
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if v != ""}
+        return data
 
 
 @router.post("/ai-score")
