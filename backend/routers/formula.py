@@ -66,7 +66,7 @@ class FormulaIn(BaseModel):
 
 class StepIn(BaseModel):
     seq_no:             int
-    operator:           str                # +  -  *  /  %  |  IF  ELSE  ENDIF
+    operator:           str                # +  -  *  /  %  >=  <=  >  <  !=  ==  |  IF  ELSE  ENDIF  GOTO
     factor:             float = 1.0
     parameter_type:     str                # USER_VALUE / AGE / ANNUAL_SALARY / SCHEME_MEMBER_COUNT / EMPLOYER_CODE / REFERENCE_TABLE
     user_value:         float | None = None

@@ -187,7 +187,7 @@ class ReferenceTable:
 @dataclass
 class FormulaStep:
     seq: int
-    operator: str  # ADD / SUBTRACT / MULTIPLY / DIVIDE / PERCENT / IF / ELSE / ENDIF
+    operator: str  # ADD / SUBTRACT / MULTIPLY / DIVIDE / PERCENT / GTE / LTE / GT / LT / NEQ / EQ / IF / ELSE / ENDIF / GOTO
     factor: Decimal
     parameter_source: str  # CONSTANT / INPUT_FIELD / REFERENCE_TABLE
     constant_value: Optional[Decimal] = None
@@ -320,6 +320,17 @@ class FormulaEngine:
                 i += 1
                 continue
 
+            if op == "GOTO":
+                # Jump to the step with the target seq_no (stored in factor as integer)
+                target_seq = int(step.factor)
+                for j, s in enumerate(steps):
+                    if s.seq == target_seq:
+                        i = j
+                        break
+                else:
+                    raise ValueError(f"GOTO target seq_no {target_seq} not found")
+                continue
+
             value = self._resolve_value(step, context)
             if value is None:
                 i += 1
@@ -423,6 +434,10 @@ class FormulaEngine:
             return val < rhs
         if op == "LTE":
             return val <= rhs
+        if op == "STARTS_WITH":
+            return isinstance(val, str) and isinstance(rhs, str) and val.startswith(rhs)
+        if op == "ENDS_WITH":
+            return isinstance(val, str) and isinstance(rhs, str) and val.endswith(rhs)
         return False  # unknown comparison op
 
     @staticmethod
@@ -477,6 +492,18 @@ class FormulaEngine:
             return result / contribution
         if operator == "PERCENT":
             return result * (contribution / Decimal(100))
+        if operator == "GTE":
+            return result >= contribution
+        if operator == "LTE":
+            return result <= contribution
+        if operator == "GT":
+            return result > contribution
+        if operator == "LT":
+            return result < contribution
+        if operator == "NEQ":
+            return result != contribution
+        if operator == "EQ":
+            return result == contribution
         raise ValueError(f"Unknown operator '{operator}'")
 
 

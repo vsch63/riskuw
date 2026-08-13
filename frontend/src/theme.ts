@@ -26,7 +26,7 @@ const darkTokens = {
 
 const lightTokens = {
   colorPrimary: '#00a387',
-  colorBgBase: '#f5f7fb',
+  colorBgBase: '#ffffff',
   colorBgContainer: '#ffffff',
   colorBgElevated: '#ffffff',
   colorBorder: 'rgba(15,23,42,0.12)',
@@ -52,20 +52,14 @@ const darkComponents = {
   Tag: { colorBgBase: 'transparent' },
 }
 
+// Light components: only override high-visibility ones; let AntD defaults handle the rest
 const lightComponents = {
   Button: { primaryColor: '#0f172a' },
-  Input: { colorBgContainer: '#f8fafc' },
-  InputNumber: { colorBgContainer: '#f8fafc' },
-  Select: { colorBgContainer: '#f8fafc', colorBgElevated: '#ffffff' },
-  DatePicker: { colorBgContainer: '#f8fafc', colorBgElevated: '#ffffff' },
-  Form: { labelColor: '#64748b', labelFontSize: 12 },
-  Collapse: { colorBgContainer: 'rgba(15,23,42,0.02)', headerBg: 'rgba(15,23,42,0.03)' },
   Table: {
     colorBgContainer: '#ffffff',
     headerBg: 'rgba(15,23,42,0.04)',
     rowHoverBg: 'rgba(0,212,170,0.08)',
   },
-  Tag: { colorBgBase: 'transparent' },
 }
 
 export function buildTheme(mode: 'dark' | 'light'): ThemeConfig {

@@ -28,8 +28,11 @@ const OPERATORS = [
   { value: '+', label: '+ Add' }, { value: '-', label: '− Subtract' },
   { value: '*', label: '× Times' }, { value: '/', label: '÷ Divide' },
   { value: '%', label: '% Percent' },   // running result *= operand/100
+  { value: '>=', label: '≥ GTE' }, { value: '<=', label: '≤ LTE' },
+  { value: '>', label: '> GT' }, { value: '<', label: '< LT' },
+  { value: '!=', label: '≠ NEQ' }, { value: '==', label: '= EQ' },
   { value: 'IF', label: 'IF (branch)' }, { value: 'ELSE', label: 'ELSE' },
-  { value: 'ENDIF', label: 'ENDIF' },
+  { value: 'ENDIF', label: 'ENDIF' }, { value: 'GOTO', label: 'GOTO (jump)' },
 ]
 const OP_META: Record<string, { label: string; color: string }> = {
   '+': { label: '+ Add',      color: 'blue' },
@@ -37,15 +40,23 @@ const OP_META: Record<string, { label: string; color: string }> = {
   '*': { label: '× Times',    color: 'green' },
   '/': { label: '÷ Divide',   color: 'green' },
   '%': { label: '% Percent',  color: 'orange' },
+  '>=': { label: '≥ GTE',     color: 'geekblue' },
+  '<=': { label: '≤ LTE',     color: 'geekblue' },
+  '>':  { label: '> GT',      color: 'geekblue' },
+  '<':  { label: '< LT',      color: 'geekblue' },
+  '!=': { label: '≠ NEQ',     color: 'geekblue' },
+  '==': { label: '= EQ',      color: 'geekblue' },
   IF:   { label: 'IF',    color: 'volcano' },
   ELSE: { label: 'ELSE',  color: 'purple' },
   ENDIF:{ label: 'ENDIF', color: 'cyan' },
+  GOTO: { label: 'GOTO',  color: 'magenta' },
 }
 const COMPARE_OPS = [
   { value: 'EQ', label: '= equals' }, { value: 'NEQ', label: '≠ not equal' },
   { value: 'GT', label: '> greater' }, { value: 'GTE', label: '≥ greater/equal' },
   { value: 'LT', label: '< less' }, { value: 'LTE', label: '≤ less/equal' },
   { value: 'BETWEEN', label: 'between' },
+  { value: 'STARTS_WITH', label: 'starts with' }, { value: 'ENDS_WITH', label: 'ends with' },
 ]
 // Condition clause builder constants
 const STRUCTURAL_OPS = new Set(['IF', 'ELSE', 'ENDIF'])

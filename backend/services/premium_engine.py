@@ -38,6 +38,12 @@ OPERATORS = {
     '*': lambda a, b: a * b,
     '/': lambda a, b: a / b if b != 0 else a,
     '%': lambda a, b: a * (b / 100),
+    '>=': lambda a, b: a >= b,
+    '<=': lambda a, b: a <= b,
+    '>': lambda a, b: a > b,
+    '<': lambda a, b: a < b,
+    '!=': lambda a, b: a != b,
+    '==': lambda a, b: a == b,
 }
 
 
