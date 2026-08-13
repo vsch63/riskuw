@@ -56,6 +56,8 @@ const COMPARE_OPS = [
   { value: 'GT', label: '> greater' }, { value: 'GTE', label: '≥ greater/equal' },
   { value: 'LT', label: '< less' }, { value: 'LTE', label: '≤ less/equal' },
   { value: 'BETWEEN', label: 'between' },
+  { value: 'IN', label: 'in' }, { value: 'NOT_IN', label: 'not in' },
+  { value: 'CONTAINS_ANY', label: 'contains' }, { value: 'NOT_CONTAINS_ANY', label: 'not contains' },
   { value: 'STARTS_WITH', label: 'starts with' }, { value: 'ENDS_WITH', label: 'ends with' },
 ]
 // Condition clause builder constants
@@ -91,6 +93,8 @@ const TYPE_COLOR: Record<string, string> = {
 // ─────────────────────────── Condition helpers (Phase B) ───────────
 const OP_TEXT: Record<string, string> = {
   EQ: '=', NEQ: '≠', GT: '>', GTE: '≥', LT: '<', LTE: '≤',
+  IN: '∈', NOT_IN: '∉', CONTAINS_ANY: '⊃', NOT_CONTAINS_ANY: '⊄',
+  STARTS_WITH: '⌈', ENDS_WITH: '⌋',
 }
 // Render a condition tree as a short human string (for the step table).
 function conditionText(c: any): string {
@@ -152,10 +156,14 @@ function ConditionBuilder({ value, onChange, depth = 0 }: any) {
                   <InputNumber size="small" style={{ width: 90 }} value={cl.max} placeholder="max"
                     onChange={(v) => updateClause(i, { max: v })} />
                 </>
+              ) : (['IN', 'NOT_IN', 'CONTAINS_ANY', 'NOT_CONTAINS_ANY'].includes(cl.op) ? (
+                <Input size="small" style={{ width: 200 }} value={Array.isArray(cl.value) ? cl.value.join(', ') : (cl.value || '')}
+                  placeholder="comma-separated values"
+                  onChange={(e) => updateClause(i, { value: e.target.value.split(',').map(v => v.trim()).filter(v => v) })} />
               ) : (
                 <Input size="small" style={{ width: 110 }} value={cl.value}
                   onChange={(e) => updateClause(i, { value: e.target.value })} />
-              )}
+              ))}
               <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => removeClause(i)} />
             </>
           )}
