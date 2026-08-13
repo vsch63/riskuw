@@ -40,7 +40,7 @@ const TYPE_META: Record<string, { icon: string; label: string; color: string }> 
   LAB:      { icon: '🧪', label: 'Lab / Diagnostics', color: '#34d399' },
   AML:      { icon: '🛡️', label: 'AML / Sanctions',   color: '#c084fc' },
   PHARMACY: { icon: '💊', label: 'Pharmacy DB',        color: '#f97316' },
-  DRIVING:  { icon: '🚗', label: 'Driving Record',     color: '#94a3b8' },
+  DRIVING:  { icon: '🚗', label: 'Driving Record',     color: 'var(--slate-400)' },
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -112,7 +112,7 @@ function ProviderConfigTab() {
   })
 
   const card: React.CSSProperties = {
-    background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)',
+    background: 'var(--alpha-02)', border: '1px solid var(--alpha-07)',
     borderRadius: 10, padding: '14px 18px', marginBottom: 10,
     display: 'flex', alignItems: 'center', gap: 16,
   }
@@ -121,7 +121,7 @@ function ProviderConfigTab() {
     <div>
       {countryF === 'ALL' && operatingCodes.length > 0 && (
         <div style={{ background: 'rgba(0,212,170,0.05)', border: '1px solid rgba(0,212,170,0.15)',
-          borderRadius: 8, padding: '8px 14px', marginBottom: 14, fontSize: 12, color: '#9ca3af' }}>
+          borderRadius: 8, padding: '8px 14px', marginBottom: 14, fontSize: 12, color: 'var(--slate-400)' }}>
           Showing providers for your tenant's operating countries
           ({operatingCodes.map((c: string) => COUNTRIES.find(x => x.code === c)?.flag).join(' ')}).
           Use the filter below to browse other countries (e.g. before adding a new region).
@@ -140,12 +140,12 @@ function ProviderConfigTab() {
       </div>
       {loading ? <Spin/> : Object.entries(byCountry).map(([country, groups]: any) => (
         <div key={country} style={{ marginBottom: 28 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0', marginBottom: 12,
-            paddingBottom: 8, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 12,
+            paddingBottom: 8, borderBottom: '1px solid var(--alpha-07)' }}>
             {countryFlag(country)} {countryName(country)}
           </div>
           {groups.map((g: any) => {
-            const meta = TYPE_META[g.type] || { icon: '🔌', label: g.type, color: '#94a3b8' }
+            const meta = TYPE_META[g.type] || { icon: '🔌', label: g.type, color: 'var(--slate-400)' }
             return (
               <div key={g.type} style={{ marginBottom: 16 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: meta.color, marginBottom: 8 }}>
@@ -154,7 +154,7 @@ function ProviderConfigTab() {
                 {g.items.map((p: any) => (
                   <div key={p.id} style={card}>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--slate-200)' }}>
                         {p.provider_name}
                         {p.is_mock && <Tag style={{ marginLeft: 8, fontSize: 10 }}>MOCK</Tag>}
                       </div>
@@ -287,16 +287,16 @@ export function VerificationPanel({
         <>
           {/* Completed checks */}
           {completed.map((r: any) => {
-            const meta = TYPE_META[r.integration_type] || { icon: '🔌', label: r.integration_type, color: '#94a3b8' }
+            const meta = TYPE_META[r.integration_type] || { icon: '🔌', label: r.integration_type, color: 'var(--slate-400)' }
             return (
               <div key={r.integration_type} style={{
-                background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.06)',
+                background: 'var(--alpha-02)', border: '1px solid var(--alpha-06)',
                 borderRadius: 8, padding: compact ? '8px 12px' : '12px 14px', marginBottom: 8,
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span>{meta.icon}</span>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: '#e2e8f0' }}>{meta.label}</span>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--slate-200)' }}>{meta.label}</span>
                     <Tag style={{ fontSize: 9 }}>{r.provider_code}</Tag>
                   </div>
                   <CheckCircleOutlined style={{ color: '#22c55e' }}/>
@@ -306,13 +306,13 @@ export function VerificationPanel({
                   <div style={{ marginTop: 8 }}>
                     {/* IDENTITY */}
                     {r.integration_type === 'IDENTITY' && (
-                      <div style={{ fontSize: 11, color: '#9ca3af' }}>
+                      <div style={{ fontSize: 11, color: 'var(--slate-400)' }}>
                         ✅ KYC Verified · Name: {r.kyc_name} · PAN: {r.kyc_pan} · Aadhaar: {r.kyc_aadhaar_masked}
                       </div>
                     )}
                     {/* CREDIT */}
                     {r.integration_type === 'CREDIT' && (
-                      <div style={{ fontSize: 11, color: '#9ca3af' }}>
+                      <div style={{ fontSize: 11, color: 'var(--slate-400)' }}>
                         Score: <strong style={{ color: r.credit_score >= 750 ? '#22c55e' : r.credit_score >= 650 ? '#fbbf24' : '#ef4444', fontSize: 13 }}>{r.credit_score}</strong>
                         {' '}({r.credit_bureau})
                         {(r.credit_flags?.length > 0) && (
@@ -329,18 +329,18 @@ export function VerificationPanel({
                       const abnormal = tests.filter((t: any) => t.flag !== 'NORMAL')
                       return (
                         <div style={{ fontSize: 11 }}>
-                          <div style={{ color: '#9ca3af' }}>
+                          <div style={{ color: 'var(--slate-400)' }}>
                             Order: {r.lab_order_ref} · {tests.length} tests · {abnormal.length} abnormal
                           </div>
                           <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                             {tests.map((t: any) => (
                               <div key={t.test} style={{
-                                background: t.flag === 'HIGH' ? 'rgba(239,68,68,0.1)' : t.flag === 'LOW' ? 'rgba(251,191,36,0.1)' : 'rgba(255,255,255,0.03)',
-                                border: `1px solid ${t.flag !== 'NORMAL' ? (t.flag === 'HIGH' ? 'rgba(239,68,68,0.3)' : 'rgba(251,191,36,0.3)') : 'rgba(255,255,255,0.06)'}`,
+                                background: t.flag === 'HIGH' ? 'rgba(239,68,68,0.1)' : t.flag === 'LOW' ? 'rgba(251,191,36,0.1)' : 'var(--alpha-03)',
+                                border: `1px solid ${t.flag !== 'NORMAL' ? (t.flag === 'HIGH' ? 'rgba(239,68,68,0.3)' : 'rgba(251,191,36,0.3)') : 'var(--alpha-06)'}`,
                                 borderRadius: 6, padding: '3px 8px', fontSize: 10,
                               }}>
-                                <span style={{ color: '#9ca3af' }}>{t.test}</span>
-                                {' '}<strong style={{ color: t.flag !== 'NORMAL' ? (t.flag === 'HIGH' ? '#ef4444' : '#fbbf24') : '#e2e8f0' }}>
+                                <span style={{ color: 'var(--slate-400)' }}>{t.test}</span>
+                                {' '}<strong style={{ color: t.flag !== 'NORMAL' ? (t.flag === 'HIGH' ? '#ef4444' : '#fbbf24') : 'var(--slate-200)' }}>
                                   {t.value}{t.unit}
                                 </strong>
                                 {t.flag !== 'NORMAL' && <span style={{ color: '#ef4444', marginLeft: 4 }}>▲</span>}
@@ -352,7 +352,7 @@ export function VerificationPanel({
                     })()}
                     {/* AML */}
                     {r.integration_type === 'AML' && (
-                      <div style={{ fontSize: 11, color: '#9ca3af' }}>
+                      <div style={{ fontSize: 11, color: 'var(--slate-400)' }}>
                         Status: <strong style={{ color: r.aml_status === 'CLEAR' ? '#22c55e' : '#ef4444' }}>{r.aml_status}</strong>
                         {(r.aml_flags?.length > 0) && (
                           <span style={{ marginLeft: 8 }}>
@@ -364,7 +364,7 @@ export function VerificationPanel({
                     )}
                     {/* PHARMACY / DRIVING */}
                     {(r.integration_type === 'PHARMACY' || r.integration_type === 'DRIVING') && (
-                      <div style={{ fontSize: 11, color: '#9ca3af' }}>
+                      <div style={{ fontSize: 11, color: 'var(--slate-400)' }}>
                         {r.notes}
                         {(r.aml_flags?.length > 0) && (
                           <div style={{ marginTop: 4 }}>
@@ -393,7 +393,7 @@ export function VerificationPanel({
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {pendingTypes.map((type: string) => {
-                  const meta = TYPE_META[type] || { icon: '🔌', label: type, color: '#94a3b8' }
+                  const meta = TYPE_META[type] || { icon: '🔌', label: type, color: 'var(--slate-400)' }
                   return (
                     <Button
                       key={type}
@@ -440,7 +440,7 @@ function VerificationHistoryTab() {
   const columns = [
     { title: Titled('Type', 'integration_type'), dataIndex:'integration_type', width:120,
       render:(v:string) => {
-        const m = TYPE_META[v] || { icon:'🔌', label:v, color:'#94a3b8' }
+        const m = TYPE_META[v] || { icon:'🔌', label:v, color:'var(--slate-400)' }
         return <span style={{ color:m.color }}>{m.icon} {v}</span>
       }},
     { title: Titled('Provider', 'provider_code'), dataIndex:'provider_code', width:140,
@@ -490,10 +490,10 @@ function VerificationHistoryTab() {
                   return (
                     <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
                       {tests.map((t:any) => (
-                        <div key={t.test} style={{ fontSize:11, background:'rgba(255,255,255,0.03)',
-                          border:'1px solid rgba(255,255,255,0.06)', borderRadius:6, padding:'4px 10px' }}>
+                        <div key={t.test} style={{ fontSize:11, background:'var(--alpha-03)',
+                          border:'1px solid var(--alpha-06)', borderRadius:6, padding:'4px 10px' }}>
                           <span style={{ color:'#6b7280' }}>{t.test}:</span>
-                          {' '}<strong style={{ color:t.flag!=='NORMAL'?'#ef4444':'#e2e8f0' }}>{t.value} {t.unit}</strong>
+                          {' '}<strong style={{ color:t.flag!=='NORMAL'?'#ef4444':'var(--slate-200)' }}>{t.value} {t.unit}</strong>
                           {' '}<span style={{ fontSize:9, color:t.flag!=='NORMAL'?'#ef4444':'#22c55e' }}>[{t.flag}]</span>
                         </div>
                       ))}
@@ -572,7 +572,7 @@ function RunVerificationTab() {
     finally { setRunning(false) }
   }
 
-  const meta = TYPE_META[type] || { icon: '🔌', label: type, color: '#94a3b8' }
+  const meta = TYPE_META[type] || { icon: '🔌', label: type, color: 'var(--slate-400)' }
   const availableCountries = tenantCtx?.available_countries || []
 
   // Types available for currently selected country
@@ -626,21 +626,21 @@ function RunVerificationTab() {
       )}
 
       {result && (
-        <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)',
+        <div style={{ background: 'var(--alpha-02)', border: '1px solid var(--alpha-07)',
           borderRadius: 10, padding: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
             <span style={{ fontSize: 20 }}>{meta.icon}</span>
-            <span style={{ fontSize: 15, fontWeight: 700, color: '#e2e8f0' }}>{meta.label}</span>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--slate-200)' }}>{meta.label}</span>
             <Tag color={result.status === 'COMPLETED' ? 'success' : 'error'}>{result.status}</Tag>
             {result.is_mock && <Tag style={{ fontSize: 10 }}>MOCK</Tag>}
           </div>
           <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 10 }}>
-            Request ref: <strong style={{ fontFamily: 'var(--font-mono,monospace)', color: '#9ca3af' }}>{result.request_ref}</strong>
+            Request ref: <strong style={{ fontFamily: 'var(--font-mono,monospace)', color: 'var(--slate-400)' }}>{result.request_ref}</strong>
             {' · '}Provider: {result.provider_code}
           </div>
           {/* Show key result fields */}
           {type === 'IDENTITY' && result.result?.kyc_verified !== undefined && (
-            <div style={{ fontSize: 12, color: '#9ca3af', marginBottom: 6 }}>
+            <div style={{ fontSize: 12, color: 'var(--slate-400)', marginBottom: 6 }}>
               KYC Verified: <strong style={{ color: result.result.kyc_verified ? '#22c55e' : '#ef4444' }}>
                 {result.result.kyc_verified ? '✅ Yes' : '❌ No'}
               </strong>
@@ -651,7 +651,7 @@ function RunVerificationTab() {
             </div>
           )}
           {result.result?.credit_score && (
-            <div style={{ fontSize: 12, color: '#9ca3af', marginBottom: 6 }}>
+            <div style={{ fontSize: 12, color: 'var(--slate-400)', marginBottom: 6 }}>
               Credit Score: <strong style={{ fontSize: 18, color: result.result.credit_score >= 750 ? '#22c55e' : result.result.credit_score >= 650 ? '#fbbf24' : '#ef4444' }}>
                 {result.result.credit_score}
               </strong>
@@ -659,7 +659,7 @@ function RunVerificationTab() {
             </div>
           )}
           {result.result?.aml_status && (
-            <div style={{ fontSize: 12, color: '#9ca3af', marginBottom: 6 }}>
+            <div style={{ fontSize: 12, color: 'var(--slate-400)', marginBottom: 6 }}>
               AML Status: <Tag color={result.result.aml_status === 'CLEAR' ? 'success' : 'error'}>{result.result.aml_status}</Tag>
             </div>
           )}
@@ -668,10 +668,10 @@ function RunVerificationTab() {
               <div style={{ color: '#6b7280', marginBottom: 6 }}>Lab Results:</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {result.result.lab_tests.map((t: any) => (
-                  <div key={t.test} style={{ fontSize: 10, background: t.flag !== 'NORMAL' ? 'rgba(239,68,68,0.1)' : 'rgba(255,255,255,0.03)',
-                    border: `1px solid ${t.flag !== 'NORMAL' ? 'rgba(239,68,68,0.3)' : 'rgba(255,255,255,0.06)'}`,
+                  <div key={t.test} style={{ fontSize: 10, background: t.flag !== 'NORMAL' ? 'rgba(239,68,68,0.1)' : 'var(--alpha-03)',
+                    border: `1px solid ${t.flag !== 'NORMAL' ? 'rgba(239,68,68,0.3)' : 'var(--alpha-06)'}`,
                     borderRadius: 6, padding: '3px 8px' }}>
-                    {t.test}: <strong style={{ color: t.flag !== 'NORMAL' ? '#ef4444' : '#e2e8f0' }}>{t.value}{t.unit}</strong>
+                    {t.test}: <strong style={{ color: t.flag !== 'NORMAL' ? '#ef4444' : 'var(--slate-200)' }}>{t.value}{t.unit}</strong>
                   </div>
                 ))}
               </div>
@@ -701,7 +701,7 @@ export default function IntegrationsPage() {
   return (
     <div style={{ padding: '32px 36px' }}>
       <div style={{ marginBottom: 24 }}>
-        <h1 style={{ fontWeight: 700, fontSize: 22, color: '#e2e8f0', margin: 0, letterSpacing: '-0.02em' }}>
+        <h1 style={{ fontWeight: 700, fontSize: 22, color: 'var(--slate-200)', margin: 0, letterSpacing: '-0.02em' }}>
           🔌 External Data Integrations
         </h1>
         <p style={{ color: '#6b7280', fontSize: 13, marginTop: 4, marginBottom: 0 }}>
@@ -709,7 +709,7 @@ export default function IntegrationsPage() {
         </p>
       </div>
       <Tabs defaultActiveKey="run" items={tabs}
-        tabBarStyle={{ borderBottom: '1px solid rgba(255,255,255,0.07)', marginBottom: 20 }}/>
+        tabBarStyle={{ borderBottom: '1px solid var(--alpha-07)', marginBottom: 20 }}/>
     </div>
   )
 }

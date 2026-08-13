@@ -216,8 +216,8 @@ export default function PdfBatchUploadTab({ onSubmitted }: Props) {
 
   // ── Render ──────────────────────────────────────────────────────────────────
   const card: React.CSSProperties = {
-    background: 'rgba(255,255,255,0.02)',
-    border: '1px solid rgba(255,255,255,0.07)',
+    background: 'var(--alpha-02)',
+    border: '1px solid var(--alpha-07)',
     borderRadius: 10, padding: '20px 24px', marginBottom: 16,
   }
   const secTitle: React.CSSProperties = {
@@ -256,7 +256,7 @@ export default function PdfBatchUploadTab({ onSubmitted }: Props) {
             onChange={e => handleFiles(e.target.files)}
           />
           <UploadOutlined style={{ fontSize: 32, color: '#00d4aa', marginBottom: 12 }}/>
-          <div style={{ fontSize: 14, color: '#e2e8f0', marginBottom: 4 }}>
+          <div style={{ fontSize: 14, color: 'var(--slate-200)', marginBottom: 4 }}>
             Drop proposal PDF files here or <span style={{ color: '#00d4aa' }}>click to browse</span>
           </div>
           <div style={{ fontSize: 12, color: '#6b7280' }}>
@@ -308,7 +308,7 @@ export default function PdfBatchUploadTab({ onSubmitted }: Props) {
                 render: (v: string, r: ExtractedRow) => (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <FileTextOutlined style={{ color: '#6b7280' }}/>
-                    <span style={{ fontSize: 12, color: '#e2e8f0',
+                    <span style={{ fontSize: 12, color: 'var(--slate-200)',
                       maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap' }} title={v}>{v}</span>
                   </div>
@@ -441,7 +441,7 @@ export default function PdfBatchUploadTab({ onSubmitted }: Props) {
             border: '1px solid rgba(0,212,170,0.15)',
             borderRadius: 8, padding: '12px 16px', marginBottom: 16,
           }}>
-            <div style={{ fontSize: 13, color: '#e2e8f0', marginBottom: 4 }}>
+            <div style={{ fontSize: 13, color: 'var(--slate-200)', marginBottom: 4 }}>
               📊 <strong>{successRows.length}</strong> documents ready ·{' '}
               {errorRows.length > 0 && <><strong style={{ color: '#f59e0b' }}>{errorRows.length}</strong> will be skipped · </>}
               Fields will be converted to CSV and submitted as a normal batch job

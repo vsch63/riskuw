@@ -68,6 +68,28 @@ def list_queue(
         release(conn)
 
 
+@router.get("/count")
+def queue_count(current: CurrentUser):
+    """Count of actionable (not yet decided) cases for the sidebar badge.
+    Declared BEFORE /{case_id} so the static path wins route matching."""
+    conn, release = _get_db()
+    try:
+        cur = conn.cursor()
+        tenant_id = current.tenant_id if current else "00000000-0000-0000-0000-000000000001"
+        cur.execute(
+            "SELECT COUNT(*) AS n FROM policy_admin_queue "
+            "WHERE tenant_id = %s "
+            "AND status IN ('UNPROCESSED','PENDING','IN_PROGRESS','IN_REVIEW')",
+            (tenant_id,),
+        )
+        row = cur.fetchone()
+        cur.close()
+        # Rows are dict-like in this app (see _row helper); COUNT(*) is aliased `n`
+        return {"pending": int(row["n"] or 0) if row else 0}
+    finally:
+        release(conn)
+
+
 @router.get("/underwriters")
 def list_underwriters(current: CurrentUser):
     conn, release = _get_db()

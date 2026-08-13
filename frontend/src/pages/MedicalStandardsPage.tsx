@@ -19,7 +19,7 @@ import { Titled } from '../components/ColHint'
 const { Text } = Typography
 
 const card = {
-  background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
+  background: 'var(--alpha-03)', border: '1px solid var(--alpha-08)',
   borderRadius: 10, padding: '14px 16px', marginBottom: 16,
 }
 const mono: React.CSSProperties = { fontFamily: 'var(--font-mono)', fontSize: 11 }

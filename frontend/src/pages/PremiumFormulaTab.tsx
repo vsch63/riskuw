@@ -91,8 +91,8 @@ const FORMULA_TYPES = [
 ]
 
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: '20px 24px', marginBottom: 16,
 }
 const secTitle: React.CSSProperties = {
@@ -100,9 +100,9 @@ const secTitle: React.CSSProperties = {
   textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 16,
 }
 const MS = {
-  content: { background: '#0d1521', border: '1px solid rgba(255,255,255,0.09)' },
-  header:  { background: '#0d1521' },
-  footer:  { background: '#0d1521' },
+  content: { background: 'var(--navy-800)', border: '1px solid var(--alpha-09)' },
+  header:  { background: 'var(--navy-800)' },
+  footer:  { background: 'var(--navy-800)' },
 }
 
 // ── Step Row Editor ───────────────────────────────────────────────────────────
@@ -121,7 +121,7 @@ function StepRow({
     <div style={{
       display: 'grid', gridTemplateColumns: '60px 80px 80px 160px 1fr auto',
       gap: 8, alignItems: 'center', padding: '10px 0',
-      borderBottom: '1px solid rgba(255,255,255,0.05)',
+      borderBottom: '1px solid var(--alpha-05)',
     }}>
       {/* Seq No */}
       <div style={{ textAlign: 'center' }}>
@@ -359,7 +359,7 @@ function FormulaModal({
 
   return (
     <Modal
-      title={<span style={{ color: '#e2e8f0' }}>{formula.id ? 'Edit Formula' : 'Create Premium Formula'}</span>}
+      title={<span style={{ color: 'var(--slate-200)' }}>{formula.id ? 'Edit Formula' : 'Create Premium Formula'}</span>}
       open={open} onCancel={onClose} width={900} styles={MS}
       footer={[
         <Button key="c" onClick={onClose}>Cancel</Button>,
@@ -403,9 +403,9 @@ function FormulaModal({
       </div>
 
       {/* Steps */}
-      <Divider style={{ borderColor: 'rgba(255,255,255,0.07)' }} />
+      <Divider style={{ borderColor: 'var(--alpha-07)' }} />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>Calculation Steps</div>
+        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--slate-200)' }}>Calculation Steps</div>
         <Button icon={<PlusOutlined/>} type="primary" size="small" onClick={addStep}>Add Step</Button>
       </div>
 
@@ -436,7 +436,7 @@ function FormulaModal({
           <div style={{ fontSize: 10, color: '#00d4aa', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
             Formula Preview
           </div>
-          <div style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 12, color: '#e2e8f0' }}>
+          <div style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 12, color: 'var(--slate-200)' }}>
             result = 0{'\n'}
             {steps.map((s, i) => (
               <div key={i} style={{ marginTop: 2 }}>
@@ -484,7 +484,7 @@ function TestCalcModal({ open, productCode, onClose }: { open: boolean; productC
   const fmt = (n: number) => `₹${n?.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
 
   return (
-    <Modal title={<span style={{ color: '#e2e8f0' }}>Test Premium Calculator</span>}
+    <Modal title={<span style={{ color: 'var(--slate-200)' }}>Test Premium Calculator</span>}
       open={open} onCancel={onClose} width={720} styles={MS}
       footer={[
         <Button key="c" onClick={onClose}>Close</Button>,
@@ -499,28 +499,28 @@ function TestCalcModal({ open, productCode, onClose }: { open: boolean; productC
         formula_type: 'BASE_PREMIUM',
       }} style={{ marginTop: 16 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-          <Form.Item name="age" label={<span style={{ color: '#9ca3af', fontSize: 11 }}>AGE</span>}>
+          <Form.Item name="age" label={<span style={{ color: 'var(--slate-400)', fontSize: 11 }}>AGE</span>}>
             <InputNumber style={{ width: '100%' }} min={1} max={99} />
           </Form.Item>
-          <Form.Item name="gender" label={<span style={{ color: '#9ca3af', fontSize: 11 }}>GENDER</span>}>
+          <Form.Item name="gender" label={<span style={{ color: 'var(--slate-400)', fontSize: 11 }}>GENDER</span>}>
             <Select>
               <Option value="M">Male</Option>
               <Option value="F">Female</Option>
             </Select>
           </Form.Item>
-          <Form.Item name="tobacco_status" label={<span style={{ color: '#9ca3af', fontSize: 11 }}>TOBACCO</span>}>
+          <Form.Item name="tobacco_status" label={<span style={{ color: 'var(--slate-400)', fontSize: 11 }}>TOBACCO</span>}>
             <Select>
               <Option value="NEVER">Non-Smoker</Option>
               <Option value="SMOKER">Smoker</Option>
             </Select>
           </Form.Item>
-          <Form.Item name="face_amount" label={<span style={{ color: '#9ca3af', fontSize: 11 }}>FACE AMOUNT (₹)</span>}>
+          <Form.Item name="face_amount" label={<span style={{ color: 'var(--slate-400)', fontSize: 11 }}>FACE AMOUNT (₹)</span>}>
             <InputNumber style={{ width: '100%' }} step={100000} formatter={v => `₹${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')} />
           </Form.Item>
-          <Form.Item name="coverage_term_yrs" label={<span style={{ color: '#9ca3af', fontSize: 11 }}>TERM (YEARS)</span>}>
+          <Form.Item name="coverage_term_yrs" label={<span style={{ color: 'var(--slate-400)', fontSize: 11 }}>TERM (YEARS)</span>}>
             <InputNumber style={{ width: '100%' }} min={1} max={99} />
           </Form.Item>
-          <Form.Item name="mode" label={<span style={{ color: '#9ca3af', fontSize: 11 }}>PAYMENT MODE</span>}>
+          <Form.Item name="mode" label={<span style={{ color: 'var(--slate-400)', fontSize: 11 }}>PAYMENT MODE</span>}>
             <Select>
               <Option value="ANNUAL">Annual</Option>
               <Option value="HALF_YEARLY">Half-Yearly</Option>
@@ -528,17 +528,17 @@ function TestCalcModal({ open, productCode, onClose }: { open: boolean; productC
               <Option value="MONTHLY">Monthly</Option>
             </Select>
           </Form.Item>
-          <Form.Item name="net_debit_points" label={<span style={{ color: '#9ca3af', fontSize: 11 }}>DEBIT POINTS</span>}>
+          <Form.Item name="net_debit_points" label={<span style={{ color: 'var(--slate-400)', fontSize: 11 }}>DEBIT POINTS</span>}>
             <InputNumber style={{ width: '100%' }} min={0} />
           </Form.Item>
-          <Form.Item name="risk_class" label={<span style={{ color: '#9ca3af', fontSize: 11 }}>RISK CLASS</span>}>
+          <Form.Item name="risk_class" label={<span style={{ color: 'var(--slate-400)', fontSize: 11 }}>RISK CLASS</span>}>
             <Select>
               <Option value="PREFERRED">Preferred</Option>
               <Option value="STANDARD">Standard</Option>
               <Option value="SUBSTANDARD">Substandard</Option>
             </Select>
           </Form.Item>
-          <Form.Item name="formula_type" label={<span style={{ color: '#9ca3af', fontSize: 11 }}>FORMULA TYPE</span>}>
+          <Form.Item name="formula_type" label={<span style={{ color: 'var(--slate-400)', fontSize: 11 }}>FORMULA TYPE</span>}>
             <Select>
               {FORMULA_TYPES.map(t => <Option key={t.value} value={t.value}>{t.label}</Option>)}
             </Select>
@@ -562,8 +562,8 @@ function TestCalcModal({ open, productCode, onClose }: { open: boolean; productC
                   { label: 'Total First Year',    value: fmt(result.total_first_year),  color: '#fbbf24' },
                   { label: 'Total Renewal',       value: fmt(result.total_renewal),     color: '#a78bfa' },
                 ].map(m => (
-                  <div key={m.label} style={{ padding: '12px 14px', background: 'rgba(255,255,255,0.03)',
-                    border: '1px solid rgba(255,255,255,0.07)', borderRadius: 8, textAlign: 'center' }}>
+                  <div key={m.label} style={{ padding: '12px 14px', background: 'var(--alpha-03)',
+                    border: '1px solid var(--alpha-07)', borderRadius: 8, textAlign: 'center' }}>
                     <div style={{ fontSize: 10, color: '#6b7280', textTransform: 'uppercase', marginBottom: 4 }}>{m.label}</div>
                     <div style={{ fontSize: 15, fontWeight: 700, color: m.color, fontFamily: 'var(--font-mono, monospace)' }}>{m.value}</div>
                   </div>
@@ -576,10 +576,10 @@ function TestCalcModal({ open, productCode, onClose }: { open: boolean; productC
                   <div style={secTitle}>All Payment Modes</div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 8 }}>
                     {Object.entries(result.all_modes).map(([mode, m]: [string, any]) => (
-                      <div key={mode} style={{ padding: '10px 12px', background: 'rgba(255,255,255,0.02)',
-                        border: '1px solid rgba(255,255,255,0.06)', borderRadius: 6 }}>
+                      <div key={mode} style={{ padding: '10px 12px', background: 'var(--alpha-02)',
+                        border: '1px solid var(--alpha-06)', borderRadius: 6 }}>
                         <div style={{ fontSize: 10, color: '#6b7280', textTransform: 'uppercase', marginBottom: 6 }}>{mode.replace('_',' ')}</div>
-                        <div style={{ fontSize: 12, color: '#e2e8f0', fontFamily: 'var(--font-mono,monospace)' }}>{fmt(m.modal_premium)}</div>
+                        <div style={{ fontSize: 12, color: 'var(--slate-200)', fontFamily: 'var(--font-mono,monospace)' }}>{fmt(m.modal_premium)}</div>
                         <div style={{ fontSize: 10, color: '#6b7280', marginTop: 2 }}>FY: {fmt(m.total_first_year)}</div>
                         <div style={{ fontSize: 10, color: '#6b7280' }}>Renewal: {fmt(m.total_renewal)}</div>
                       </div>
@@ -594,13 +594,13 @@ function TestCalcModal({ open, productCode, onClose }: { open: boolean; productC
                   <div style={secTitle}>Calculation Steps</div>
                   {result.steps_executed.map((s: any, i: number) => (
                     <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                      padding: '6px 10px', borderBottom: '1px solid rgba(255,255,255,0.04)', fontSize: 12 }}>
+                      padding: '6px 10px', borderBottom: '1px solid var(--alpha-04)', fontSize: 12 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <Tag style={{ fontFamily: 'var(--font-mono,monospace)', fontSize: 10,
                           background: 'rgba(0,212,170,0.1)', borderColor: 'rgba(0,212,170,0.2)', color: '#00d4aa' }}>
                           {s.seq_no}
                         </Tag>
-                        <span style={{ color: '#9ca3af' }}>{s.description}</span>
+                        <span style={{ color: 'var(--slate-400)' }}>{s.description}</span>
                         <span style={{ color: '#60a5fa' }}>{s.operator}</span>
                         <span style={{ color: '#a78bfa' }}>{s.factor} × {s.operand?.toLocaleString('en-IN', { maximumFractionDigits: 4 })}</span>
                       </div>
@@ -671,7 +671,7 @@ export default function PremiumFormulaTab({ code }: { code: string }) {
       title: Titled('Formula Name', 'formula_name'), dataIndex: 'formula_name',
       render: (v: string, r: Formula) => (
         <div>
-          <div style={{ fontWeight: 600, color: '#e2e8f0', fontSize: 13 }}>{v}</div>
+          <div style={{ fontWeight: 600, color: 'var(--slate-200)', fontSize: 13 }}>{v}</div>
           {r.description && <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>{r.description}</div>}
         </div>
       ),
@@ -686,7 +686,7 @@ export default function PremiumFormulaTab({ code }: { code: string }) {
     { title: Titled('Steps', 'step_count'), dataIndex: 'step_count', width: 70,
       render: (v: number) => <span style={{ color: '#00d4aa', fontFamily: 'var(--font-mono,monospace)', fontWeight: 600 }}>{v ?? 0}</span> },
     { title: Titled('Effective', 'effective_date'), dataIndex: 'effective_date', width: 110,
-      render: (v: string) => <span style={{ fontSize: 11, color: '#9ca3af' }}>{v}</span> },
+      render: (v: string) => <span style={{ fontSize: 11, color: 'var(--slate-400)' }}>{v}</span> },
     { title: Titled('Status', 'is_active'), dataIndex: 'is_active', width: 90,
       render: (v: boolean) => <Tag color={v ? 'success' : 'default'}>{v ? 'Active' : 'Inactive'}</Tag> },
     {
@@ -707,7 +707,7 @@ export default function PremiumFormulaTab({ code }: { code: string }) {
   return (
     <div>
       <Tabs activeKey={activeTab} onChange={setActiveTab} size="small"
-        tabBarStyle={{ borderBottom: '1px solid rgba(255,255,255,0.07)', marginBottom: 20 }}
+        tabBarStyle={{ borderBottom: '1px solid var(--alpha-07)', marginBottom: 20 }}
         items={[
           {
             key: 'formulas',
@@ -733,7 +733,7 @@ export default function PremiumFormulaTab({ code }: { code: string }) {
                   ? <div style={{ textAlign: 'center', padding: 40 }}><Spin size="large"/></div>
                   : formulas.length === 0
                     ? <div style={{ ...card, borderColor: 'rgba(0,212,170,0.2)', background: 'rgba(0,212,170,0.04)' }}>
-                        <div style={{ fontSize: 13, color: '#9ca3af' }}>
+                        <div style={{ fontSize: 13, color: 'var(--slate-400)' }}>
                           ℹ No premium formulas configured for <strong style={{ color: '#00d4aa' }}>{code}</strong>.
                           Create a formula to enable automatic premium calculation after UW decisions.
                         </div>

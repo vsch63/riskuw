@@ -63,7 +63,7 @@ interface Cession {
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const card: React.CSSProperties = {
-  background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)',
+  background:'var(--alpha-02)', border:'1px solid var(--alpha-07)',
   borderRadius:10, padding:'20px 24px', marginBottom:16,
 }
 const secTitle: React.CSSProperties = {
@@ -204,7 +204,7 @@ function RIQueueTab({ cases, reinsurers, onRefresh }: {
         <div key={c.case_id} style={{ ...card, cursor:'pointer' }} onClick={() => setExpanded(expanded===c.case_id?null:c.case_id)}>
           <div style={{ display:'flex', alignItems:'center', gap:10 }}>
             <span style={{ fontSize:16 }}>{RI_STATUS_ICON[c.ri_status]||'⚪'}</span>
-            <strong style={{ color:'#e2e8f0', fontFamily:'var(--font-mono,monospace)', fontSize:13 }}>{c.applicant_ref || c.cession_ref || c.case_id}</strong>
+            <strong style={{ color:'var(--slate-200)', fontFamily:'var(--font-mono,monospace)', fontSize:13 }}>{c.applicant_ref || c.cession_ref || c.case_id}</strong>
             <span style={{ color:'#6b7280', fontSize:13 }}>— {fmt(c.face_amount)}</span>
             <Tag style={{ fontFamily:'var(--font-mono,monospace)', fontSize:11 }}>{c.product_code}</Tag>
             {c.outcome && <Tag color="blue" style={{ fontSize:11 }}>{c.outcome}</Tag>}
@@ -224,9 +224,9 @@ function RIQueueTab({ cases, reinsurers, onRefresh }: {
                   { label:'Risk Class',     value:c.risk_class||'—' },
                   { label:'Approved Prem',  value:c.approved_premium ? fmt(c.approved_premium) : '—' },
                 ].map(f => (
-                  <div key={f.label} style={{ background:'rgba(255,255,255,0.03)', borderRadius:8, padding:'10px 14px' }}>
+                  <div key={f.label} style={{ background:'var(--alpha-03)', borderRadius:8, padding:'10px 14px' }}>
                     <div style={{ fontSize:11, color:'#6b7280', marginBottom:2 }}>{f.label}</div>
-                    <div style={{ fontSize:14, fontWeight:700, color:'#e2e8f0' }}>{f.value}</div>
+                    <div style={{ fontSize:14, fontWeight:700, color:'var(--slate-200)' }}>{f.value}</div>
                   </div>
                 ))}
               </div>
@@ -245,7 +245,7 @@ function RIQueueTab({ cases, reinsurers, onRefresh }: {
                     </div>
                     <div style={{ ...card, flex:1, margin:0 }}>
                       <div style={{ fontSize:11, color:'#6b7280' }}>RI Decision</div>
-                      <div style={{ fontSize:13, fontWeight:600, color: c.ri_decision === 'ACCEPTED' ? '#22c55e' : c.ri_decision === 'DECLINED' ? '#ef4444' : '#9ca3af' }}>
+                      <div style={{ fontSize:13, fontWeight:600, color: c.ri_decision === 'ACCEPTED' ? '#22c55e' : c.ri_decision === 'DECLINED' ? '#ef4444' : 'var(--slate-400)' }}>
                         {c.ri_decision || 'Pending'}
                       </div>
                     </div>
@@ -257,9 +257,9 @@ function RIQueueTab({ cases, reinsurers, onRefresh }: {
                         { label:'RI Premium',     value:fmt(c.ri_premium) },
                         { label:'Net Retained',   value:c.approved_premium && c.ri_premium ? fmt(c.approved_premium - c.ri_premium) : '—' },
                       ].map(f => (
-                        <div key={f.label} style={{ background:'rgba(255,255,255,0.03)', borderRadius:8, padding:'10px 14px' }}>
+                        <div key={f.label} style={{ background:'var(--alpha-03)', borderRadius:8, padding:'10px 14px' }}>
                           <div style={{ fontSize:11, color:'#6b7280', marginBottom:2 }}>{f.label}</div>
-                          <div style={{ fontSize:13, fontWeight:700, color:'#e2e8f0' }}>{f.value}</div>
+                          <div style={{ fontSize:13, fontWeight:700, color:'var(--slate-200)' }}>{f.value}</div>
                         </div>
                       ))}
                     </div>
@@ -296,9 +296,9 @@ function RIQueueTab({ cases, reinsurers, onRefresh }: {
       )}
 
       {/* Submit Cession Modal */}
-      <Modal title={<span style={{ color:'#e2e8f0' }}>Submit Cession — {submitModal?.applicant_ref || submitModal?.cession_ref || submitModal?.case_id}</span>}
+      <Modal title={<span style={{ color:'var(--slate-200)' }}>Submit Cession — {submitModal?.applicant_ref || submitModal?.cession_ref || submitModal?.case_id}</span>}
         open={!!submitModal} onCancel={() => setSubModal(null)} footer={null} width={600}
-        styles={{ content:{ background:'#0d1521', border:'1px solid rgba(255,255,255,0.09)' }, header:{ background:'#0d1521' } }}>
+        styles={{ content:{ background:'var(--navy-800)', border:'1px solid var(--alpha-09)' }, header:{ background:'var(--navy-800)' } }}>
         {submitModal && (
           <div style={{ marginTop:16 }}>
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:12 }}>
@@ -357,9 +357,9 @@ function RIQueueTab({ cases, reinsurers, onRefresh }: {
       </Modal>
 
       {/* Record Decision Modal */}
-      <Modal title={<span style={{ color:'#e2e8f0' }}>Record RI Decision — {decModal?.applicant_ref || decModal?.cession_ref || decModal?.case_id}</span>}
+      <Modal title={<span style={{ color:'var(--slate-200)' }}>Record RI Decision — {decModal?.applicant_ref || decModal?.cession_ref || decModal?.case_id}</span>}
         open={!!decModal} onCancel={() => setDecModal(null)} footer={null} width={520}
-        styles={{ content:{ background:'#0d1521', border:'1px solid rgba(255,255,255,0.09)' }, header:{ background:'#0d1521' } }}>
+        styles={{ content:{ background:'var(--navy-800)', border:'1px solid var(--alpha-09)' }, header:{ background:'var(--navy-800)' } }}>
         {decModal && (
           <div style={{ marginTop:16 }}>
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, marginBottom:12 }}>
@@ -435,7 +435,7 @@ function GenerateSlipTab({ cases, reinsurers, onRefresh }: {
   }, [reinsurers])
 
   const slipHTML = c ? `
-<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:720px;border:1px solid #d1d5db;border-radius:8px;padding:32px;background:#fff;color:#111827;">
+<div style="font-family:'Segoe UI',Arial,sans-serif;max-width:720px;border:1px solid #d1d5db;border-radius:8px;padding:32px;background:#fff;color:#0d1521;">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1d4ed8;padding-bottom:16px;margin-bottom:24px;">
     <div>
       <div style="font-size:20px;font-weight:700;color:#1d4ed8;">REINSURANCE CESSION SLIP</div>
@@ -649,7 +649,7 @@ function ReinsurerRegistryTab({ reinsurers, onRefresh }: { reinsurers: Reinsurer
       title: Titled('Reinsurer', 'name'), dataIndex: 'name',
       render: (v:string, ri:Reinsurer) => (
         <div>
-          <div style={{ fontWeight:600, color:'#e2e8f0', fontSize:13 }}>{v}</div>
+          <div style={{ fontWeight:600, color:'var(--slate-200)', fontSize:13 }}>{v}</div>
           <div style={{ fontSize:11, color:'#6b7280', fontFamily:'var(--font-mono,monospace)' }}>{ri.code}</div>
         </div>
       )
@@ -665,7 +665,7 @@ function ReinsurerRegistryTab({ reinsurers, onRefresh }: { reinsurers: Reinsurer
     },
     {
       title: Titled('Retention Limit', 'retention_limit'), dataIndex: 'retention_limit', width: 160,
-      render: (v:number) => v ? <span style={{ fontFamily:'var(--font-mono,monospace)', fontSize:12, color:'#9ca3af' }}>{fmt(v)}</span> : <span style={{ color:'#4b5563' }}>—</span>
+      render: (v:number) => v ? <span style={{ fontFamily:'var(--font-mono,monospace)', fontSize:12, color:'var(--slate-400)' }}>{fmt(v)}</span> : <span style={{ color:'#4b5563' }}>—</span>
     },
     {
       title: Titled('Currency', 'currency'), dataIndex: 'currency', width: 90,
@@ -745,18 +745,18 @@ function ReinsurerRegistryTab({ reinsurers, onRefresh }: { reinsurers: Reinsurer
   return (
     <>
       <Tabs activeKey={subTab} onChange={setSubTab} items={subTabs}
-        tabBarStyle={{ borderBottom:'1px solid rgba(255,255,255,0.07)', marginBottom:16 }}/>
+        tabBarStyle={{ borderBottom:'1px solid var(--alpha-07)', marginBottom:16 }}/>
 
       {/* Edit Modal */}
       <Modal
-        title={<span style={{ color:'#e2e8f0' }}>Edit Reinsurer — {editRi?.name}</span>}
+        title={<span style={{ color:'var(--slate-200)' }}>Edit Reinsurer — {editRi?.name}</span>}
         open={!!editRi}
         onCancel={() => setEditRi(null)}
         onOk={saveEdit}
         okText="Save Changes"
         confirmLoading={saving}
         width={700}
-        styles={{ content:{ background:'var(--navy-800,#0a1628)', border:'1px solid rgba(255,255,255,0.1)' },
+        styles={{ content:{ background:'var(--navy-800,#0a1628)', border:'1px solid var(--alpha-1)' },
                   header:{ background:'var(--navy-800,#0a1628)' } }}
       >
         <Form form={editForm} layout="vertical" requiredMark={false} style={{ marginTop:16 }}>
@@ -885,7 +885,7 @@ export default function ReinsurancePage() {
     <div style={{ padding:'32px 36px' }}>
       <div style={{ marginBottom:20, display:'flex', alignItems:'flex-start', justifyContent:'space-between' }}>
         <div>
-          <h1 style={{ fontWeight:700, fontSize:20, color:'#e2e8f0', margin:0, letterSpacing:'-0.02em' }}>
+          <h1 style={{ fontWeight:700, fontSize:20, color:'var(--slate-200)', margin:0, letterSpacing:'-0.02em' }}>
             🏦 Reinsurance
           </h1>
           <p style={{ color:'#6b7280', fontSize:13, marginTop:4, marginBottom:0 }}>
@@ -904,11 +904,11 @@ export default function ReinsurancePage() {
             { label:'Submitted',          value:stats.submitted,        color:'#3b82f6' },
             { label:'RI accepted',        value:stats.accepted,         color:'#22c55e' },
             { label:'RI declined',        value:stats.ri_declined,      color:'#f87171' },
-            { label:'Total exposure',     value:fmt(stats.total_exposure), color:'#9ca3af' },
+            { label:'Total exposure',     value:fmt(stats.total_exposure), color:'var(--slate-400)' },
             { label:'Total ceded',        value:fmt(stats.total_ceded),  color:'#c084fc' },
             { label:'RI premium out',     value:fmt(stats.total_ri_prem), color:'#fbbf24' },
           ].map(s => (
-            <div key={s.label} style={{ background:'rgba(255,255,255,0.025)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:8, padding:'10px 12px' }}>
+            <div key={s.label} style={{ background:'var(--alpha-025)', border:'1px solid var(--alpha-07)', borderRadius:8, padding:'10px 12px' }}>
               <div style={{ fontSize:15, fontWeight:700, color:s.color }}>{s.value}</div>
               <div style={{ fontSize:10, color:'#6b7280', marginTop:2, lineHeight:1.3 }}>{s.label}</div>
             </div>
@@ -920,7 +920,7 @@ export default function ReinsurancePage() {
         <div style={{ display:'flex', justifyContent:'center', padding:60 }}><Spin size="large"/></div>
       ) : (
         <Tabs activeKey={activeTab} onChange={setTab} items={tabs}
-          tabBarStyle={{ borderBottom:'1px solid rgba(255,255,255,0.07)', marginBottom:24 }}/>
+          tabBarStyle={{ borderBottom:'1px solid var(--alpha-07)', marginBottom:24 }}/>
       )}
     </div>
   )

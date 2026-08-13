@@ -22,12 +22,12 @@ const authFetch = {
 const ROLE_COLOR: Record<string, string> = {
   super_admin: '#c084fc', admin: '#c084fc',
   senior_underwriter: '#fbbf24', underwriter: '#00d4aa',
-  api_client: '#60a5fa', readonly: '#94a3b8',
+  api_client: '#60a5fa', readonly: 'var(--slate-400)',
 }
 
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 12, padding: '24px 28px', marginBottom: 20,
 }
 const sectionTitle: React.CSSProperties = {
@@ -79,15 +79,15 @@ function ProfileSection({ username }: { username: string }) {
           {username[0].toUpperCase()}
         </div>
         <div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: '#e2e8f0' }}>
+          <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--slate-200)' }}>
             {profile.full_name || username}
           </div>
           <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>@{username}</div>
           <Tag style={{
             marginTop: 6, fontSize: 10, fontFamily: 'var(--font-mono,monospace)',
-            color: ROLE_COLOR[profile.role] || '#94a3b8',
-            borderColor: (ROLE_COLOR[profile.role] || '#94a3b8') + '40',
-            background: (ROLE_COLOR[profile.role] || '#94a3b8') + '15',
+            color: ROLE_COLOR[profile.role] || 'var(--slate-400)',
+            borderColor: (ROLE_COLOR[profile.role] || 'var(--slate-400)') + '40',
+            background: (ROLE_COLOR[profile.role] || 'var(--slate-400)') + '15',
           }}>
             {profile.role?.replace('_', ' ').toUpperCase()}
           </Tag>
@@ -105,7 +105,7 @@ function ProfileSection({ username }: { username: string }) {
             ].map(f => (
               <div key={f.label}>
                 <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 4 }}>{f.label}</div>
-                <div style={{ fontSize: 13, color: '#e2e8f0', fontFamily: f.label === 'Tenant ID' ? 'var(--font-mono,monospace)' : undefined }}>{f.value}</div>
+                <div style={{ fontSize: 13, color: 'var(--slate-200)', fontFamily: f.label === 'Tenant ID' ? 'var(--font-mono,monospace)' : undefined }}>{f.value}</div>
               </div>
             ))}
           </div>
@@ -285,16 +285,16 @@ function MFASection({ username }: { username: string }) {
 
           {/* Step 1 */}
           <div style={{ marginBottom: 24 }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#e2e8f0', marginBottom: 12 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 12 }}>
               Step 1 — Add to your authenticator app
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 24, alignItems: 'start' }}>
               <div>
-                <div style={{ fontSize: 13, color: '#9ca3af', marginBottom: 12 }}>
-                  <strong style={{ color: '#e2e8f0' }}>Option A</strong> — Open authenticator app and scan the QR code
+                <div style={{ fontSize: 13, color: 'var(--slate-400)', marginBottom: 12 }}>
+                  <strong style={{ color: 'var(--slate-200)' }}>Option A</strong> — Open authenticator app and scan the QR code
                 </div>
-                <div style={{ fontSize: 13, color: '#9ca3af', marginBottom: 12 }}>
-                  <strong style={{ color: '#e2e8f0' }}>Option B</strong> — Enter key manually
+                <div style={{ fontSize: 13, color: 'var(--slate-400)', marginBottom: 12 }}>
+                  <strong style={{ color: 'var(--slate-200)' }}>Option B</strong> — Enter key manually
                 </div>
                 {/* Setup key card */}
                 <div style={{
@@ -302,7 +302,7 @@ function MFASection({ username }: { username: string }) {
                   borderRadius: 10, padding: '14px 16px',
                 }}>
                   <div style={{ fontSize: 10, color: '#6b7280', marginBottom: 4, letterSpacing: '0.08em' }}>ACCOUNT NAME</div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0', marginBottom: 10 }}>UW Platform</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 10 }}>UW Platform</div>
                   <div style={{ fontSize: 10, color: '#6b7280', marginBottom: 4, letterSpacing: '0.08em' }}>SETUP KEY</div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
                     <code style={{
@@ -315,7 +315,7 @@ function MFASection({ username }: { username: string }) {
                       style={{ borderColor: 'rgba(0,212,170,0.3)', color: '#00d4aa', flexShrink: 0 }}/>
                   </div>
                   <div style={{ fontSize: 10, color: '#6b7280', marginBottom: 2, letterSpacing: '0.08em' }}>TYPE</div>
-                  <div style={{ fontSize: 13, color: '#9ca3af' }}>Time-based (TOTP)</div>
+                  <div style={{ fontSize: 13, color: 'var(--slate-400)' }}>Time-based (TOTP)</div>
                 </div>
               </div>
 
@@ -346,21 +346,21 @@ function MFASection({ username }: { username: string }) {
             </div>
           </div>
 
-          <Divider style={{ borderColor: 'rgba(255,255,255,0.07)' }}/>
+          <Divider style={{ borderColor: 'var(--alpha-07)' }}/>
 
           {/* Step 2 */}
           <div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#e2e8f0', marginBottom: 8 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 8 }}>
               Step 2 — Verify it's working
             </div>
             <div style={{ fontSize: 13, color: '#6b7280', marginBottom: 16 }}>
               Once you've added the account to your app, enter the 6-digit code it shows to confirm setup.
             </div>
             <div style={{
-              background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)',
+              background: 'var(--alpha-02)', border: '1px solid var(--alpha-07)',
               borderRadius: 10, padding: '20px 24px', maxWidth: 420,
             }}>
-              <div style={{ fontSize: 12, color: '#9ca3af', marginBottom: 8 }}>6-digit code from your app</div>
+              <div style={{ fontSize: 12, color: 'var(--slate-400)', marginBottom: 8 }}>6-digit code from your app</div>
               <Input
                 value={totp} onChange={e => setTotp(e.target.value.replace(/\D/g,'').slice(0,6))}
                 placeholder="000000" maxLength={6}
@@ -402,7 +402,7 @@ export default function MyAccountPage() {
   return (
     <div style={{ padding: '32px 36px', maxWidth: 860 }}>
       <div style={{ marginBottom: 28 }}>
-        <h1 style={{ fontWeight: 700, fontSize: 22, color: '#e2e8f0', margin: 0, letterSpacing: '-0.02em' }}>
+        <h1 style={{ fontWeight: 700, fontSize: 22, color: 'var(--slate-200)', margin: 0, letterSpacing: '-0.02em' }}>
           👤 My Account
         </h1>
         <p style={{ color: '#6b7280', fontSize: 13, marginTop: 4, marginBottom: 0 }}>

@@ -78,8 +78,8 @@ const PREM_FREQS    = ['ANNUAL','SEMI_ANNUAL','QUARTERLY','MONTHLY']
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: '20px 24px', marginBottom: 16,
 }
 const secTitle: React.CSSProperties = {
@@ -87,9 +87,9 @@ const secTitle: React.CSSProperties = {
   textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 16,
 }
 const MS = {
-  content: { background: '#0d1521', border: '1px solid rgba(255,255,255,0.09)' },
-  header:  { background: '#0d1521' },
-  footer:  { background: '#0d1521' },
+  content: { background: 'var(--navy-800)', border: '1px solid var(--alpha-09)' },
+  header:  { background: 'var(--navy-800)' },
+  footer:  { background: 'var(--navy-800)' },
 }
 
 // ── Config Row helper ──────────────────────────────────────────────────────────
@@ -103,9 +103,9 @@ function ConfigRow({ cfgKey, label, hint, configs, onSave, mono = false }: {
     if (f) setVal(f.config_value)
   }, [configs, cfgKey])
   return (
-    <div style={{ display:'flex', alignItems:'center', gap:12, padding:'10px 0', borderBottom:'1px solid rgba(255,255,255,0.05)' }}>
+    <div style={{ display:'flex', alignItems:'center', gap:12, padding:'10px 0', borderBottom:'1px solid var(--alpha-05)' }}>
       <div style={{ width:240, flexShrink:0 }}>
-        <div style={{ fontSize:13, color:'#e2e8f0' }}>{label}</div>
+        <div style={{ fontSize:13, color:'var(--slate-200)' }}>{label}</div>
         {hint && <div style={{ fontSize:11, color:'#6b7280' }}>{hint}</div>}
       </div>
       <Input value={val} onChange={e => setVal(e.target.value)}
@@ -221,10 +221,10 @@ function GeneralTab({ configs, onSave }: { configs: SysConfig[]; onSave: (k: str
             <div style={{ fontSize:13, fontWeight:600, color:'#fbbf24', marginBottom:4 }}>
               UW Thresholds are configured per product
             </div>
-            <div style={{ fontSize:12, color:'#9ca3af', lineHeight:1.7 }}>
+            <div style={{ fontSize:12, color:'var(--slate-400)', lineHeight:1.7 }}>
               STP threshold, refer threshold, decline threshold, max income multiple and RI retention
               are set per product — not globally — because each product has different risk tolerance.
-              Configure them in <strong style={{ color:'#e2e8f0' }}>Product Configuration → Decision Thresholds</strong>.
+              Configure them in <strong style={{ color:'var(--slate-200)' }}>Product Configuration → Decision Thresholds</strong>.
             </div>
           </div>
         </div>
@@ -298,8 +298,8 @@ function OperatingCountriesTab({ tenantId, onCountryChanged }: { tenantId: strin
             <label key={c.code} style={{
               display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px',
               borderRadius: 8, cursor: 'pointer',
-              background: operating.includes(c.code) ? 'rgba(0,212,170,0.08)' : 'rgba(255,255,255,0.02)',
-              border: `1px solid ${operating.includes(c.code) ? 'rgba(0,212,170,0.3)' : 'rgba(255,255,255,0.07)'}`,
+              background: operating.includes(c.code) ? 'rgba(0,212,170,0.08)' : 'var(--alpha-02)',
+              border: `1px solid ${operating.includes(c.code) ? 'rgba(0,212,170,0.3)' : 'var(--alpha-07)'}`,
             }}>
               <input
                 type="checkbox"
@@ -315,7 +315,7 @@ function OperatingCountriesTab({ tenantId, onCountryChanged }: { tenantId: strin
               />
               <span style={{ fontSize: 18 }}>{c.flag}</span>
               <div>
-                <div style={{ fontSize: 13, color: '#e2e8f0', fontWeight: 600 }}>{c.name}</div>
+                <div style={{ fontSize: 13, color: 'var(--slate-200)', fontWeight: 600 }}>{c.name}</div>
                 <div style={{ fontSize: 11, color: '#6b7280' }}>{c.currency}</div>
               </div>
             </label>
@@ -324,7 +324,7 @@ function OperatingCountriesTab({ tenantId, onCountryChanged }: { tenantId: strin
 
         {operating.length > 1 && (
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 12, color: '#9ca3af', marginBottom: 8 }}>
+            <div style={{ fontSize: 12, color: 'var(--slate-400)', marginBottom: 8 }}>
               Default Country (used unless a verification call specifies otherwise)
             </div>
             <Select value={defaultC} onChange={setDefaultC} style={{ width: '100%' }}>
@@ -337,7 +337,7 @@ function OperatingCountriesTab({ tenantId, onCountryChanged }: { tenantId: strin
 
         {operating.length === 1 && (
           <div style={{ background: 'rgba(0,212,170,0.05)', border: '1px solid rgba(0,212,170,0.15)',
-            borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 12, color: '#9ca3af' }}>
+            borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 12, color: 'var(--slate-400)' }}>
             Single-country tenant — all verification checks and currency will default to{' '}
             <strong style={{ color: '#00d4aa' }}>
               {COUNTRY_OPTIONS.find(c => c.code === operating[0])?.flag} {COUNTRY_OPTIONS.find(c => c.code === operating[0])?.name}
@@ -347,7 +347,7 @@ function OperatingCountriesTab({ tenantId, onCountryChanged }: { tenantId: strin
 
         {operating.length > 1 && (
           <div style={{ background: 'rgba(96,165,250,0.05)', border: '1px solid rgba(96,165,250,0.15)',
-            borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 12, color: '#9ca3af' }}>
+            borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 12, color: 'var(--slate-400)' }}>
             Multi-country tenant — underwriters will see a country selector when running
             verification checks, scoped to your {operating.length} selected countries.
           </div>
@@ -422,7 +422,7 @@ function CurrencyTab({ configs, onSave }: { configs: SysConfig[]; onSave: (k: st
           </div>
           {selCode && CURRENCIES[selCode] && (
             <div style={{ background:'rgba(0,212,170,0.05)', border:'1px solid rgba(0,212,170,0.15)', borderRadius:8, padding:'10px 14px', marginBottom:16 }}>
-              <span style={{ fontSize:13, color:'#9ca3af' }}>Preview: </span>
+              <span style={{ fontSize:13, color:'var(--slate-400)' }}>Preview: </span>
               <span style={{ fontSize:15, fontWeight:600, color:'#00d4aa' }}>
                 {CURRENCIES[selCode][0]}1,00,000
               </span>
@@ -662,11 +662,11 @@ function UploadRatesTab() {
       <div style={{ fontSize:13, color:'#6b7280', marginBottom:16 }}>Bulk upload premium rates from a CSV file.</div>
       <div style={card}>
         <div style={secTitle}>CSV Format</div>
-        <div style={{ fontSize:12, color:'#9ca3af', marginBottom:8 }}>
-          <strong style={{ color:'#e2e8f0' }}>Required columns:</strong> gender, age_min, age_max, rate_per_thou
+        <div style={{ fontSize:12, color:'var(--slate-400)', marginBottom:8 }}>
+          <strong style={{ color:'var(--slate-200)' }}>Required columns:</strong> gender, age_min, age_max, rate_per_thou
         </div>
-        <div style={{ fontSize:12, color:'#9ca3af', marginBottom:16 }}>
-          <strong style={{ color:'#e2e8f0' }}>Optional columns:</strong> tobacco_status, term_years, risk_class, table_rating, flat_extra_rate, rate_label, effective_date, expiry_date
+        <div style={{ fontSize:12, color:'var(--slate-400)', marginBottom:16 }}>
+          <strong style={{ color:'var(--slate-200)' }}>Optional columns:</strong> tobacco_status, term_years, risk_class, table_rating, flat_extra_rate, rate_label, effective_date, expiry_date
         </div>
         <Button icon={<UploadOutlined/>} onClick={downloadTemplate}
           style={{ borderColor:'rgba(0,212,170,0.25)', color:'#00d4aa' }}>
@@ -681,7 +681,7 @@ function UploadRatesTab() {
             <Input placeholder="e.g. IND-TERM-20" style={{ textTransform:'uppercase', maxWidth:280 }}/>
           </Form.Item>
           <Form.Item name="replace_existing" label=" " valuePropName="checked" initialValue={true}>
-            <Switch/> <span style={{ fontSize:13, color:'#9ca3af', marginLeft:10 }}>Replace existing rates for this product</span>
+            <Switch/> <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:10 }}>Replace existing rates for this product</span>
           </Form.Item>
           <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12, maxWidth:400 }}>
             <Form.Item name="effective_date" label="Effective Date (all rows)">
@@ -692,7 +692,7 @@ function UploadRatesTab() {
             </Form.Item>
           </div>
           <Upload.Dragger accept=".csv" beforeUpload={upload} showUploadList={false}>
-            <p style={{ color:'#9ca3af', fontSize:13 }}>
+            <p style={{ color:'var(--slate-400)', fontSize:13 }}>
               <UploadOutlined style={{ fontSize:24, marginBottom:8, display:'block', color:'#00d4aa' }}/>
               Click or drag a CSV file to upload
             </p>
@@ -888,13 +888,13 @@ function LetterTemplatesTab() {
       label: <span><FileTextOutlined/> All Templates</span>,
       children: loading ? <Spin/> : templates.length === 0 ? (
         <div style={{ color:'#6b7280', fontSize:13, padding:'24px 0' }}>
-          No templates yet. Create your first in the <strong style={{ color:'#e2e8f0' }}>New Template</strong> tab.
+          No templates yet. Create your first in the <strong style={{ color:'var(--slate-200)' }}>New Template</strong> tab.
         </div>
       ) : (
         <>
           <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:12, marginBottom:20 }}>
             {[{label:'Total',value:templates.length,color:'#00d4aa'},{label:'Active',value:active,color:'#22c55e'},{label:'Outcomes covered',value:covered,color:'#60a5fa'}].map(s=>(
-              <div key={s.label} style={{ background:'rgba(255,255,255,0.025)',border:'1px solid rgba(255,255,255,0.07)',borderRadius:10,padding:'12px 16px' }}>
+              <div key={s.label} style={{ background:'var(--alpha-025)',border:'1px solid var(--alpha-07)',borderRadius:10,padding:'12px 16px' }}>
                 <div style={{ fontSize:20,fontWeight:700,color:s.color }}>{s.value}</div>
                 <div style={{ fontSize:11,color:'#6b7280',marginTop:2 }}>{s.label}</div>
               </div>
@@ -912,9 +912,9 @@ function LetterTemplatesTab() {
                   : <span style={{ fontSize:12,color:'#fbbf24' }}>⚠ No active template</span>}
               </div>
               {tlist.map(t => (
-                <div key={t.id} style={{ display:'flex',alignItems:'center',gap:10,padding:'8px 0',borderTop:'1px solid rgba(255,255,255,0.05)' }}>
+                <div key={t.id} style={{ display:'flex',alignItems:'center',gap:10,padding:'8px 0',borderTop:'1px solid var(--alpha-05)' }}>
                   <div style={{ flex:1 }}>
-                    <span style={{ fontSize:13,color:t.is_active?'#00d4aa':'#e2e8f0',fontWeight:600 }}>{t.is_active?'🟢 ':'⚪ '}{t.template_name}</span>
+                    <span style={{ fontSize:13,color:t.is_active?'#00d4aa':'var(--slate-200)',fontWeight:600 }}>{t.is_active?'🟢 ':'⚪ '}{t.template_name}</span>
                     <span style={{ fontSize:11,color:'#6b7280',marginLeft:10 }}>v{t.version} · {t.updated_at?.slice(0,10)}</span>
                   </div>
                   <Button size="small" icon={<EditOutlined/>} onClick={() => { setEditTpl(t); setSubTab('edit') }}
@@ -949,7 +949,7 @@ function LetterTemplatesTab() {
         The active template for each outcome is used when generating PDF decision reports.
       </div>
       <Tabs activeKey={activeSubTab} onChange={setSubTab} items={subTabs}
-        tabBarStyle={{ borderBottom:'1px solid rgba(255,255,255,0.07)', marginBottom:20 }}/>
+        tabBarStyle={{ borderBottom:'1px solid var(--alpha-07)', marginBottom:20 }}/>
     </div>
   )
 }
@@ -1054,7 +1054,7 @@ function SMTPTab() {
             </Form.Item>
           </div>
           <Form.Item name="smtp_use_tls" valuePropName="checked" initialValue={true}>
-            <Switch/> <span style={{ fontSize:13, color:'#9ca3af', marginLeft:10 }}>
+            <Switch/> <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:10 }}>
               Use STARTTLS <span style={{ color:'#6b7280' }}>(recommended — port 587. Uncheck only for SSL/TLS on port 465)</span>
             </span>
           </Form.Item>
@@ -1069,9 +1069,9 @@ function SMTPTab() {
           </div>
         </Form>
 
-        <Divider style={{ borderColor:'rgba(255,255,255,0.08)' }}/>
+        <Divider style={{ borderColor:'var(--alpha-08)' }}/>
 
-        <div style={{ fontSize:13, color:'#e2e8f0', fontWeight:600, marginBottom:12 }}>Send Test Email</div>
+        <div style={{ fontSize:13, color:'var(--slate-200)', fontWeight:600, marginBottom:12 }}>Send Test Email</div>
         <div style={{ display:'flex', gap:10 }}>
           <Input value={testEmail} onChange={e => setTest(e.target.value)}
             placeholder="test@example.com" style={{ flex:1 }}/>
@@ -1139,7 +1139,7 @@ function APIKeysTab({ configs, onSave }: { configs: SysConfig[]; onSave: (k: str
         <div style={{ background:'rgba(96,165,250,0.06)', border:'1px solid rgba(96,165,250,0.15)',
           borderRadius:8, padding:'12px 16px', marginBottom:16 }}>
           <div style={{ fontSize:12, fontWeight:600, color:'#60a5fa', marginBottom:6 }}>What this enables</div>
-          <div style={{ fontSize:12, color:'#9ca3af', lineHeight:1.8 }}>
+          <div style={{ fontSize:12, color:'var(--slate-400)', lineHeight:1.8 }}>
             • APS Document Abstraction — extract diagnoses, medications, labs from physician reports<br/>
             • Underwriter Copilot — AI-suggested debit points with reasoning<br/>
             • Case summarisation — one-click case narrative generation
@@ -1210,10 +1210,10 @@ function APIKeysTab({ configs, onSave }: { configs: SysConfig[]; onSave: (k: str
             { icon:'☁️', name:'AWS S3',   desc:'Document storage',   status:'Not configured' },
             { icon:'🔐', name:'Okta SSO', desc:'Enterprise SSO',     status:'Not configured' },
           ].map(i => (
-            <div key={i.name} style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)',
+            <div key={i.name} style={{ background:'var(--alpha-03)', border:'1px solid var(--alpha-07)',
               borderRadius:8, padding:'14px 16px', textAlign:'center' }}>
               <div style={{ fontSize:24, marginBottom:6 }}>{i.icon}</div>
-              <div style={{ fontSize:13, fontWeight:600, color:'#e2e8f0', marginBottom:4 }}>{i.name}</div>
+              <div style={{ fontSize:13, fontWeight:600, color:'var(--slate-200)', marginBottom:4 }}>{i.name}</div>
               <div style={{ fontSize:12, color:'#6b7280', marginBottom:4 }}>{i.desc}</div>
               <div style={{ fontSize:11, color:'#fbbf24' }}>{i.status}</div>
             </div>
@@ -1269,7 +1269,7 @@ function ErrorCodesTab() {
         ? <Spin/>
         : <Table dataSource={codes} columns={cols} rowKey="code" size="small" pagination={{ pageSize:20, showSizeChanger:false }}/>
       }
-      <Modal title={<span style={{ color:'#e2e8f0' }}>Add Error Code</span>}
+      <Modal title={<span style={{ color:'var(--slate-200)' }}>Add Error Code</span>}
         open={addOpen} onCancel={() => setAddOpen(false)} onOk={add}
         confirmLoading={saving} okText="Add" styles={MS}>
         <Form form={form} layout="vertical" requiredMark={false} style={{ marginTop:16 }}>
@@ -1445,7 +1445,7 @@ function NotificationsTab({ configs, onSave }: { configs: SysConfig[]; onSave: (
     { key: 'DECLINED_EMAIL',       label: '❌ Declined Decision Email',         hint: 'Email applicant when application is declined', color: '#ef4444' },
     { key: 'RI_CESSION_EMAIL',     label: '🔄 Reinsurance Cession Email',      hint: 'Email reinsurer automatically when a cession is created', color: '#60a5fa' },
     { key: 'APS_REQUEST_EMAIL',    label: '🩺 APS Request Email',             hint: 'Email physician when APS/medical requirement added in Workbench', color: '#c084fc' },
-    { key: 'BATCH_COMPLETE_EMAIL', label: '📦 Batch Complete Email',           hint: 'Email admin when a batch job completes', color: '#94a3b8' },
+    { key: 'BATCH_COMPLETE_EMAIL', label: '📦 Batch Complete Email',           hint: 'Email admin when a batch job completes', color: 'var(--slate-400)' },
   ]
 
   useEffect(() => {
@@ -1481,7 +1481,7 @@ function NotificationsTab({ configs, onSave }: { configs: SysConfig[]; onSave: (
     <div style={{ maxWidth: 680 }}>
       <div style={{ fontSize:13, color:'#6b7280', marginBottom:20 }}>
         Control which events trigger automatic emails. SMTP must be configured in the
-        <strong style={{ color:'#e2e8f0' }}> SMTP / Email</strong> tab for emails to send.
+        <strong style={{ color:'var(--slate-200)' }}> SMTP / Email</strong> tab for emails to send.
       </div>
 
       <div style={card}>
@@ -1500,10 +1500,10 @@ function NotificationsTab({ configs, onSave }: { configs: SysConfig[]; onSave: (
         )}
         {EVENTS.map(ev => (
           <div key={ev.key} style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
-            padding:'12px 0', borderBottom:'1px solid rgba(255,255,255,0.05)' }}>
+            padding:'12px 0', borderBottom:'1px solid var(--alpha-05)' }}>
             <div style={{ flex:1 }}>
               <div style={{ fontSize:13, fontWeight:600,
-                color: ev.key==='AUTO_EMAIL_ENABLED' ? ev.color : (globalOn ? '#e2e8f0' : '#6b7280') }}>
+                color: ev.key==='AUTO_EMAIL_ENABLED' ? ev.color : (globalOn ? 'var(--slate-200)' : '#6b7280') }}>
                 {ev.label}
               </div>
               <div style={{ fontSize:11, color:'#6b7280', marginTop:2 }}>{ev.hint}</div>
@@ -1542,13 +1542,13 @@ function NotificationLogWidget({ token }: { token: string }) {
     <div>
       {logs.map((l:any,i:number) => (
         <div key={l.id ?? i} style={{ display:'flex', gap:10, padding:'8px 0',
-          borderBottom:'1px solid rgba(255,255,255,0.04)', fontSize:11 }}>
+          borderBottom:'1px solid var(--alpha-04)', fontSize:11 }}>
           <Tag color={l.status==='SENT'?'success':l.status==='SKIPPED'?'warning':'error'}
             style={{ fontSize:9, minWidth:52, textAlign:'center' }}>
             {l.status}
           </Tag>
           <div style={{ flex:1 }}>
-            <span style={{ color:'#9ca3af' }}>{l.event}</span>
+            <span style={{ color:'var(--slate-400)' }}>{l.event}</span>
             {l.error_code && <Tag style={{ marginLeft:6, fontSize:9 }}>{l.error_code}</Tag>}
             <div style={{ color:'#6b7280' }}>{l.recipient} · {l.sent_at?.slice(0,16).replace('T',' ')}</div>
             {l.error_msg && <div style={{ color:'#f87171', marginTop:2 }}>{l.error_msg?.slice(0,120)}</div>}
@@ -1599,7 +1599,7 @@ function UWTrancheEditor({ tranche, index, valueLabel, onChange, onRemove }: {
   const addDetail    = () => onChange(index,{...tranche,details:[...tranche.details,emptyDetail()]})
 
   return (
-    <div style={{ border:'1px solid rgba(255,255,255,0.1)', borderRadius:8, marginBottom:12, overflow:'hidden' }}>
+    <div style={{ border:'1px solid var(--alpha-1)', borderRadius:8, marginBottom:12, overflow:'hidden' }}>
       <div style={{ background:'rgba(0,212,170,0.06)', padding:'10px 16px', display:'flex', alignItems:'center', justifyContent:'space-between' }}>
         <span style={{ fontSize:12, fontWeight:600, color:'#00d4aa' }}>Tranche {index+1}</span>
         <Popconfirm title="Remove this tranche?" onConfirm={() => onRemove(index)} okText="Remove" cancelText="Cancel">
@@ -1711,7 +1711,7 @@ function UWScaleModal({ initial, onSave, onClose, open }: {
 
   return (
     <Modal
-      title={<span style={{ color:'#e2e8f0' }}>{scale.id ? 'Edit Scale' : 'Create UW / Premium Scale'}</span>}
+      title={<span style={{ color:'var(--slate-200)' }}>{scale.id ? 'Edit Scale' : 'Create UW / Premium Scale'}</span>}
       open={open} onCancel={onClose} width={880} styles={MS}
       footer={[
         <Button key="c" onClick={onClose}>Cancel</Button>,
@@ -1750,9 +1750,9 @@ function UWScaleModal({ initial, onSave, onClose, open }: {
         </div>
       </div>
 
-      <div style={{ borderTop:'1px solid rgba(255,255,255,0.07)', paddingTop:16 }}>
+      <div style={{ borderTop:'1px solid var(--alpha-07)', paddingTop:16 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:12 }}>
-          <div style={{ fontSize:13, fontWeight:600, color:'#e2e8f0' }}>Tranches</div>
+          <div style={{ fontSize:13, fontWeight:600, color:'var(--slate-200)' }}>Tranches</div>
           <Button icon={<PlusOutlined/>} type="primary" onClick={addTranche}>Add Tranche</Button>
         </div>
         {(scale.tranches||[]).map((t,i)=>(
@@ -1765,20 +1765,20 @@ function UWScaleModal({ initial, onSave, onClose, open }: {
 
 function UWTrancheReadOnly({ tranche }: { tranche: UWTranche }) {
   return (
-    <div style={{ border:'1px solid rgba(255,255,255,0.08)', borderRadius:8, marginBottom:10, overflow:'hidden' }}>
+    <div style={{ border:'1px solid var(--alpha-08)', borderRadius:8, marginBottom:10, overflow:'hidden' }}>
       <div style={{ background:'rgba(0,212,170,0.05)', padding:'8px 14px', display:'flex', alignItems:'center', gap:12 }}>
         <Tag color="cyan" style={{ fontWeight:600, fontSize:11 }}>{tranche.parameter_logic}</Tag>
-        <span style={{ fontSize:13, color:'#e2e8f0' }}>{tranche.description}</span>
+        <span style={{ fontSize:13, color:'var(--slate-200)' }}>{tranche.description}</span>
         <span style={{ fontSize:11, color:'#6b7280', marginLeft:'auto' }}>{tranche.effective_date} → {tranche.expiry_date||'open'}</span>
       </div>
       <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:0 }}>
-        <div style={{ padding:'12px 14px', borderRight:'1px solid rgba(255,255,255,0.06)' }}>
+        <div style={{ padding:'12px 14px', borderRight:'1px solid var(--alpha-06)' }}>
           <div style={{ fontSize:10, color:'#4b5563', textTransform:'uppercase', letterSpacing:'0.06em', marginBottom:8 }}>Parameters</div>
           {tranche.parameters.length===0
             ? <span style={{ fontSize:12, color:'#4b5563', fontStyle:'italic' }}>None</span>
             : tranche.parameters.map((p,i)=>(
-              <div key={i} style={{ display:'flex', justifyContent:'space-between', fontSize:12, padding:'3px 0', borderBottom:'1px solid rgba(255,255,255,0.04)' }}>
-                <span style={{ color:'#9ca3af', textTransform:'capitalize' }}>{p.parameter_name.replace(/_/g,' ')}</span>
+              <div key={i} style={{ display:'flex', justifyContent:'space-between', fontSize:12, padding:'3px 0', borderBottom:'1px solid var(--alpha-04)' }}>
+                <span style={{ color:'var(--slate-400)', textTransform:'capitalize' }}>{p.parameter_name.replace(/_/g,' ')}</span>
                 <span style={{ color:'#00d4aa', fontFamily:'var(--font-mono,monospace)' }}>{p.min_value??'—'} → {p.max_value??'—'}</span>
               </div>
             ))
@@ -1789,8 +1789,8 @@ function UWTrancheReadOnly({ tranche }: { tranche: UWTranche }) {
           {tranche.details.length===0
             ? <span style={{ fontSize:12, color:'#4b5563', fontStyle:'italic' }}>None</span>
             : tranche.details.map((d,i)=>(
-              <div key={i} style={{ display:'flex', justifyContent:'space-between', fontSize:12, padding:'3px 0', borderBottom:'1px solid rgba(255,255,255,0.04)' }}>
-                <span style={{ color:'#9ca3af' }}>Age {d.age_from}–{d.age_to}</span>
+              <div key={i} style={{ display:'flex', justifyContent:'space-between', fontSize:12, padding:'3px 0', borderBottom:'1px solid var(--alpha-04)' }}>
+                <span style={{ color:'var(--slate-400)' }}>Age {d.age_from}–{d.age_to}</span>
                 <span style={{ color:'#00d4aa', fontWeight:600, fontFamily:'var(--font-mono,monospace)' }}>{d.value}</span>
               </div>
             ))
@@ -1856,7 +1856,7 @@ function UWScalesTab() {
       title: Titled('Scale Name', 'name'), dataIndex:'name',
       render:(v:string,r:UWScale)=>(
         <div>
-          <div style={{ fontWeight:600, color:'#e2e8f0', fontSize:13 }}>{v}</div>
+          <div style={{ fontWeight:600, color:'var(--slate-200)', fontSize:13 }}>{v}</div>
           {r.description && <div style={{ fontSize:11, color:'#6b7280', marginTop:2 }}>{r.description}</div>}
         </div>
       ),
@@ -1865,7 +1865,7 @@ function UWScalesTab() {
       render:(v:string)=><Tag color={v==='UW'?'cyan':'gold'} style={{ fontWeight:700, fontSize:11 }}>{v}</Tag> },
     { title: Titled('Output', 'premium_output_type'), dataIndex:'premium_output_type', width:150,
       render:(v:string|null)=>v
-        ? <span style={{ fontSize:11, color:'#9ca3af' }}>{v==='RATE_PER_THOUSAND'?'Rate / ₹1k SA':'Multiplier'}</span>
+        ? <span style={{ fontSize:11, color:'var(--slate-400)' }}>{v==='RATE_PER_THOUSAND'?'Rate / ₹1k SA':'Multiplier'}</span>
         : <span style={{ fontSize:11, color:'#4b5563' }}>Debit Points</span> },
     { title: Titled('Tranches', 'tranche_count'), dataIndex:'tranche_count', width:90,
       render:(v:number)=><span style={{ fontFamily:'var(--font-mono,monospace)', color:'#00d4aa', fontWeight:600 }}>{v??0}</span> },
@@ -2094,7 +2094,7 @@ function UserLabelModal({
 
   return (
     <Modal
-      title={<span style={{ color: '#e2e8f0' }}>{label.id ? 'Edit User Label' : 'Create User Label'}</span>}
+      title={<span style={{ color: 'var(--slate-200)' }}>{label.id ? 'Edit User Label' : 'Create User Label'}</span>}
       open={open} onCancel={onClose} width={640} styles={MS}
       destroyOnClose={false}
       footer={[
@@ -2247,7 +2247,7 @@ function UserLabelModal({
               onChange={v => setLabel(l => ({ ...l, is_required: v }))}
               size="small"
             />
-            <span style={{ fontSize: 12, color: '#9ca3af' }}>Required field</span>
+            <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>Required field</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Switch
@@ -2326,7 +2326,7 @@ function UserLabelsTab() {
       title: Titled('Display Name', 'label_name'), dataIndex: 'label_name',
       render: (v: string, r: UserLabel) => (
         <div>
-          <div style={{ fontWeight: 600, color: '#e2e8f0', fontSize: 13 }}>{v}</div>
+          <div style={{ fontWeight: 600, color: 'var(--slate-200)', fontSize: 13 }}>{v}</div>
           {r.description && <div style={{ fontSize: 11, color: '#6b7280', marginTop: 1 }}>{r.description}</div>}
         </div>
       ),
@@ -2338,7 +2338,7 @@ function UserLabelsTab() {
     {
       title: Titled('Default', 'default_value'), dataIndex: 'default_value', width: 120,
       render: (v: string, r: UserLabel) => v ? (
-        <span style={{ fontFamily: 'var(--font-mono,monospace)', fontSize: 12, color: '#9ca3af' }}>
+        <span style={{ fontFamily: 'var(--font-mono,monospace)', fontSize: 12, color: 'var(--slate-400)' }}>
           {r.prefix}{v}{r.suffix}
         </span>
       ) : <span style={{ color: '#4b5563', fontSize: 11 }}>—</span>,
@@ -2387,13 +2387,13 @@ function UserLabelsTab() {
     <div>
       {/* Header info */}
       <div style={{ ...card, borderColor: 'rgba(0,212,170,0.15)', background: 'rgba(0,212,170,0.04)', marginBottom: 20 }}>
-        <div style={{ fontSize: 13, color: '#9ca3af', lineHeight: 1.6 }}>
+        <div style={{ fontSize: 13, color: 'var(--slate-400)', lineHeight: 1.6 }}>
           <strong style={{ color: '#00d4aa' }}>User Labels</strong> are system-level configurable inputs
           available across the entire platform:
           <ul style={{ margin: '8px 0 0 16px', padding: 0 }}>
-            <li>Referenced in <strong style={{ color: '#e2e8f0' }}>Premium Formula</strong> steps as USER_LABEL parameters</li>
-            <li>Shown as <strong style={{ color: '#e2e8f0' }}>Additional Inputs</strong> on the Evaluate (proposal) page</li>
-            <li>Auto-added as <strong style={{ color: '#e2e8f0' }}>columns</strong> in batch CSV templates</li>
+            <li>Referenced in <strong style={{ color: 'var(--slate-200)' }}>Premium Formula</strong> steps as USER_LABEL parameters</li>
+            <li>Shown as <strong style={{ color: 'var(--slate-200)' }}>Additional Inputs</strong> on the Evaluate (proposal) page</li>
+            <li>Auto-added as <strong style={{ color: 'var(--slate-200)' }}>columns</strong> in batch CSV templates</li>
           </ul>
         </div>
       </div>
@@ -2489,7 +2489,7 @@ function AIAuditTab() {
   }
 
   const statCard = (label: string, value: any, color: string) => (
-    <div style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.07)',
+    <div className="risk-card" style={{ background:'var(--alpha-03)', border:'1px solid var(--alpha-07)',
       borderRadius:10, padding:'14px 20px', textAlign:'center', flex:1 }}>
       <div style={{ fontSize:22, fontWeight:700, color, fontFamily:'var(--font-mono,monospace)' }}>{value ?? '—'}</div>
       <div style={{ fontSize:11, color:'#6b7280', marginTop:4 }}>{label}</div>
@@ -2511,14 +2511,14 @@ function AIAuditTab() {
     { title: Titled('Applicant', 'applicant_ref'), dataIndex:'applicant_ref', width:130,
       render:(v:string, r:any) => (
         <div>
-          <div style={{ fontSize:12, color:'#e2e8f0', fontFamily:'var(--font-mono,monospace)' }}>{v}</div>
+          <div style={{ fontSize:12, color:'var(--slate-200)', fontFamily:'var(--font-mono,monospace)' }}>{v}</div>
           <div style={{ fontSize:10, color:'#6b7280' }}>{r.product_code}</div>
         </div>
       ) },
     { title: Titled('Risk Tier', 'risk_tier'), dataIndex:'risk_tier', width:110,
       render:(v:string) => v ? (
-        <Tag style={{ color:TIER_COLOR[v]||'#9ca3af', borderColor:(TIER_COLOR[v]||'#9ca3af')+'40',
-          background:(TIER_COLOR[v]||'#9ca3af')+'15', fontSize:10 }}>{v}</Tag>
+        <Tag style={{ color:TIER_COLOR[v]||'var(--slate-400)', borderColor:(TIER_COLOR[v]||'var(--slate-400)')+'40',
+          background:(TIER_COLOR[v]||'var(--slate-400)')+'15', fontSize:10 }}>{v}</Tag>
       ) : <span style={{ color:'#4b5563' }}>—</span> },
     { title: Titled('Score', 'risk_score'), dataIndex:'risk_score', width:70,
       render:(v:number) => v!=null ? <span style={{ fontFamily:'var(--font-mono,monospace)', fontSize:12, color:'#fbbf24' }}>{v}</span> : <span style={{ color:'#4b5563' }}>—</span> },
@@ -2527,7 +2527,7 @@ function AIAuditTab() {
         <Tag color={v==='APPROVE'?'success':v==='DECLINE'?'error':'warning'} style={{ fontSize:10 }}>{v}</Tag>
       ) : <span style={{ color:'#4b5563' }}>—</span> },
     { title: Titled('Rules Outcome', 'rules_outcome'), dataIndex:'rules_outcome', width:140,
-      render:(v:string) => v ? <span style={{ fontSize:11, color:'#9ca3af' }}>{v}</span> : <span style={{ color:'#4b5563' }}>—</span> },
+      render:(v:string) => v ? <span style={{ fontSize:11, color:'var(--slate-400)' }}>{v}</span> : <span style={{ color:'#4b5563' }}>—</span> },
     { title: Titled('Human Decision', 'human_decision'), dataIndex:'human_decision', width:150,
       render:(v:string) => v ? (
         <Tag color={v.includes('APPROV')?'success':v.includes('DECLIN')?'error':'default'} style={{ fontSize:10 }}>{v}</Tag>
@@ -2553,8 +2553,8 @@ function AIAuditTab() {
       </div>
 
       {agreementRate!=null && (
-        <div style={{ background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)',
-          borderRadius:8, padding:'10px 16px', marginBottom:16, fontSize:12, color:'#9ca3af' }}>
+        <div style={{ background:'var(--alpha-02)', border:'1px solid var(--alpha-07)',
+          borderRadius:8, padding:'10px 16px', marginBottom:16, fontSize:12, color:'var(--slate-400)' }}>
           {agreementRate>=80
             ? `✅ Underwriters agree with AI recommendations ${agreementRate}% of the time — AI calibration is strong.`
             : agreementRate>=60
@@ -2596,7 +2596,7 @@ function AIAuditTab() {
                 {r.narrative && (
                   <div style={{ marginBottom:10 }}>
                     <div style={{ fontSize:10, color:'#6b7280', marginBottom:4, textTransform:'uppercase', letterSpacing:'0.06em' }}>AI Narrative</div>
-                    <div style={{ fontSize:12, color:'#9ca3af', lineHeight:1.6 }}>{r.narrative}</div>
+                    <div style={{ fontSize:12, color:'var(--slate-400)', lineHeight:1.6 }}>{r.narrative}</div>
                   </div>
                 )}
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12 }}>
@@ -2612,7 +2612,7 @@ function AIAuditTab() {
                   </div>
                   <div>
                     <div style={{ fontSize:10, color:'#6b7280', marginBottom:4, textTransform:'uppercase', letterSpacing:'0.06em' }}>Loading Suggestion</div>
-                    <div style={{ fontSize:11, color:'#9ca3af' }}>{r.loading_suggestion||'—'}</div>
+                    <div style={{ fontSize:11, color:'var(--slate-400)' }}>{r.loading_suggestion||'—'}</div>
                     <div style={{ fontSize:10, color:'#6b7280', marginTop:8 }}>Confidence: {r.confidence!=null ? `${Math.round(r.confidence*100)}%`:'—'}</div>
                     {r.human_decided_at && <div style={{ fontSize:10, color:'#6b7280', marginTop:4 }}>Decided: {r.human_decided_at?.slice(0,16)} by {r.human_decided_by}</div>}
                   </div>
@@ -2667,7 +2667,7 @@ export default function SystemConfigPage() {
         <Tabs
           defaultActiveKey="general"
           size="small"
-          tabBarStyle={{ background:'rgba(255,255,255,0.03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid rgba(255,255,255,0.07)' }}
+          tabBarStyle={{ background:'var(--alpha-03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid var(--alpha-07)' }}
           items={[
             {
               key: 'general',
@@ -2695,7 +2695,7 @@ export default function SystemConfigPage() {
         <Tabs
           defaultActiveKey="rate-tables"
           size="small"
-          tabBarStyle={{ background:'rgba(255,255,255,0.03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid rgba(255,255,255,0.07)' }}
+          tabBarStyle={{ background:'var(--alpha-03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid var(--alpha-07)' }}
           items={[
             {
               key: 'rate-tables',
@@ -2737,7 +2737,7 @@ export default function SystemConfigPage() {
         <Tabs
           defaultActiveKey="smtp"
           size="small"
-          tabBarStyle={{ background:'rgba(255,255,255,0.03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid rgba(255,255,255,0.07)' }}
+          tabBarStyle={{ background:'var(--alpha-03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid var(--alpha-07)' }}
           items={[
             {
               key: 'smtp',
@@ -2765,7 +2765,7 @@ export default function SystemConfigPage() {
         <Tabs
           defaultActiveKey="apikeys"
           size="small"
-          tabBarStyle={{ background:'rgba(255,255,255,0.03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid rgba(255,255,255,0.07)' }}
+          tabBarStyle={{ background:'var(--alpha-03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid var(--alpha-07)' }}
           items={[
             {
               key: 'apikeys',
@@ -2798,7 +2798,7 @@ export default function SystemConfigPage() {
         <Tabs
           defaultActiveKey="sso"
           size="small"
-          tabBarStyle={{ background:'rgba(255,255,255,0.03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid rgba(255,255,255,0.07)' }}
+          tabBarStyle={{ background:'var(--alpha-03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid var(--alpha-07)' }}
           items={[
             {
               key: 'sso',
@@ -2816,7 +2816,7 @@ export default function SystemConfigPage() {
         <Tabs
           defaultActiveKey="ai-audit"
           size="small"
-          tabBarStyle={{ background:'rgba(255,255,255,0.03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid rgba(255,255,255,0.07)' }}
+          tabBarStyle={{ background:'var(--alpha-03)', borderRadius:8, padding:'4px 8px', marginBottom:20, border:'1px solid var(--alpha-07)' }}
           items={[
             {
               key: 'ai-audit',
@@ -2833,7 +2833,7 @@ export default function SystemConfigPage() {
     <div style={{ padding:'32px 36px' }}>
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:24 }}>
         <div>
-          <h1 style={{ fontWeight:700, fontSize:20, color:'#e2e8f0', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
+          <h1 style={{ fontWeight:700, fontSize:20, color:'var(--slate-200)', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
             <SettingOutlined style={{ color:'#00d4aa' }}/>System Configuration
           </h1>
           <p style={{ color:'#6b7280', fontSize:13, marginTop:4, marginBottom:0 }}>
@@ -2841,7 +2841,7 @@ export default function SystemConfigPage() {
           </p>
         </div>
         <Button icon={<ReloadOutlined />} onClick={load} loading={loading}
-          style={{ borderColor:'rgba(255,255,255,0.12)', color:'#9ca3af' }}>Refresh</Button>
+          style={{ borderColor:'var(--alpha-12)', color:'var(--slate-400)' }}>Refresh</Button>
       </div>
 
       {loading
@@ -2849,7 +2849,7 @@ export default function SystemConfigPage() {
         : <Tabs
             defaultActiveKey="platform"
             items={mainTabs}
-            tabBarStyle={{ borderBottom:'1px solid rgba(255,255,255,0.07)', marginBottom:24 }}
+            tabBarStyle={{ borderBottom:'1px solid var(--alpha-07)', marginBottom:24 }}
           />
       }
     </div>

@@ -20,40 +20,16 @@ from fastapi.responses import JSONResponse
 from config import cfg
 from database import close_pool, health_check, _init_pool
 from routers.audit import router as audit_router
+from services.logging import configure_logging, get_logger
+from middleware.request_id import RequestIDMiddleware
 
-# ── Structured JSON logger (same pattern as uw_platform.py) ──────────────────
-import json
-import traceback as _tb
-
-class _JsonFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        payload = {
-            "timestamp": self.formatTime(record, datefmt="%Y-%m-%dT%H:%M:%S"),
-            "level":     record.levelname,
-            "logger":    record.name,
-            "function":  record.funcName,
-            "line":      record.lineno,
-            "message":   record.getMessage(),
-        }
-        if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False)
-
-
-def _setup_logging() -> None:
-    level_name = os.environ.get("LOG_LEVEL", cfg.log_level).upper()
-    level = getattr(logging, level_name, logging.INFO)
-    root = logging.getLogger()
-    if not any(isinstance(h, logging.StreamHandler) for h in root.handlers):
-        handler = logging.StreamHandler()
-        handler.setFormatter(_JsonFormatter())
-        root.addHandler(handler)
-    root.setLevel(level)
-    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
-
-
-_setup_logging()
-logger = logging.getLogger("uw_platform")
+# ── Structured logging setup ──────────────────────────────────────────────────
+configure_logging(
+    log_level=cfg.log_level,
+    log_format=cfg.log_format,
+    enable_sentry=bool(cfg.sentry_dsn),
+)
+logger = get_logger("uw_platform")
 
 
 # ── Lifespan (startup / shutdown) ─────────────────────────────────────────────
@@ -99,6 +75,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ── Request ID / Correlation ID middleware ──────────────────────────────────
+# Must come after CORS but before other middleware that might need request_id
+app.add_middleware(RequestIDMiddleware)
 
 
 # ── Health ────────────────────────────────────────────────────────────────────

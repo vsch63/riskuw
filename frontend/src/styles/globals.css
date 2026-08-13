@@ -25,6 +25,28 @@
   --slate-700: #334155;
   --white: #ffffff;
 
+  /* Translucent surface tints — white-alpha over the navy canvas in dark mode,
+     navy-alpha over the light canvas in light mode. Inline styles reference
+     these as var(--alpha-XX) so a single sweep flips every tint. */
+  --alpha-01: rgba(255,255,255,0.01);
+  --alpha-015: rgba(255,255,255,0.015);
+  --alpha-02: rgba(255,255,255,0.02);
+  --alpha-025: rgba(255,255,255,0.025);
+  --alpha-03: rgba(255,255,255,0.03);
+  --alpha-04: rgba(255,255,255,0.04);
+  --alpha-05: rgba(255,255,255,0.05);
+  --alpha-06: rgba(255,255,255,0.06);
+  --alpha-07: rgba(255,255,255,0.07);
+  --alpha-08: rgba(255,255,255,0.08);
+  --alpha-09: rgba(255,255,255,0.09);
+  --alpha-1: rgba(255,255,255,0.1);
+  --alpha-12: rgba(255,255,255,0.12);
+  --alpha-14: rgba(255,255,255,0.14);
+  --alpha-15: rgba(255,255,255,0.15);
+  --alpha-25: rgba(255,255,255,0.25);
+  --alpha-35: rgba(255,255,255,0.35);
+  --alpha-55: rgba(255,255,255,0.55);
+
   --font-display: 'Sora', sans-serif;
   --font-body: 'DM Sans', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
@@ -34,10 +56,69 @@
   --radius-sm: 6px;
   --radius-md: 12px;
   --radius-lg: 18px;
-  --shadow-card: 0 2px 16px rgba(0,0,0,0.18), 0 0 0 1px rgba(255,255,255,0.04);
+  --shadow-card: 0 2px 16px rgba(0,0,0,0.18), 0 0 0 1px var(--alpha-04);
   --shadow-glow-teal: 0 0 24px rgba(0,212,170,0.25);
   --transition: 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
+
+/* ─── Light theme overrides ─────────────────────────
+   Dark stays the default on :root; the provider stamps data-theme="light" on
+   <html>, which activates this block. Surfaces invert to white/slate, text
+   shifts to dark, and every translucent tint becomes a navy alpha so the same
+   inline styles read correctly on a light canvas. */
+[data-theme='light'] {
+  --navy-950: #eef2f8;
+  --navy-900: #ffffff;
+  --navy-800: #ffffff;
+  --navy-700: #eef2f8;
+  --navy-600: #dbe4f0;
+  --teal-400: #0d9488;
+  --slate-100: #334155;
+  --slate-200: #334155;
+  --slate-300: #475569;
+  --slate-400: #64748b;
+  --white: #0f172a;
+
+  --alpha-01: rgba(15,23,42,0.02);
+  --alpha-015: rgba(15,23,42,0.03);
+  --alpha-02: rgba(15,23,42,0.03);
+  --alpha-025: rgba(15,23,42,0.04);
+  --alpha-03: rgba(15,23,42,0.04);
+  --alpha-04: rgba(15,23,42,0.05);
+  --alpha-05: rgba(15,23,42,0.05);
+  --alpha-06: rgba(15,23,42,0.06);
+  --alpha-07: rgba(15,23,42,0.07);
+  --alpha-08: rgba(15,23,42,0.10);
+  --alpha-09: rgba(15,23,42,0.09);
+  --alpha-1: rgba(15,23,42,0.1);
+  --alpha-12: rgba(15,23,42,0.12);
+  --alpha-14: rgba(15,23,42,0.14);
+  --alpha-15: rgba(15,23,42,0.15);
+  --alpha-25: rgba(15,23,42,0.25);
+  --alpha-35: rgba(15,23,42,0.35);
+  --alpha-55: rgba(15,23,42,0.55);
+
+  --shadow-card: 0 1px 2px rgba(15,23,42,0.06), 0 6px 20px rgba(15,23,42,0.10);
+}
+
+/* Card surfaces (.risk-card) lift off the gray page in light mode — solid
+   white fill + elevation shadow, the MUI-card look. Dark mode keeps the
+   translucent alpha tint, so this rule only fires under [data-theme='light'].
+   Nested --alpha-03 fills still read as light-gray panels ON the white card,
+   preserving depth inside cards (e.g. EvaluatePage's rule rows). */
+[data-theme='light'] .risk-card {
+  background: #ffffff !important;
+  box-shadow: var(--shadow-card);
+}
+
+/* Density: the Evaluate form is a tall data-entry sheet — every default
+   24px AntD Form.Item margin wastes scroll (≈60 fields deep). Scoped to the
+   eval-form class so config screens (SAR, formula builder) keep airier
+   rhythm; inline marginBottom overrides still win per-item. */
+.eval-form .ant-form-item { margin-bottom: 10px; }
+.eval-form .ant-form-item-help { font-size: 11px; }
+.eval-form .ant-form-item-label > label { height: auto; }
+.eval-form .ant-form-item-label { padding-bottom: 2px; }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -71,8 +152,8 @@ html, body, #root {
   letter-spacing: 0.04em !important;
 }
 .ant-input, .ant-input-number, .ant-select-selector, .ant-picker {
-  background: rgba(255,255,255,0.05) !important;
-  border-color: rgba(255,255,255,0.12) !important;
+  background: var(--alpha-05) !important;
+  border-color: var(--alpha-12) !important;
   color: var(--white) !important;
   font-family: var(--font-body) !important;
   border-radius: var(--radius-sm) !important;
@@ -90,38 +171,38 @@ html, body, #root {
 .ant-select-selection-item { color: var(--white) !important; }
 .ant-select-dropdown {
   background: var(--navy-800) !important;
-  border: 1px solid rgba(255,255,255,0.12) !important;
+  border: 1px solid var(--alpha-12) !important;
 }
 .ant-select-item-option-active { background: rgba(0,212,170,0.1) !important; }
 .ant-select-item-option-selected { background: rgba(0,212,170,0.18) !important; }
 .ant-checkbox-inner {
-  background: rgba(255,255,255,0.05) !important;
-  border-color: rgba(255,255,255,0.25) !important;
+  background: var(--alpha-05) !important;
+  border-color: var(--alpha-25) !important;
 }
 .ant-checkbox-checked .ant-checkbox-inner {
   background: var(--teal-500) !important;
   border-color: var(--teal-500) !important;
 }
 .ant-input-number-handler-wrap { background: transparent !important; }
-.ant-input-number-handler { border-color: rgba(255,255,255,0.1) !important; }
-.ant-input-number-handler:hover { background: rgba(255,255,255,0.05) !important; }
+.ant-input-number-handler { border-color: var(--alpha-1) !important; }
+.ant-input-number-handler:hover { background: var(--alpha-05) !important; }
 .ant-input-number-handler-up-inner,
 .ant-input-number-handler-down-inner { color: var(--slate-400) !important; }
 .ant-collapse { background: transparent !important; border: none !important; }
 .ant-collapse-header { color: var(--slate-200) !important; }
-.ant-collapse-content { background: rgba(255,255,255,0.02) !important; border-top-color: rgba(255,255,255,0.08) !important; }
+.ant-collapse-content { background: var(--alpha-02) !important; border-top-color: var(--alpha-08) !important; }
 .ant-tag { border-radius: 4px !important; font-family: var(--font-mono) !important; font-size: 11px !important; }
 .ant-steps-item-title { color: var(--slate-300) !important; font-size: 12px !important; }
 .ant-steps-item-finish .ant-steps-item-title { color: var(--teal-400) !important; }
 .ant-steps-item-process .ant-steps-item-title { color: var(--white) !important; }
-.ant-tooltip-inner { font-family: var(--font-body) !important; font-size: 12px !important; background: var(--navy-700) !important; }
-.ant-divider { border-color: rgba(255,255,255,0.08) !important; }
+.ant-tooltip-inner { font-family: var(--font-body) !important; font-size: 12px !important; background: #162b5e !important; }
+.ant-divider { border-color: var(--alpha-08) !important; }
 .ant-divider-inner-text { color: var(--slate-400) !important; font-size: 11px !important; text-transform: uppercase !important; letter-spacing: 0.08em !important; }
 .ant-picker-input > input { color: var(--white) !important; }
 .ant-picker-suffix { color: var(--slate-400) !important; }
 .ant-picker-panel-container {
   background: var(--navy-800) !important;
-  border: 1px solid rgba(255,255,255,0.12) !important;
+  border: 1px solid var(--alpha-12) !important;
 }
 .ant-picker-header-view button { color: var(--white) !important; }
 .ant-picker-cell { color: var(--slate-400) !important; }
@@ -130,15 +211,15 @@ html, body, #root {
 .ant-message-notice-content {
   background: var(--navy-800) !important;
   color: var(--white) !important;
-  border: 1px solid rgba(255,255,255,0.12) !important;
+  border: 1px solid var(--alpha-12) !important;
 }
 
 /* Scrollbar — visible on the dark theme (the 12%-opacity thumb was effectively
    invisible, so scrollable panels like the Evaluate decision pane looked stuck).
    Firefox ignores ::-webkit-scrollbar; the scrollbar-* properties cover it. */
-* { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.35) rgba(255,255,255,0.06); }
+* { scrollbar-width: thin; scrollbar-color: var(--alpha-35) var(--alpha-06); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: rgba(255,255,255,0.06); border-radius: 4px; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.35); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.55); }
+::-webkit-scrollbar-track { background: var(--alpha-06); border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: var(--alpha-35); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--alpha-55); }
 ::-webkit-scrollbar-corner { background: transparent; }

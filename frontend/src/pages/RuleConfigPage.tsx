@@ -36,7 +36,7 @@ const WORKFLOW: Record<string, string[]> = {
   ARCHIVED:  [],
 }
 const STATUS_COLOR: Record<string, string> = {
-  DRAFT:'#64748b', IN_REVIEW:'#f59e0b', APPROVED:'#3b82f6', DEPLOYED:'#22c55e', ARCHIVED:'#ef4444',
+  DRAFT:'var(--slate-500)', IN_REVIEW:'#f59e0b', APPROVED:'#3b82f6', DEPLOYED:'#22c55e', ARCHIVED:'#ef4444',
 }
 const STATUS_EMOJI: Record<string, string> = {
   DRAFT:'📝', IN_REVIEW:'🔍', APPROVED:'✅', DEPLOYED:'🚀', ARCHIVED:'📦',
@@ -44,7 +44,7 @@ const STATUS_EMOJI: Record<string, string> = {
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const card: React.CSSProperties = {
-  background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)',
+  background:'var(--alpha-02)', border:'1px solid var(--alpha-07)',
   borderRadius:10, padding:'20px 24px', marginBottom:16,
 }
 const secTitle: React.CSSProperties = {
@@ -109,7 +109,7 @@ function RuleLibraryTab() {
   return (
     <div>
       <div style={{ fontSize:13, color:'#6b7280', marginBottom:16 }}>
-        Core medical impairment rules — <strong style={{ color:'#e2e8f0' }}>{rules.length} rules</strong> built into the engine. Read-only reference.
+        Core medical impairment rules — <strong style={{ color:'var(--slate-200)' }}>{rules.length} rules</strong> built into the engine. Read-only reference.
       </div>
 
       <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:12, marginBottom:20 }}>
@@ -118,7 +118,7 @@ function RuleLibraryTab() {
           { label:'Hard Stops',   value:rules.filter(r=>r.hard_stop).length,    color:'#ef4444' },
           { label:'APS Required', value:rules.filter(r=>r.requires_aps).length, color:'#c084fc' },
         ].map(s => (
-          <div key={s.label} style={{ background:'rgba(255,255,255,0.025)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:10, padding:'12px 16px' }}>
+          <div key={s.label} style={{ background:'var(--alpha-025)', border:'1px solid var(--alpha-07)', borderRadius:10, padding:'12px 16px' }}>
             <div style={{ fontSize:20, fontWeight:700, color:s.color }}>{s.value}</div>
             <div style={{ fontSize:11, color:'#6b7280', marginTop:2 }}>{s.label}</div>
           </div>
@@ -194,7 +194,7 @@ function CustomRulesTab({ rules, loading, onRefresh }: {
 
   const cols = [
     { title:Titled('Status','status'), dataIndex:'status', width:130,
-      render:(v:string) => <Tag style={{ background:STATUS_COLOR[v]||'#64748b', color:'#fff', border:'none', fontSize:11 }}>
+      render:(v:string) => <Tag style={{ background:STATUS_COLOR[v]||'var(--slate-500)', color:'#fff', border:'none', fontSize:11 }}>
         {STATUS_EMOJI[v]||''} {v}
       </Tag> },
     { title:Titled('Code','rule_code'), dataIndex:'rule_code', width:110,
@@ -223,12 +223,12 @@ function CustomRulesTab({ rules, loading, onRefresh }: {
       <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:12, marginBottom:20 }}>
         {[
           { label:'Total',     value:rules.length,                               color:'#00d4aa' },
-          { label:'Draft',     value:statuses.filter(s=>s==='DRAFT').length,     color:'#64748b' },
+          { label:'Draft',     value:statuses.filter(s=>s==='DRAFT').length,     color:'var(--slate-500)' },
           { label:'In Review', value:statuses.filter(s=>s==='IN_REVIEW').length, color:'#f59e0b' },
           { label:'Deployed',  value:statuses.filter(s=>s==='DEPLOYED').length,  color:'#22c55e' },
           { label:'Archived',  value:statuses.filter(s=>s==='ARCHIVED').length,  color:'#ef4444' },
         ].map(s => (
-          <div key={s.label} style={{ background:'rgba(255,255,255,0.025)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:10, padding:'12px 16px' }}>
+          <div key={s.label} style={{ background:'var(--alpha-025)', border:'1px solid var(--alpha-07)', borderRadius:10, padding:'12px 16px' }}>
             <div style={{ fontSize:18, fontWeight:700, color:s.color }}>{s.value}</div>
             <div style={{ fontSize:11, color:'#6b7280', marginTop:2 }}>{s.label}</div>
           </div>
@@ -247,7 +247,7 @@ function CustomRulesTab({ rules, loading, onRefresh }: {
       </div>
 
       {loading ? <Spin/> : rules.length === 0 ? (
-        <div style={{ color:'#6b7280', fontSize:13 }}>No custom rules yet. Use the <strong style={{ color:'#e2e8f0' }}>Create Rule</strong> tab to add one.</div>
+        <div style={{ color:'#6b7280', fontSize:13 }}>No custom rules yet. Use the <strong style={{ color:'var(--slate-200)' }}>Create Rule</strong> tab to add one.</div>
       ) : (
         <Table dataSource={filtered} columns={cols} rowKey={r => String(r.id||r.rule_id||r.rule_code||'')} size="small"
           pagination={{ pageSize:20, showSizeChanger:false }}/>
@@ -255,16 +255,16 @@ function CustomRulesTab({ rules, loading, onRefresh }: {
 
       {/* Manage Rule Modal */}
       <Modal
-        title={<span style={{ color:'#e2e8f0' }}>Manage — {selected?.rule_name}</span>}
+        title={<span style={{ color:'var(--slate-200)' }}>Manage — {selected?.rule_name}</span>}
         open={!!selected} onCancel={() => setSelected(null)} footer={null} width={560}
-        styles={{ content:{ background:'#0d1521', border:'1px solid rgba(255,255,255,0.09)' }, header:{ background:'#0d1521' } }}>
+        styles={{ content:{ background:'var(--navy-800)', border:'1px solid var(--alpha-09)' }, header:{ background:'var(--navy-800)' } }}>
         {selected && (
           <div style={{ marginTop:16 }}>
             <div style={{ marginBottom:16 }}>
               <Tag style={{ background:STATUS_COLOR[selected.status||'DRAFT'], color:'#fff', border:'none' }}>
                 {STATUS_EMOJI[selected.status||'DRAFT']} {selected.status}
               </Tag>
-              <span style={{ fontSize:13, color:'#9ca3af', marginLeft:8 }}>
+              <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:8 }}>
                 {selected.rule_name} · v{selected.version||'1.0'}
               </span>
             </div>
@@ -286,7 +286,7 @@ function CustomRulesTab({ rules, loading, onRefresh }: {
 
             <div style={card}>
               <div style={secTitle}>Rule JSON</div>
-              <pre style={{ fontSize:11, color:'#9ca3af', overflow:'auto', maxHeight:300, margin:0 }}>
+              <pre style={{ fontSize:11, color:'var(--slate-400)', overflow:'auto', maxHeight:300, margin:0 }}>
                 {JSON.stringify(selected, null, 2)}
               </pre>
             </div>
@@ -515,11 +515,11 @@ function CreateRuleTab({ customFields, onCreated }: { customFields: CustomField[
             </Select>
           </div>
           <div style={{ display:'flex', flexDirection:'column', gap:10, paddingTop:20 }}>
-            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'#9ca3af', cursor:'pointer' }}>
+            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'var(--slate-400)', cursor:'pointer' }}>
               <input type="checkbox" checked={hardStop} onChange={e => setHardStop(e.target.checked)}/>
               Hard Stop (instant decline)
             </label>
-            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'#9ca3af', cursor:'pointer' }}>
+            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'var(--slate-400)', cursor:'pointer' }}>
               <input type="checkbox" checked={aps} onChange={e => setAps(e.target.checked)}/>
               Requires APS
             </label>
@@ -639,11 +639,11 @@ function AssignToProductTab() {
         <Input value={ruleInput} onChange={e => setRuleInput(e.target.value)}
           placeholder="e.g. R010, R020, R060, R070" style={{ marginBottom:12 }}/>
         <div style={{ display:'flex', gap:20, marginBottom:16 }}>
-          <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'#9ca3af', cursor:'pointer' }}>
+          <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'var(--slate-400)', cursor:'pointer' }}>
             <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)}/>
             Enable rules immediately
           </label>
-          <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'#9ca3af', cursor:'pointer' }}>
+          <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'var(--slate-400)', cursor:'pointer' }}>
             <input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)}/>
             Replace existing assignments
           </label>
@@ -816,7 +816,7 @@ export default function RuleConfigPage() {
   return (
     <div style={{ padding:'32px 36px' }}>
       <div style={{ marginBottom:24 }}>
-        <h1 style={{ fontWeight:700, fontSize:20, color:'#e2e8f0', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
+        <h1 style={{ fontWeight:700, fontSize:20, color:'var(--slate-200)', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
           <SettingOutlined style={{ color:'#00d4aa' }}/>Rule Builder
         </h1>
         <p style={{ color:'#6b7280', fontSize:13, marginTop:4, marginBottom:0 }}>
@@ -824,7 +824,7 @@ export default function RuleConfigPage() {
         </p>
       </div>
       <Tabs activeKey={activeTab} onChange={setTab} items={tabs}
-        tabBarStyle={{ borderBottom:'1px solid rgba(255,255,255,0.07)', marginBottom:24 }}/>
+        tabBarStyle={{ borderBottom:'1px solid var(--alpha-07)', marginBottom:24 }}/>
     </div>
   )
 }

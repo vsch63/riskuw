@@ -48,7 +48,7 @@ const CAT_COLOR: Record<string,string> = {
   DECISION:'#22c55e', OVERRIDE:'#ef4444', AUTH:'#3b82f6',
   ASSIGNMENT:'#a16207', APS:'#a855f7', USER_MGMT:'#f97316',
   CONFIG:'#eab308', RULE:'#6b7280', BATCH:'#fb923c',
-  MEMBER:'#60a5fa', DATA_ACCESS:'#9ca3af',
+  MEMBER:'#60a5fa', DATA_ACCESS:'var(--slate-400)',
 }
 const CAT_ICON: Record<string,string> = {
   DECISION:'🟢', OVERRIDE:'🔴', AUTH:'🔵', ASSIGNMENT:'🟤',
@@ -58,13 +58,13 @@ const CAT_ICON: Record<string,string> = {
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: '18px 22px', marginBottom: 16,
 }
 const statBlock: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.025)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-025)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 8, padding: '12px 14px',
 }
 
@@ -99,10 +99,10 @@ function EventDetail({ event, onClose }: { event: AuditEvent; onClose: () => voi
             color: isSuccess ? '#4ade80' : '#f87171', border:'none', fontSize:12, padding:'2px 10px' }}>
             {isSuccess ? '✅ SUCCESS' : '❌ FAILURE'}
           </Tag>
-          <strong style={{ color:'#e2e8f0', fontSize:14 }}>{event.event_type}</strong>
+          <strong style={{ color:'var(--slate-200)', fontSize:14 }}>{event.event_type}</strong>
           <span style={{ color:'#6b7280', fontSize:12 }}>· {event.occurred_at}</span>
           {event.actor_username && (
-            <span style={{ color:'#9ca3af', fontSize:12 }}>· {event.actor_username} ({event.actor_role || '—'})</span>
+            <span style={{ color:'var(--slate-400)', fontSize:12 }}>· {event.actor_username} ({event.actor_role || '—'})</span>
           )}
           {event.failure_reason && (
             <span style={{ color:'#f87171', fontSize:12 }}>· ❌ {event.failure_reason}</span>
@@ -124,7 +124,7 @@ function EventDetail({ event, onClose }: { event: AuditEvent; onClose: () => voi
           ].map(f => (
             <div key={f.label} style={{ marginBottom:6 }}>
               <span style={{ fontSize:11, color:'#6b7280', marginRight:8 }}>{f.label}:</span>
-              <span style={{ fontSize:12, color:'#9ca3af', fontFamily:'var(--font-mono,monospace)' }}>{f.value}</span>
+              <span style={{ fontSize:12, color:'var(--slate-400)', fontFamily:'var(--font-mono,monospace)' }}>{f.value}</span>
             </div>
           ))}
         </div>
@@ -133,7 +133,7 @@ function EventDetail({ event, onClose }: { event: AuditEvent; onClose: () => voi
         <div>
           <div style={{ fontSize:11, fontWeight:600, color:'#6b7280', marginBottom:8, textTransform:'uppercase' }}>Before State</div>
           {before
-            ? <pre style={{ fontSize:11, color:'#9ca3af', background:'rgba(0,0,0,0.2)', borderRadius:6, padding:10, overflow:'auto', maxHeight:180, margin:0 }}>
+            ? <pre style={{ fontSize:11, color:'var(--slate-400)', background:'rgba(0,0,0,0.2)', borderRadius:6, padding:10, overflow:'auto', maxHeight:180, margin:0 }}>
                 {typeof before === 'object' ? JSON.stringify(before, null, 2) : String(before)}
               </pre>
             : <span style={{ fontSize:12, color:'#4b5563' }}>—</span>
@@ -144,7 +144,7 @@ function EventDetail({ event, onClose }: { event: AuditEvent; onClose: () => voi
         <div>
           <div style={{ fontSize:11, fontWeight:600, color:'#6b7280', marginBottom:8, textTransform:'uppercase' }}>After State</div>
           {after
-            ? <pre style={{ fontSize:11, color:'#9ca3af', background:'rgba(0,0,0,0.2)', borderRadius:6, padding:10, overflow:'auto', maxHeight:180, margin:0 }}>
+            ? <pre style={{ fontSize:11, color:'var(--slate-400)', background:'rgba(0,0,0,0.2)', borderRadius:6, padding:10, overflow:'auto', maxHeight:180, margin:0 }}>
                 {typeof after === 'object' ? JSON.stringify(after, null, 2) : String(after)}
               </pre>
             : <span style={{ fontSize:12, color:'#4b5563' }}>—</span>
@@ -156,7 +156,7 @@ function EventDetail({ event, onClose }: { event: AuditEvent; onClose: () => voi
       {meta && (
         <div style={{ marginBottom:16 }}>
           <div style={{ fontSize:11, fontWeight:600, color:'#6b7280', marginBottom:6, textTransform:'uppercase' }}>Metadata</div>
-          <pre style={{ fontSize:11, color:'#9ca3af', background:'rgba(0,0,0,0.2)', borderRadius:6, padding:10, overflow:'auto', maxHeight:120, margin:0 }}>
+          <pre style={{ fontSize:11, color:'var(--slate-400)', background:'rgba(0,0,0,0.2)', borderRadius:6, padding:10, overflow:'auto', maxHeight:120, margin:0 }}>
             {typeof meta === 'object' ? JSON.stringify(meta, null, 2) : String(meta)}
           </pre>
         </div>
@@ -266,7 +266,7 @@ export default function AuditLogPage() {
       title: Titled('Category', 'event_category'), dataIndex: 'event_category', width: 130,
       render: (v:string) => (
         <Tag style={{ background: `${CAT_COLOR[v] || '#6b7280'}22`,
-          color: CAT_COLOR[v] || '#9ca3af', border:`1px solid ${CAT_COLOR[v] || '#6b7280'}44`,
+          color: CAT_COLOR[v] || 'var(--slate-400)', border:`1px solid ${CAT_COLOR[v] || '#6b7280'}44`,
           fontSize:11 }}>
           {CAT_ICON[v]||'⚪'} {v}
         </Tag>
@@ -274,13 +274,13 @@ export default function AuditLogPage() {
     },
     {
       title: Titled('Event', 'event_type'), dataIndex: 'event_type',
-      render: (v:string) => <span style={{ fontSize:12, fontWeight:600, color:'#e2e8f0' }}>{v}</span>,
+      render: (v:string) => <span style={{ fontSize:12, fontWeight:600, color:'var(--slate-200)' }}>{v}</span>,
     },
     {
       title: Titled('Actor', 'actor_username'), dataIndex: 'actor_username', width: 130,
       render: (v:string, r:AuditEvent) => (
         <div>
-          <div style={{ fontSize:12, color:'#9ca3af' }}>{v || '—'}</div>
+          <div style={{ fontSize:12, color:'var(--slate-400)' }}>{v || '—'}</div>
           {r.actor_role && <div style={{ fontSize:10, color:'#4b5563' }}>{r.actor_role}</div>}
         </div>
       ),
@@ -290,7 +290,7 @@ export default function AuditLogPage() {
       render: (v:string, r:AuditEvent) => (
         <div>
           <div style={{ fontSize:11, color:'#6b7280' }}>{v || '—'}</div>
-          {r.entity_ref && <div style={{ fontSize:11, color:'#9ca3af', fontFamily:'var(--font-mono,monospace)' }}>{r.entity_ref.slice(0,30)}</div>}
+          {r.entity_ref && <div style={{ fontSize:11, color:'var(--slate-400)', fontFamily:'var(--font-mono,monospace)' }}>{r.entity_ref.slice(0,30)}</div>}
         </div>
       ),
     },
@@ -315,7 +315,7 @@ export default function AuditLogPage() {
     <div style={{ padding:'32px 36px' }}>
       {/* Header */}
       <div style={{ marginBottom:20 }}>
-        <h1 style={{ fontWeight:700, fontSize:20, color:'#e2e8f0', margin:0, letterSpacing:'-0.02em' }}>
+        <h1 style={{ fontWeight:700, fontSize:20, color:'var(--slate-200)', margin:0, letterSpacing:'-0.02em' }}>
           🔍 Audit Log
         </h1>
         <p style={{ color:'#6b7280', fontSize:13, marginTop:4, marginBottom:0 }}>
@@ -370,12 +370,12 @@ export default function AuditLogPage() {
           <div>
             <div style={{ fontSize:11, color:'#6b7280', marginBottom:4 }}>From</div>
             <input type="date" value={dateFrom} onChange={e => setFrom(e.target.value)}
-              style={{ width:'100%', background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.1)', borderRadius:6, padding:'5px 10px', color:'#e2e8f0', fontSize:13 }}/>
+              style={{ width:'100%', background:'var(--alpha-04)', border:'1px solid var(--alpha-1)', borderRadius:6, padding:'5px 10px', color:'var(--slate-200)', fontSize:13 }}/>
           </div>
           <div>
             <div style={{ fontSize:11, color:'#6b7280', marginBottom:4 }}>To</div>
             <input type="date" value={dateTo} onChange={e => setTo(e.target.value)}
-              style={{ width:'100%', background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.1)', borderRadius:6, padding:'5px 10px', color:'#e2e8f0', fontSize:13 }}/>
+              style={{ width:'100%', background:'var(--alpha-04)', border:'1px solid var(--alpha-1)', borderRadius:6, padding:'5px 10px', color:'var(--slate-200)', fontSize:13 }}/>
           </div>
           <div>
             <div style={{ fontSize:11, color:'#6b7280', marginBottom:4 }}>Category</div>

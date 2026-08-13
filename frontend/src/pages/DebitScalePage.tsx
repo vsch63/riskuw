@@ -34,8 +34,8 @@ const { Option } = Select
 
 // ── Shared styles (matches existing pages) ─────────────────────────────────────
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: '20px 24px', marginBottom: 16,
 }
 const secTitle: React.CSSProperties = {
@@ -119,7 +119,7 @@ const SCALE_CATEGORIES: Record<ScaleType, string[]> = {
 const DECISION_TYPES = ['DEBIT_ONLY','FLAT_EXTRA_ONLY','DEBIT_AND_FLAT_EXTRA','DECLINE','POSTPONE','STANDARD']
 
 const STATUS_COLOR: Record<string, string> = {
-  DRAFT:'#64748b', ACTIVE:'#22c55e', SUPERSEDED:'#f59e0b', ARCHIVED:'#ef4444',
+  DRAFT:'var(--slate-500)', ACTIVE:'#22c55e', SUPERSEDED:'#f59e0b', ARCHIVED:'#ef4444',
 }
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -231,8 +231,8 @@ function ParamRow({ param, onChange, onRemove }: {
       gridTemplateColumns: '220px 220px 1fr 70px 32px',
       gap: 8, alignItems: 'center', marginBottom: 8,
       padding: '8px 12px',
-      background: 'rgba(255,255,255,0.015)',
-      border: '1px solid rgba(255,255,255,0.05)',
+      background: 'var(--alpha-015)',
+      border: '1px solid var(--alpha-05)',
       borderRadius: 6,
     }}>
       {/* Parameter name */}
@@ -380,7 +380,7 @@ function TrancheEditor({ tranche, scaleType, index, onChange, onRemove }: {
 
   return (
     <div style={{
-      border: '1px solid rgba(255,255,255,0.09)',
+      border: '1px solid var(--alpha-09)',
       borderRadius: 10, marginBottom: 16, overflow: 'hidden',
     }}>
       {/* Tranche header */}
@@ -388,7 +388,7 @@ function TrancheEditor({ tranche, scaleType, index, onChange, onRemove }: {
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         padding: '10px 16px',
         background: 'rgba(0,212,170,0.04)',
-        borderBottom: '1px solid rgba(255,255,255,0.07)',
+        borderBottom: '1px solid var(--alpha-07)',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <Tag style={{ ...mono, fontSize: 10, background: 'rgba(0,212,170,0.15)', color: '#00d4aa', border: 'none' }}>
@@ -399,7 +399,7 @@ function TrancheEditor({ tranche, scaleType, index, onChange, onRemove }: {
             onChange={e => onChange({ ...tranche, description: e.target.value })}
             placeholder="Tranche description (e.g. Well controlled — low risk)"
             bordered={false}
-            style={{ color: '#e2e8f0', fontWeight: 500, fontSize: 13, padding: 0, width: 380 }}
+            style={{ color: 'var(--slate-200)', fontWeight: 500, fontSize: 13, padding: 0, width: 380 }}
           />
         </div>
         <Popconfirm title="Remove this tranche?" onConfirm={onRemove} okText="Remove" cancelText="No">
@@ -544,8 +544,8 @@ function TrancheEditor({ tranche, scaleType, index, onChange, onRemove }: {
               <div
                 key={i}
                 style={{
-                  background: band.value !== undefined ? 'rgba(0,212,170,0.04)' : 'rgba(255,255,255,0.01)',
-                  border: `1px solid ${band.value !== undefined ? 'rgba(0,212,170,0.2)' : 'rgba(255,255,255,0.06)'}`,
+                  background: band.value !== undefined ? 'rgba(0,212,170,0.04)' : 'var(--alpha-01)',
+                  border: `1px solid ${band.value !== undefined ? 'rgba(0,212,170,0.2)' : 'var(--alpha-06)'}`,
                   borderRadius: 6, padding: '8px 10px',
                 }}
               >
@@ -654,7 +654,7 @@ function ScaleLibraryTab({ onEdit }: { onEdit: (scale: Scale) => void }) {
     {
       title: Titled('Status','status'), dataIndex: 'status', width: 110,
       render: (v: string) => (
-        <Tag style={{ background: STATUS_COLOR[v] || '#64748b', color: '#fff', border: 'none', fontSize: 11 }}>
+        <Tag style={{ background: STATUS_COLOR[v] || 'var(--slate-500)', color: '#fff', border: 'none', fontSize: 11 }}>
           {v}
         </Tag>
       ),
@@ -689,7 +689,7 @@ function ScaleLibraryTab({ onEdit }: { onEdit: (scale: Scale) => void }) {
           { label: 'Premium Rates', value: premiumCount,   color: '#22c55e' },
           { label: 'Active',        value: activeCount,    color: '#f59e0b' },
         ].map(s => (
-          <div key={s.label} style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 10, padding: '12px 16px' }}>
+          <div key={s.label} style={{ background: 'var(--alpha-025)', border: '1px solid var(--alpha-07)', borderRadius: 10, padding: '12px 16px' }}>
             <div style={{ fontSize: 22, fontWeight: 700, color: s.color }}>{s.value}</div>
             <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>{s.label}</div>
           </div>
@@ -721,8 +721,8 @@ function ScaleLibraryTab({ onEdit }: { onEdit: (scale: Scale) => void }) {
       </div>
 
       {loading ? <Spin/> : scales.length === 0 ? (
-        <div style={{ ...card, color: '#9ca3af', fontSize: 13 }}>
-          No scales configured yet. Use the <strong style={{ color: '#e2e8f0' }}>Create Scale</strong> tab to build your first debit or premium rate scale.
+        <div style={{ ...card, color: 'var(--slate-400)', fontSize: 13 }}>
+          No scales configured yet. Use the <strong style={{ color: 'var(--slate-200)' }}>Create Scale</strong> tab to build your first debit or premium rate scale.
         </div>
       ) : (
         <Table
@@ -832,8 +832,8 @@ function CreateScaleTab({ editingScale, onSaved }: {
             <Tag
               style={{
                 cursor: 'pointer', fontSize: 11,
-                background: scale.scaleType === 'DEBIT_SCALE' ? 'rgba(59,130,246,0.2)' : 'rgba(255,255,255,0.04)',
-                border: scale.scaleType === 'DEBIT_SCALE' ? '1px solid rgba(59,130,246,0.4)' : '1px solid rgba(255,255,255,0.07)',
+                background: scale.scaleType === 'DEBIT_SCALE' ? 'rgba(59,130,246,0.2)' : 'var(--alpha-04)',
+                border: scale.scaleType === 'DEBIT_SCALE' ? '1px solid rgba(59,130,246,0.4)' : '1px solid var(--alpha-07)',
                 color: scale.scaleType === 'DEBIT_SCALE' ? '#3b82f6' : '#6b7280',
               }}
               onClick={() => onScaleTypeChange('DEBIT_SCALE')}
@@ -843,8 +843,8 @@ function CreateScaleTab({ editingScale, onSaved }: {
             <Tag
               style={{
                 cursor: 'pointer', fontSize: 11,
-                background: scale.scaleType === 'PREMIUM_RATE' ? 'rgba(34,197,94,0.15)' : 'rgba(255,255,255,0.04)',
-                border: scale.scaleType === 'PREMIUM_RATE' ? '1px solid rgba(34,197,94,0.4)' : '1px solid rgba(255,255,255,0.07)',
+                background: scale.scaleType === 'PREMIUM_RATE' ? 'rgba(34,197,94,0.15)' : 'var(--alpha-04)',
+                border: scale.scaleType === 'PREMIUM_RATE' ? '1px solid rgba(34,197,94,0.4)' : '1px solid var(--alpha-07)',
                 color: scale.scaleType === 'PREMIUM_RATE' ? '#22c55e' : '#6b7280',
               }}
               onClick={() => onScaleTypeChange('PREMIUM_RATE')}
@@ -938,10 +938,10 @@ function CreateScaleTab({ editingScale, onSaved }: {
           <div style={{
             textAlign: 'center', padding: '40px 0',
             color: '#6b7280', fontSize: 13,
-            border: '1px dashed rgba(255,255,255,0.1)',
+            border: '1px dashed var(--alpha-1)',
             borderRadius: 8,
           }}>
-            No tranches yet — click <strong style={{ color: '#e2e8f0' }}>Add Tranche</strong> to begin.<br/>
+            No tranches yet — click <strong style={{ color: 'var(--slate-200)' }}>Add Tranche</strong> to begin.<br/>
             <span style={{ fontSize: 12 }}>
               Tip: Create separate tranches for each risk band (e.g. well-controlled, moderate, poor control).
             </span>
@@ -985,17 +985,17 @@ function CreateScaleTab({ editingScale, onSaved }: {
 
       {/* JSON preview modal */}
       <Modal
-        title={<span style={{ color: '#e2e8f0' }}>Scale JSON — {scale.scaleId || 'Untitled'}</span>}
+        title={<span style={{ color: 'var(--slate-200)' }}>Scale JSON — {scale.scaleId || 'Untitled'}</span>}
         open={preview}
         onCancel={() => setPreview(false)}
         footer={null} width={700}
         styles={{
-          content: { background: '#0d1521', border: '1px solid rgba(255,255,255,0.09)' },
-          header:  { background: '#0d1521' },
+          content: { background: 'var(--navy-800)', border: '1px solid var(--alpha-09)' },
+          header:  { background: 'var(--navy-800)' },
         }}
       >
         <pre style={{
-          fontSize: 11, color: '#9ca3af',
+          fontSize: 11, color: 'var(--slate-400)',
           overflow: 'auto', maxHeight: 500, margin: 0,
           fontFamily: 'var(--font-mono, monospace)',
         }}>
@@ -1052,7 +1052,7 @@ export default function DebitScalePage() {
     <div style={{ padding: '32px 36px' }}>
       <div style={{ marginBottom: 24 }}>
         <h1 style={{
-          fontWeight: 700, fontSize: 20, color: '#e2e8f0',
+          fontWeight: 700, fontSize: 20, color: 'var(--slate-200)',
           margin: 0, letterSpacing: '-0.02em',
           display: 'flex', alignItems: 'center', gap: 10,
         }}>
@@ -1079,7 +1079,7 @@ export default function DebitScalePage() {
         activeKey={activeTab}
         onChange={key => { if (key !== 'create') setEditing(null); setTab(key) }}
         items={tabs}
-        tabBarStyle={{ borderBottom: '1px solid rgba(255,255,255,0.07)', marginBottom: 24 }}
+        tabBarStyle={{ borderBottom: '1px solid var(--alpha-07)', marginBottom: 24 }}
       />
     </div>
   )

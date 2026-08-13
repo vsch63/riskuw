@@ -39,12 +39,12 @@ const AVAILABLE_COLS: Record<string, string> = {
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: '20px 24px', marginBottom: 20,
 }
 const secTitle: React.CSSProperties = {
-  fontSize: 13, fontWeight: 700, color: '#e2e8f0', marginBottom: 4,
+  fontSize: 13, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 4,
 }
 const secCaption: React.CSSProperties = {
   fontSize: 12, color: '#6b7280', marginBottom: 16,
@@ -263,7 +263,7 @@ export default function OutputInterfacePage() {
       {/* Header */}
       <div style={{ marginBottom:24, display:'flex', alignItems:'flex-start', justifyContent:'space-between' }}>
         <div>
-          <h1 style={{ fontWeight:700, fontSize:20, color:'#e2e8f0', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
+          <h1 style={{ fontWeight:700, fontSize:20, color:'var(--slate-200)', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
             <ApiOutlined style={{ color:'#00d4aa' }}/>Output Interface
           </h1>
           <p style={{ color:'#6b7280', fontSize:13, marginTop:4, marginBottom:0 }}>
@@ -281,9 +281,9 @@ export default function OutputInterfacePage() {
             { label:'Pushed to PAS',    value:stats.pushed,      color:'#22c55e' },
             { label:'Pending Push',     value:stats.pending,     color:'#fbbf24' },
             { label:'Push Failed',      value:stats.failed,      color:'#ef4444' },
-            { label:'Unextracted (CSV)',value:stats.unprocessed, color:'#9ca3af' },
+            { label:'Unextracted (CSV)',value:stats.unprocessed, color:'var(--slate-400)' },
           ].map(s => (
-            <div key={s.label} style={{ background:'rgba(255,255,255,0.025)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:10, padding:'14px 16px' }}>
+            <div key={s.label} style={{ background:'var(--alpha-025)', border:'1px solid var(--alpha-07)', borderRadius:10, padding:'14px 16px' }}>
               <div style={{ fontSize:22, fontWeight:700, color:s.color, fontVariantNumeric:'tabular-nums' }}>{(s.value||0).toLocaleString()}</div>
               <div style={{ fontSize:11, color:'#6b7280', marginTop:3 }}>{s.label}</div>
             </div>
@@ -362,7 +362,7 @@ export default function OutputInterfacePage() {
 
         <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:16 }}>
           <Switch checked={whAutoPush} onChange={setWhAutoPush}/>
-          <span style={{ fontSize:13, color:'#9ca3af' }}>
+          <span style={{ fontSize:13, color:'var(--slate-400)' }}>
             Auto-push on every new decision
           </span>
         </div>
@@ -397,12 +397,12 @@ export default function OutputInterfacePage() {
           Map internal field names to the field names your PAS expects. Leave blank to use the internal name. Also controls which fields are included in CSV exports.
         </div>
 
-        <div style={{ fontSize:13, color:'#9ca3af', fontWeight:600, marginBottom:12 }}>
+        <div style={{ fontSize:13, color:'var(--slate-400)', fontWeight:600, marginBottom:12 }}>
           Select fields and optionally rename them for your PAS:
         </div>
 
         {Object.entries(AVAILABLE_COLS).map(([key, label]) => (
-          <div key={key} style={{ display:'grid', gridTemplateColumns:'36px 1fr 1fr', gap:12, alignItems:'center', padding:'6px 0', borderBottom:'1px solid rgba(255,255,255,0.04)' }}>
+          <div key={key} style={{ display:'grid', gridTemplateColumns:'36px 1fr 1fr', gap:12, alignItems:'center', padding:'6px 0', borderBottom:'1px solid var(--alpha-04)' }}>
             <input type="checkbox"
               checked={selectedCols[key] !== false}
               onChange={e => setSelCols(c => ({ ...c, [key]: e.target.checked }))}
@@ -438,7 +438,7 @@ export default function OutputInterfacePage() {
               { label:'Push failed',  value:stats.failed,  color:'#ef4444' },
               { label:'Pushed OK',    value:stats.pushed,  color:'#22c55e' },
             ].map(s => (
-              <div key={s.label} style={{ background:'rgba(255,255,255,0.025)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:8, padding:'12px 16px' }}>
+              <div key={s.label} style={{ background:'var(--alpha-025)', border:'1px solid var(--alpha-07)', borderRadius:8, padding:'12px 16px' }}>
                 <div style={{ fontSize:18, fontWeight:700, color:s.color }}>{(s.value||0).toLocaleString()}</div>
                 <div style={{ fontSize:11, color:'#6b7280', marginTop:2 }}>{s.label}</div>
               </div>
@@ -515,7 +515,7 @@ export default function OutputInterfacePage() {
         </div>
 
         <div style={{ fontSize:11, color:'#4b5563', marginBottom:12 }}>
-          Files named: <code style={{ fontFamily:'var(--font-mono,monospace)', color:'#9ca3af' }}>{fnPrefix || 'policy_admin'}_YYYYMMDD_HHMMSS.{fileFormat === 'excel' ? 'xlsx' : 'csv'}</code>
+          Files named: <code style={{ fontFamily:'var(--font-mono,monospace)', color:'var(--slate-400)' }}>{fnPrefix || 'policy_admin'}_YYYYMMDD_HHMMSS.{fileFormat === 'excel' ? 'xlsx' : 'csv'}</code>
         </div>
 
         <div style={{ display:'flex', gap:10, marginBottom:16 }}>
@@ -532,7 +532,7 @@ export default function OutputInterfacePage() {
 
         {showPreview && preview.length > 0 && (
           <div>
-            <div style={{ fontSize:13, color:'#9ca3af', marginBottom:8 }}>
+            <div style={{ fontSize:13, color:'var(--slate-400)', marginBottom:8 }}>
               Preview — {preview.length} unprocessed records (max 50)
             </div>
             <Table

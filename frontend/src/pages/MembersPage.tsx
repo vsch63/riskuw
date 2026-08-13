@@ -82,8 +82,8 @@ const fmt = (n: number | null | undefined) =>
   n != null ? `₹${n.toLocaleString("en-IN")}` : "—"
 
 const card: React.CSSProperties = {
-  background: "rgba(255,255,255,0.02)",
-  border: "1px solid rgba(255,255,255,0.07)",
+  background: "var(--alpha-02)",
+  border: "1px solid var(--alpha-07)",
   borderRadius: 10, padding: "20px 24px", marginBottom: 16,
 }
 
@@ -123,7 +123,7 @@ function UWHistoryModal({ applicantRef, open, onClose }: {
                       {h.created_at?.slice(0, 10)}
                     </span>
                   </div>
-                  <div style={{ fontSize: 12, marginTop: 4, color: "#9ca3af" }}>
+                  <div style={{ fontSize: 12, marginTop: 4, color: "var(--slate-400)" }}>
                     {h.product_code} · SA: {fmt(h.face_amount)} ·
                     Debit: {h.net_debit_points} pts ·
                     Premium: {fmt(h.approved_premium)}
@@ -201,7 +201,7 @@ function UploadTab() {
       {/* Left — upload form */}
       <div>
         <div style={card}>
-          <div style={{ fontWeight: 600, marginBottom: 16, color: "#e2e8f0" }}>
+          <div style={{ fontWeight: 600, marginBottom: 16, color: "var(--slate-200)" }}>
             Upload file
           </div>
           <Dragger
@@ -214,14 +214,14 @@ function UploadTab() {
             <p className="ant-upload-drag-icon">
               <InboxOutlined style={{ color: "#00d4aa" }} />
             </p>
-            <p style={{ color: "#e2e8f0" }}>Drag and drop file here</p>
+            <p style={{ color: "var(--slate-200)" }}>Drag and drop file here</p>
             <p style={{ color: "#6b7280", fontSize: 12 }}>
               Limit 200MB per file · CSV, XLSX, XLS
             </p>
           </Dragger>
 
           <div style={{ marginBottom: 12 }}>
-            <div style={{ fontSize: 13, color: "#9ca3af", marginBottom: 8 }}>
+            <div style={{ fontSize: 13, color: "var(--slate-400)", marginBottom: 8 }}>
               If applicant_ref already exists:
             </div>
             <Radio.Group value={onConflict} onChange={e => setOnConflict(e.target.value)}>
@@ -231,7 +231,7 @@ function UploadTab() {
           </div>
 
           <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 13, color: "#9ca3af", marginBottom: 6 }}>
+            <div style={{ fontSize: 13, color: "var(--slate-400)", marginBottom: 6 }}>
               Upload notes
             </div>
             <Input
@@ -258,13 +258,13 @@ function UploadTab() {
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8 }}>
               {[
-                { label: "Total Rows", val: result.total_rows, color: "#e2e8f0" },
+                { label: "Total Rows", val: result.total_rows, color: "var(--slate-200)" },
                 { label: "Inserted",   val: result.inserted,   color: "#34d399" },
                 { label: "Updated",    val: result.updated,    color: "#60a5fa" },
                 { label: "Errors",     val: result.errors,     color: result.errors > 0 ? "#f87171" : "#6b7280" },
               ].map(r => (
                 <div key={r.label} style={{ textAlign: "center",
-                  background: "rgba(255,255,255,0.03)", borderRadius: 8, padding: "8px 4px" }}>
+                  background: "var(--alpha-03)", borderRadius: 8, padding: "8px 4px" }}>
                   <div style={{ fontSize: 22, fontWeight: 700, color: r.color }}>{r.val}</div>
                   <div style={{ fontSize: 11, color: "#6b7280" }}>{r.label}</div>
                 </div>
@@ -276,7 +276,7 @@ function UploadTab() {
 
       {/* Right — required columns */}
       <div style={card}>
-        <div style={{ fontWeight: 600, marginBottom: 12, color: "#e2e8f0" }}>
+        <div style={{ fontWeight: 600, marginBottom: 12, color: "var(--slate-200)" }}>
           Required columns
         </div>
         <Table
@@ -288,7 +288,7 @@ function UploadTab() {
             { title: Titled("Column", 'col'), dataIndex: "col",
               render: v => <code style={{ color: "#34d399", fontSize: 11 }}>{v}</code> },
             { title: Titled("Notes", 'note'), dataIndex: "note",
-              render: v => <span style={{ color: "#9ca3af", fontSize: 11 }}>{v}</span> },
+              render: v => <span style={{ color: "var(--slate-400)", fontSize: 11 }}>{v}</span> },
           ]}
         />
         <Button
@@ -382,7 +382,7 @@ function SearchTab() {
       title: "Member", width: 200,
       render: (_: any, row: Member) => (
         <div>
-          <div style={{ fontWeight: 600, color: "#e2e8f0" }}>
+          <div style={{ fontWeight: 600, color: "var(--slate-200)" }}>
             {row.salutation ? `${row.salutation} ` : ""}{row.full_name}
           </div>
           <div style={{ fontSize: 11, color: "#6b7280" }}>{row.applicant_ref}</div>
@@ -405,7 +405,7 @@ function SearchTab() {
       title: "Group", width: 140,
       render: (_: any, row: Member) => (
         <div style={{ fontSize: 12 }}>
-          {row.group_name && <div style={{ color: "#e2e8f0" }}>{row.group_name}</div>}
+          {row.group_name && <div style={{ color: "var(--slate-200)" }}>{row.group_name}</div>}
           {row.department  && <div style={{ color: "#6b7280" }}>{row.department}</div>}
         </div>
       )
@@ -647,7 +647,7 @@ export default function MembersPage() {
   return (
     <div style={{ padding: "32px 36px" }}>
       <div style={{ marginBottom: 24 }}>
-        <h1 style={{ fontWeight: 700, fontSize: 20, color: "#e2e8f0",
+        <h1 style={{ fontWeight: 700, fontSize: 20, color: "var(--slate-200)",
                      margin: 0, display: "flex", alignItems: "center", gap: 10 }}>
           <UserOutlined style={{ color: "#00d4aa" }} /> Member Data
         </h1>

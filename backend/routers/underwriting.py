@@ -1052,7 +1052,6 @@ def dashboard_stats(current: CurrentUser):
             WHERE status NOT IN ('DRY_RUN', 'ERROR')
         """, (tenant_id, tenant_id))
         row = cur.fetchone()
-        cur.close()
         d = dict(row) if row else {
             "total": 0, "approved": 0, "declined": 0, "referred": 0, "errored": 0
         }
@@ -1062,6 +1061,51 @@ def dashboard_stats(current: CurrentUser):
         # STP rate = approved / (approved + declined + referred), excluding errors
         decided = d["approved"] + d["declined"] + d["referred"]
         d["stp_rate"] = round((d["approved"] / decided) * 100, 1) if decided > 0 else 0
+
+        # ── 14-day daily trend + 7-day deltas (sparklines on the Dashboard) ────
+        # Left JOIN keeps every calendar day even when nothing was decided that
+        # day (the joined side is NULL); the status filter lives in the ON clause
+        # so DRY_RUN/ERROR rows just stop matching instead of collapsing the join.
+        cur.execute("""
+            SELECT d.day::date AS day,
+                   COUNT(q.outcome) FILTER (WHERE q.outcome ILIKE '%%APPROVED%%') AS approved,
+                   COUNT(q.outcome) FILTER (WHERE q.outcome ILIKE '%%DECLIN%%')   AS declined,
+                   COUNT(q.outcome) FILTER (WHERE q.outcome ILIKE '%%REFER%%')    AS referred,
+                   COUNT(q.outcome) FILTER (WHERE q.outcome ILIKE '%%ERROR%%'
+                                              OR q.outcome = 'PRODUCT_NOT_FOUND') AS errored
+            FROM generate_series(CURRENT_DATE - INTERVAL '13 days',
+                                 CURRENT_DATE, INTERVAL '1 day') AS d(day)
+            LEFT JOIN (
+                SELECT outcome, status, decision_date AS ts
+                FROM policy_admin_queue WHERE tenant_id = %s
+                UNION ALL
+                SELECT outcome, status, created_at AS ts
+                FROM batch_job_records WHERE tenant_id = %s
+            ) q ON q.ts::date = d.day::date
+                 AND q.status NOT IN ('DRY_RUN', 'ERROR')
+            GROUP BY d.day
+            ORDER BY d.day
+        """, (tenant_id, tenant_id))
+        series = []
+        for r in cur.fetchall():
+            approved = int(r["approved"] or 0)
+            declined = int(r["declined"] or 0)
+            referred = int(r["referred"] or 0)
+            series.append({
+                "day": r["day"].isoformat() if hasattr(r["day"], "isoformat") else str(r["day"]),
+                "total": approved + declined + referred,
+                "approved": approved, "declined": declined,
+                "referred": referred, "errored": int(r["errored"] or 0),
+            })
+        d["series"] = series
+        d["deltas"] = {}
+        for key in ("total", "approved", "declined", "referred", "errored"):
+            cur_w = sum(s[key] for s in series[-7:])
+            prev_w = sum(s[key] for s in series[-14:-7])
+            d["deltas"][key] = (
+                None if prev_w == 0 else round(((cur_w - prev_w) / prev_w) * 100, 1)
+            )
+        cur.close()
 
         return d
     except Exception as e:

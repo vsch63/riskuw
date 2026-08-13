@@ -15,8 +15,8 @@ import { Titled, CellHint } from '../components/ColHint'
 const { Option } = Select
 
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 12, padding: '20px 24px', marginBottom: 16,
 }
 
@@ -70,14 +70,14 @@ function PolicyListTab() {
   return (
     <div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10, marginBottom: 20 }}>
-        <div style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 8, padding: 12 }}>
+        <div style={{ background: 'var(--alpha-025)', border: '1px solid var(--alpha-07)', borderRadius: 8, padding: 12 }}>
           <div style={{ fontSize: 18, fontWeight: 700, color: '#00d4aa' }}>{totalAll}</div>
           <div style={{ fontSize: 10, color: '#6b7280' }}>Total Policies</div>
         </div>
         {Object.entries(statusCounts).map(([s, c]) => (
-          <div key={s} style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 8, padding: 12 }}>
+          <div key={s} style={{ background: 'var(--alpha-025)', border: '1px solid var(--alpha-07)', borderRadius: 8, padding: 12 }}>
             <div style={{ fontSize: 18, fontWeight: 700,
-              color: s === 'IN_FORCE' ? '#22c55e' : s === 'LAPSED' ? '#ef4444' : '#9ca3af' }}>
+              color: s === 'IN_FORCE' ? '#22c55e' : s === 'LAPSED' ? '#ef4444' : 'var(--slate-400)' }}>
               {c}
             </div>
             <div style={{ fontSize: 10, color: '#6b7280' }}>{STATUS_LABEL[s] || s}</div>
@@ -219,7 +219,7 @@ function PolicyDetailDrawer({ policyId, onClose, onUpdate }: {
             <Tag color={STATUS_COLOR[p.status]} style={{ fontSize: 13, padding: '4px 12px' }}>
               {STATUS_LABEL[p.status]}
             </Tag>
-            {p.applicant_name && <span style={{ fontSize: 14, color: '#e2e8f0' }}>{p.applicant_name}</span>}
+            {p.applicant_name && <span style={{ fontSize: 14, color: 'var(--slate-200)' }}>{p.applicant_name}</span>}
           </div>
 
           <Descriptions column={2} size="small" bordered style={{ marginBottom: 20 }}>
@@ -303,7 +303,7 @@ function PolicyDetailDrawer({ policyId, onClose, onUpdate }: {
             items={data.status_history?.map((h: any) => ({
               children: (
                 <div>
-                  <div style={{ fontSize: 13, color: '#e2e8f0' }}>
+                  <div style={{ fontSize: 13, color: 'var(--slate-200)' }}>
                     {h.from_status ? `${STATUS_LABEL[h.from_status]} → ` : ''}{STATUS_LABEL[h.to_status] || h.to_status}
                   </div>
                   <div style={{ fontSize: 11, color: '#6b7280' }}>{h.reason}</div>
@@ -350,7 +350,7 @@ export default function PolicyAdminPage() {
   return (
     <div style={{ padding: '32px 36px' }}>
       <div style={{ marginBottom: 24 }}>
-        <h1 style={{ fontWeight: 700, fontSize: 20, color: '#e2e8f0', margin: 0 }}>
+        <h1 style={{ fontWeight: 700, fontSize: 20, color: 'var(--slate-200)', margin: 0 }}>
           📋 Policy Administration
         </h1>
         <p style={{ color: '#6b7280', fontSize: 13, marginTop: 4, marginBottom: 0 }}>

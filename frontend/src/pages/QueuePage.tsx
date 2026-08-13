@@ -204,7 +204,7 @@ export default function QueuePage() {
       render: (v: number) => (
         <span style={{
           fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 12,
-          color: v > 150 ? '#f87171' : v > 75 ? '#fbbf24' : '#94a3b8',
+          color: v > 150 ? '#f87171' : v > 75 ? '#fbbf24' : 'var(--slate-400)',
         }}>{v ?? 0}</span>
       ),
     },
@@ -252,7 +252,7 @@ export default function QueuePage() {
         <div>
           <h1 style={{
             fontFamily: 'var(--font-display)', fontWeight: 700,
-            fontSize: 22, color: '#fff', margin: 0, letterSpacing: '-0.02em',
+            fontSize: 22, color: 'var(--white)', margin: 0, letterSpacing: '-0.02em',
           }}>
             UW Workbench
           </h1>
@@ -261,7 +261,7 @@ export default function QueuePage() {
           </p>
         </div>
         <Button icon={<ReloadOutlined />} onClick={load} loading={loading}
-          style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--slate-400)' }}>
+          style={{ borderColor: 'var(--alpha-12)', color: 'var(--slate-400)' }}>
           Refresh
         </Button>
       </div>
@@ -274,9 +274,9 @@ export default function QueuePage() {
           { label: 'Approved',      value: approved, color: '#22c55e' },
           { label: 'Referred',      value: referred, color: '#fbbf24' },
         ].map(m => (
-          <div key={m.label} style={{
-            background: 'rgba(255,255,255,0.03)',
-            border: '1px solid rgba(255,255,255,0.08)',
+          <div className="risk-card" key={m.label} style={{
+            background: 'var(--alpha-03)',
+            border: '1px solid var(--alpha-08)',
             borderRadius: 10, padding: '14px 18px',
           }}>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: m.color }}>{m.value}</div>
@@ -322,7 +322,7 @@ export default function QueuePage() {
 
       {/* Decide modal */}
       <Modal
-        title={<span style={{ color: '#fff', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
+        title={<span style={{ color: 'var(--white)', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
           Record Manual Decision — {selected?.applicant_ref}
         </span>}
         open={decideOpen}
@@ -330,7 +330,7 @@ export default function QueuePage() {
         onOk={handleDecide}
         confirmLoading={submitting}
         okText="Save Decision"
-        styles={{ content: { background: 'var(--navy-800)', border: '1px solid rgba(255,255,255,0.1)' },
+        styles={{ content: { background: 'var(--navy-800)', border: '1px solid var(--alpha-1)' },
                   header: { background: 'var(--navy-800)' },
                   footer: { background: 'var(--navy-800)' } }}
       >
@@ -357,7 +357,7 @@ export default function QueuePage() {
 
       {/* APS modal */}
       <Modal
-        title={<span style={{ color: '#fff', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
+        title={<span style={{ color: 'var(--white)', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
           Request APS — {selected?.applicant_ref}
         </span>}
         open={apsOpen}
@@ -365,7 +365,7 @@ export default function QueuePage() {
         onOk={handleAPS}
         confirmLoading={submitting}
         okText="Send APS Request"
-        styles={{ content: { background: 'var(--navy-800)', border: '1px solid rgba(255,255,255,0.1)' },
+        styles={{ content: { background: 'var(--navy-800)', border: '1px solid var(--alpha-1)' },
                   header: { background: 'var(--navy-800)' },
                   footer: { background: 'var(--navy-800)' } }}
       >

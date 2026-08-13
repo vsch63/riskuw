@@ -21,34 +21,86 @@ interface Metrics {
   referred: number; errored?: number; stp_rate: number;
 }
 
-function MetricCard({ label, value, icon, color }: {
-  label: string; value: string | number; icon: React.ReactNode; color: string
+// Lightweight inline-SVG trend line + soft area fill. No chart dependency;
+// colors come from the metric token so it matches the theme in both modes.
+function Sparkline({ data, color, width = 92, height = 34 }: {
+  data: number[]; color: string; width?: number; height?: number
 }) {
+  if (!data || data.length < 2) return null
+  const max = Math.max(...data)
+  const min = Math.min(...data)
+  const range = Math.max(max - min, 1)
+  const pts = data.map((v, i) => {
+    const x = (i / (data.length - 1)) * (width - 4) + 2
+    const y = height - 3 - ((v - min) / range) * (height - 6)
+    return [x, y] as const
+  })
+  const line = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+  const area = `${line} L${width - 2},${height} L2,${height} Z`
+  const gid = `spark-${color.replace(/[^a-z0-9]/gi, '')}`
   return (
-    <div style={{
-      background: 'rgba(255,255,255,0.03)',
-      border: '1px solid rgba(255,255,255,0.08)',
-      borderRadius: 14, padding: '22px 24px',
-      display: 'flex', alignItems: 'center', gap: 18,
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ display: 'block' }}>
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${gid})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth="1.8"
+        strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function MetricCard({ label, value, icon, color, series, delta }: {
+  label: string; value: string | number; icon: React.ReactNode; color: string;
+  series?: number[]; delta?: number | null;
+}) {
+  const deltaTxt = delta == null ? null
+    : delta > 0 ? { s: `▲ ${delta.toFixed(1)}%`, c: '#22c55e' }
+    : delta < 0 ? { s: `▼ ${Math.abs(delta).toFixed(1)}%`, c: '#ef4444' }
+    : { s: '0.0%', c: 'var(--slate-500)' }
+  return (
+    <div className="risk-card" style={{
+      background: 'var(--alpha-03)',
+      border: '1px solid var(--alpha-08)',
+      borderRadius: 14, padding: '18px 20px',
+      display: 'flex', alignItems: 'center', gap: 14,
     }}>
       <div style={{
-        width: 48, height: 48, borderRadius: 12,
+        width: 42, height: 42, borderRadius: 11,
         background: `${color}18`,
         border: `1.5px solid ${color}30`,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: 20, color,
+        fontSize: 18, color, flexShrink: 0,
       }}>
         {icon}
       </div>
-      <div>
-        <div style={{
-          fontFamily: 'var(--font-mono)', fontSize: 26,
-          fontWeight: 700, color: '#fff', lineHeight: 1,
-        }}>
-          {value}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span style={{
+            fontFamily: 'var(--font-mono)', fontSize: 24,
+            fontWeight: 700, color: 'var(--white)', lineHeight: 1,
+          }}>
+            {value}
+          </span>
+          {deltaTxt && (
+            <span style={{
+              fontSize: 10.5, fontFamily: 'var(--font-mono)',
+              fontWeight: 700, color: deltaTxt.c,
+            }}>
+              {deltaTxt.s}
+            </span>
+          )}
         </div>
-        <div style={{ fontSize: 12, color: 'var(--slate-500)', marginTop: 5 }}>{label}</div>
+        <div style={{ fontSize: 11, color: 'var(--slate-500)', marginTop: 4 }}>{label}</div>
       </div>
+      {series && series.length >= 2 && (
+        <div style={{ flexShrink: 0 }}>
+          <Sparkline data={series} color={color} />
+        </div>
+      )}
     </div>
   )
 }
@@ -57,22 +109,40 @@ export default function DashboardPage() {
   const { fmt } = useCurrency()
   const [cases, setCases] = useState<QueueCase[]>([])
   const [metrics, setMetrics] = useState<Metrics>({ total: 0, approved: 0, declined: 0, referred: 0, stp_rate: 0 })
+  const [trend, setTrend] = useState<{ series: Record<string, number[]>; deltas: Record<string, number | null> }>({
+    series: {}, deltas: {},
+  })
   const [loading, setLoading] = useState(true)
   const navigate = useNavigate()
 
   useEffect(() => {
     const token = localStorage.getItem('riskuw_token')
 
-    // Aggregate stats across single-evaluate + batch records
+    // Aggregate stats across single-evaluate + batch records, plus the 14-day
+    // trend series + 7-day deltas that power the sparkline metric cards.
     fetch('/underwriting/dashboard-stats', { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.json())
-      .then(d => setMetrics({
-        total:    d.total    ?? 0,
-        approved: d.approved ?? 0,
-        declined: d.declined ?? 0,
-        referred: d.referred ?? 0,
-        stp_rate: d.stp_rate ?? 0,
-      }))
+      .then(d => {
+        setMetrics({
+          total:    d.total    ?? 0,
+          approved: d.approved ?? 0,
+          declined: d.declined ?? 0,
+          referred: d.referred ?? 0,
+          stp_rate: d.stp_rate ?? 0,
+        })
+        if (Array.isArray(d.series)) {
+          setTrend({
+            series: {
+              total:    d.series.map((s: any) => s.total ?? 0),
+              approved: d.series.map((s: any) => s.approved ?? 0),
+              declined: d.series.map((s: any) => s.declined ?? 0),
+              referred: d.series.map((s: any) => s.referred ?? 0),
+              errored:  d.series.map((s: any) => s.errored ?? 0),
+            },
+            deltas: d.deltas ?? {},
+          })
+        }
+      })
       .catch(() => {})
 
     // Recent decisions list (single-evaluate only)
@@ -92,7 +162,7 @@ export default function DashboardPage() {
       <div style={{ marginBottom: 28 }}>
         <h1 style={{
           fontFamily: 'var(--font-display)', fontWeight: 700,
-          fontSize: 22, color: '#fff', margin: 0, letterSpacing: '-0.02em',
+          fontSize: 22, color: 'var(--white)', margin: 0, letterSpacing: '-0.02em',
         }}>
           Dashboard
         </h1>
@@ -111,17 +181,22 @@ export default function DashboardPage() {
             display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)',
             gap: 16, marginBottom: 32,
           }}>
-            <MetricCard label="Total Decisions" value={metrics.total} icon={<ThunderboltOutlined />} color="#00d4aa" />
-            <MetricCard label="Approved" value={metrics.approved} icon={<CheckCircleOutlined />} color="#22c55e" />
-            <MetricCard label="Declined" value={metrics.declined} icon={<CloseCircleOutlined />} color="#ef4444" />
-            <MetricCard label="Referred" value={metrics.referred} icon={<SwapOutlined />} color="#fbbf24" />
-            <MetricCard label="Errored" value={metrics.errored ?? 0} icon={<CloseCircleOutlined />} color="#94a3b8" />
+            <MetricCard label="Total Decisions" value={metrics.total} icon={<ThunderboltOutlined />} color="#00d4aa"
+              series={trend.series.total} delta={trend.deltas.total} />
+            <MetricCard label="Approved" value={metrics.approved} icon={<CheckCircleOutlined />} color="#22c55e"
+              series={trend.series.approved} delta={trend.deltas.approved} />
+            <MetricCard label="Declined" value={metrics.declined} icon={<CloseCircleOutlined />} color="#ef4444"
+              series={trend.series.declined} delta={trend.deltas.declined} />
+            <MetricCard label="Referred" value={metrics.referred} icon={<SwapOutlined />} color="#fbbf24"
+              series={trend.series.referred} delta={trend.deltas.referred} />
+            <MetricCard label="Errored" value={metrics.errored ?? 0} icon={<CloseCircleOutlined />} color="#94a3b8"
+              series={trend.series.errored} delta={trend.deltas.errored} />
           </div>
 
           {/* STP rate bar */}
-          <div style={{
-            background: 'rgba(255,255,255,0.03)',
-            border: '1px solid rgba(255,255,255,0.08)',
+          <div className="risk-card" style={{
+            background: 'var(--alpha-03)',
+            border: '1px solid var(--alpha-08)',
             borderRadius: 14, padding: '20px 24px', marginBottom: 28,
           }}>
             <div style={{
@@ -137,7 +212,7 @@ export default function DashboardPage() {
                 {metrics.stp_rate}%
               </span>
             </div>
-            <div style={{ height: 8, background: 'rgba(255,255,255,0.07)', borderRadius: 4, overflow: 'hidden' }}>
+            <div style={{ height: 8, background: 'var(--alpha-07)', borderRadius: 4, overflow: 'hidden' }}>
               <div style={{
                 height: '100%', width: `${metrics.stp_rate}%`,
                 background: 'linear-gradient(90deg, #00d4aa, #22c55e)',
@@ -148,16 +223,16 @@ export default function DashboardPage() {
 
           {/* Recent cases */}
           {recent.length > 0 && (
-            <div style={{
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.08)',
+            <div className="risk-card" style={{
+              background: 'var(--alpha-03)',
+              border: '1px solid var(--alpha-08)',
               borderRadius: 14, overflow: 'hidden',
             }}>
               <div style={{
-                padding: '16px 22px', borderBottom: '1px solid rgba(255,255,255,0.07)',
+                padding: '16px 22px', borderBottom: '1px solid var(--alpha-07)',
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center',
               }}>
-                <span style={{ fontWeight: 600, color: '#fff', fontSize: 14 }}>Recent Decisions</span>
+                <span style={{ fontWeight: 600, color: 'var(--white)', fontSize: 14 }}>Recent Decisions</span>
                 <button
                   onClick={() => navigate('/cases')}
                   style={{
@@ -177,14 +252,14 @@ export default function DashboardPage() {
                   <div key={c.id ?? i} style={{
                     display: 'flex', alignItems: 'center',
                     padding: '11px 22px',
-                    borderBottom: i < recent.length - 1 ? '1px solid rgba(255,255,255,0.05)' : 'none',
+                    borderBottom: i < recent.length - 1 ? '1px solid var(--alpha-05)' : 'none',
                     gap: 16,
                   }}>
                     <div style={{
                       width: 8, height: 8, borderRadius: '50%', background: col, flexShrink: 0,
                     }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, color: '#fff', fontWeight: 500 }}>
+                      <div style={{ fontSize: 13, color: 'var(--white)', fontWeight: 500 }}>
                         {c.applicant_ref ?? c.id}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--slate-500)' }}>

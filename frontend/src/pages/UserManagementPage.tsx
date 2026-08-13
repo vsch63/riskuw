@@ -28,7 +28,7 @@ const roleBadgeStyle: Record<string, React.CSSProperties> = {
   senior_underwriter: { background:'rgba(251,191,36,0.1)',  color:'#fbbf24', border:'1px solid rgba(251,191,36,0.25)' },
   underwriter:        { background:'rgba(0,212,170,0.1)',   color:'#00d4aa', border:'1px solid rgba(0,212,170,0.25)'  },
   api_client:         { background:'rgba(96,165,250,0.1)',  color:'#60a5fa', border:'1px solid rgba(96,165,250,0.2)'  },
-  readonly:           { background:'rgba(255,255,255,0.05)',color:'#8b949e', border:'1px solid rgba(255,255,255,0.12)' },
+  readonly:           { background:'var(--alpha-05)',color:'var(--slate-400)', border:'1px solid var(--alpha-12)' },
 }
 
 const roleDesc: Record<string,string> = {
@@ -63,9 +63,9 @@ interface User {
 
 // Modal styles — consistent dark surface
 const MS = {
-  content: { background: '#0d1521', border: '1px solid rgba(255,255,255,0.09)' },
-  header:  { background: '#0d1521' },
-  footer:  { background: '#0d1521' },
+  content: { background: 'var(--navy-800)', border: '1px solid var(--alpha-09)' },
+  header:  { background: 'var(--navy-800)' },
+  footer:  { background: 'var(--navy-800)' },
 }
 
 // Avatar: initials circle from username
@@ -77,7 +77,7 @@ function Avatar({ username, role }: { username: string; role: string }) {
     senior_underwriter: { bg: 'rgba(251,191,36,0.15)', color: '#fbbf24' },
     underwriter:        { bg: 'rgba(0,212,170,0.15)',  color: '#00d4aa' },
     api_client:         { bg: 'rgba(96,165,250,0.15)', color: '#60a5fa' },
-    readonly:           { bg: 'rgba(255,255,255,0.08)',color: '#8b949e' },
+    readonly:           { bg: 'var(--alpha-08)',color: 'var(--slate-400)' },
   }
   const c = colorMap[role] || colorMap.readonly
   return (
@@ -122,8 +122,8 @@ function RoleBadge({ role }: { role: string }) {
 function StatCard({ label, value, color, sub }: { label: string; value: number; color: string; sub?: string }) {
   return (
     <div style={{
-      background: 'rgba(255,255,255,0.025)',
-      border: '1px solid rgba(255,255,255,0.07)',
+      background: 'var(--alpha-025)',
+      border: '1px solid var(--alpha-07)',
       borderRadius: 10, padding: '14px 16px',
     }}>
       <div style={{ fontSize: 22, fontWeight: 700, color, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
@@ -197,7 +197,7 @@ function AllUsersTab({ refresh }: { refresh: number }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Avatar username={v} role={u.role}/>
           <div>
-            <div style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 13, color: '#e2e8f0', fontWeight: 600 }}>{v}</div>
+            <div style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 13, color: 'var(--slate-200)', fontWeight: 600 }}>{v}</div>
             <div style={{ fontSize: 11, color: '#6b7280', marginTop: 1 }}>{u.full_name || u.email}</div>
           </div>
         </div>
@@ -205,7 +205,7 @@ function AllUsersTab({ refresh }: { refresh: number }) {
     },
     {
       title: Titled('Email', 'email'), dataIndex: 'email', width: 200,
-      render: (v: string) => <span style={{ fontSize: 12, color: '#9ca3af' }}>{v}</span>,
+      render: (v: string) => <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>{v}</span>,
     },
     {
       title: Titled('Role', 'role'), dataIndex: 'role', width: 160,
@@ -228,7 +228,7 @@ function AllUsersTab({ refresh }: { refresh: number }) {
       title: Titled('Tenant', 'tenant_name'), dataIndex: 'tenant_name', width: 150,
       render: (v: string, u: User) => (
         <div>
-          <div style={{ fontSize: 12, color: '#9ca3af' }}>{v || '—'}</div>
+          <div style={{ fontSize: 12, color: 'var(--slate-400)' }}>{v || '—'}</div>
           {u.tenant_code && <div style={{ fontSize: 10, color: '#4b5563', fontFamily: 'var(--font-mono,monospace)' }}>{u.tenant_code}</div>}
         </div>
       ),
@@ -310,7 +310,7 @@ function AllUsersTab({ refresh }: { refresh: number }) {
 
       {/* Edit Modal */}
       <Modal
-        title={<span style={{ color: '#e2e8f0' }}>Edit user — {editUser?.username}</span>}
+        title={<span style={{ color: 'var(--slate-200)' }}>Edit user — {editUser?.username}</span>}
         open={!!editUser} onCancel={() => setEdit(null)} onOk={doEdit}
         confirmLoading={sub} okText="Save changes" styles={MS}>
         <Form form={ef} layout="vertical" style={{ marginTop: 16 }}>
@@ -324,7 +324,7 @@ function AllUsersTab({ refresh }: { refresh: number }) {
 
       {/* Reset Password Modal */}
       <Modal
-        title={<span style={{ color: '#e2e8f0' }}>Reset password — {pwUser?.username}</span>}
+        title={<span style={{ color: 'var(--slate-200)' }}>Reset password — {pwUser?.username}</span>}
         open={!!pwUser} onCancel={() => setPw(null)} onOk={doPw}
         confirmLoading={sub} okText="Reset password" styles={MS}>
         <Form form={pf} layout="vertical" style={{ marginTop: 16 }}>
@@ -366,8 +366,8 @@ function CreateUserTab({ onCreated }: { onCreated: () => void }) {
   }, [isSuperAdmin])
 
   const sectionStyle: React.CSSProperties = {
-    background: 'rgba(255,255,255,0.02)',
-    border: '1px solid rgba(255,255,255,0.07)',
+    background: 'var(--alpha-02)',
+    border: '1px solid var(--alpha-07)',
     borderRadius: 10, padding: '20px 24px', marginBottom: 16,
   }
   const sectionTitle: React.CSSProperties = {
@@ -471,7 +471,7 @@ function CreateUserTab({ onCreated }: { onCreated: () => void }) {
                   <div style={{ fontSize:11, color:'#6b7280', marginBottom:6, fontWeight:600, textTransform:'uppercase', letterSpacing:'0.06em' }}>Permissions</div>
                   <ul style={{ margin:0, paddingLeft:16 }}>
                     {rolePerms[selectedRole]?.map((p,i) => (
-                      <li key={i} style={{ fontSize:12, color:'#9ca3af', marginBottom:3 }}>{p}</li>
+                      <li key={i} style={{ fontSize:12, color:'var(--slate-400)', marginBottom:3 }}>{p}</li>
                     ))}
                   </ul>
                 </div>
@@ -589,14 +589,14 @@ function AuthorityLimitsTab() {
           : users.map(u => (
             <div key={u.username} onClick={() => pick(u.username)} style={{
               padding: '10px 14px', borderRadius: 8, cursor: 'pointer', marginBottom: 4,
-              background: selected === u.username ? 'rgba(0,212,170,0.08)' : 'rgba(255,255,255,0.02)',
-              border: `1px solid ${selected === u.username ? 'rgba(0,212,170,0.28)' : 'rgba(255,255,255,0.07)'}`,
+              background: selected === u.username ? 'rgba(0,212,170,0.08)' : 'var(--alpha-02)',
+              border: `1px solid ${selected === u.username ? 'rgba(0,212,170,0.28)' : 'var(--alpha-07)'}`,
               transition: 'all 0.15s',
             }}>
               <div style={{ display:'flex', alignItems:'center', gap:8 }}>
                 <Avatar username={u.username} role={u.role}/>
                 <div>
-                  <div style={{ fontSize:13, color: selected===u.username ? '#00d4aa' : '#e2e8f0', fontWeight:600 }}>{u.username}</div>
+                  <div style={{ fontSize:13, color: selected===u.username ? '#00d4aa' : 'var(--slate-200)', fontWeight:600 }}>{u.username}</div>
                   <div style={{ fontSize:11, color:'#6b7280' }}>{u.full_name || u.email}</div>
                 </div>
               </div>
@@ -615,7 +615,7 @@ function AuthorityLimitsTab() {
             </div>
           ) : (
             <>
-              <div style={{ fontSize:15, fontWeight:600, color:'#e2e8f0', marginBottom:20 }}>
+              <div style={{ fontSize:15, fontWeight:600, color:'var(--slate-200)', marginBottom:20 }}>
                 Authority limits — <span style={{ color:'#00d4aa' }}>{selected}</span>
               </div>
               <Form form={form} layout="vertical" requiredMark={false}>
@@ -636,10 +636,10 @@ function AuthorityLimitsTab() {
                 </Form.Item>
                 <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
                   <Form.Item name="is_medical_officer" valuePropName="checked" label=" ">
-                    <Checkbox style={{ color:'#9ca3af' }}>Is Medical Officer</Checkbox>
+                    <Checkbox style={{ color:'var(--slate-400)' }}>Is Medical Officer</Checkbox>
                   </Form.Item>
                   <Form.Item name="can_assess_medical" valuePropName="checked" label=" ">
-                    <Checkbox style={{ color:'#9ca3af' }}>Can Assess Medical (no referral)</Checkbox>
+                    <Checkbox style={{ color:'var(--slate-400)' }}>Can Assess Medical (no referral)</Checkbox>
                   </Form.Item>
                 </div>
                 <Button type="primary" loading={saving} onClick={save} icon={<CheckOutlined/>}>
@@ -694,7 +694,7 @@ function MFATab({ users, loading }: { users: User[], loading: boolean }) {
         <div style={{ display:'flex', alignItems:'center', gap:10 }}>
           <Avatar username={v} role={u.role}/>
           <div>
-            <div style={{ fontFamily:'var(--font-mono, monospace)', fontSize:13, color:'#e2e8f0', fontWeight:600 }}>{v}</div>
+            <div style={{ fontFamily:'var(--font-mono, monospace)', fontSize:13, color:'var(--slate-200)', fontWeight:600 }}>{v}</div>
             <div style={{ fontSize:11, color:'#6b7280' }}>{u.email}</div>
           </div>
         </div>
@@ -742,7 +742,7 @@ function MFATab({ users, loading }: { users: User[], loading: boolean }) {
       />
 
       {/* Required roles card */}
-      <div style={{ background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:10, padding:'16px 20px', marginBottom:20 }}>
+      <div style={{ background:'var(--alpha-02)', border:'1px solid var(--alpha-07)', borderRadius:10, padding:'16px 20px', marginBottom:20 }}>
         <div style={{ fontSize:12, fontWeight:600, color:'#6b7280', textTransform:'uppercase', letterSpacing:'0.08em', marginBottom:12 }}>
           MFA Required Roles
         </div>
@@ -765,7 +765,7 @@ function MFATab({ users, loading }: { users: User[], loading: boolean }) {
 
       {/* QR Code Modal */}
       <Modal
-        title={<span style={{ color:'#e2e8f0', fontWeight:600 }}>Setup MFA — {setupUser?.username}</span>}
+        title={<span style={{ color:'var(--slate-200)', fontWeight:600 }}>Setup MFA — {setupUser?.username}</span>}
         open={!!setupUser}
         onCancel={() => { setSetupUser(null); setSetupData(null); setVerifyCode('') }}
         footer={null} width={480} styles={MS}
@@ -775,8 +775,8 @@ function MFATab({ users, loading }: { users: User[], loading: boolean }) {
           : setupData
             ? (
               <div style={{ textAlign:'center', padding:'8px 0' }}>
-                <div style={{ fontSize:13, color:'#9ca3af', marginBottom:20, lineHeight:1.7 }}>
-                  Scan this QR code with <strong style={{ color:'#e2e8f0' }}>Google Authenticator</strong> or <strong style={{ color:'#e2e8f0' }}>Authy</strong>.<br/>
+                <div style={{ fontSize:13, color:'var(--slate-400)', marginBottom:20, lineHeight:1.7 }}>
+                  Scan this QR code with <strong style={{ color:'var(--slate-200)' }}>Google Authenticator</strong> or <strong style={{ color:'var(--slate-200)' }}>Authy</strong>.<br/>
                   Then enter the 6-digit code to verify and activate MFA.
                 </div>
 
@@ -786,14 +786,14 @@ function MFATab({ users, loading }: { users: User[], loading: boolean }) {
                       <img src={`data:image/png;base64,${setupData.qr_base64}`} alt="MFA QR Code" style={{ width:200, height:200, display:'block' }}/>
                     </div>
                   ) : (
-                    <div style={{ background:'rgba(255,255,255,0.04)', border:'1px dashed rgba(255,255,255,0.15)', borderRadius:12, padding:20, marginBottom:20 }}>
+                    <div style={{ background:'var(--alpha-04)', border:'1px dashed var(--alpha-15)', borderRadius:12, padding:20, marginBottom:20 }}>
                       <div style={{ fontSize:11, color:'#6b7280', marginBottom:8 }}>QR image unavailable — enter this URI manually:</div>
                       <div style={{ fontFamily:'var(--font-mono, monospace)', fontSize:10, color:'#00d4aa', wordBreak:'break-all', lineHeight:1.6 }}>{setupData.uri}</div>
                     </div>
                   )
                 }
 
-                <div style={{ background:'rgba(255,255,255,0.03)', border:'1px solid rgba(255,255,255,0.08)', borderRadius:8, padding:'10px 14px', marginBottom:20, textAlign:'left' }}>
+                <div style={{ background:'var(--alpha-03)', border:'1px solid var(--alpha-08)', borderRadius:8, padding:'10px 14px', marginBottom:20, textAlign:'left' }}>
                   <div style={{ fontSize:11, color:'#6b7280', marginBottom:4 }}>Or enter this secret key manually:</div>
                   <div style={{ fontFamily:'var(--font-mono, monospace)', fontSize:14, color:'#00d4aa', letterSpacing:'0.15em', fontWeight:700 }}>{setupData.secret}</div>
                 </div>
@@ -830,9 +830,9 @@ function RoleReferenceTab() {
   return (
     <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
       {ROLES.map(role => (
-        <div key={role} style={{ background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:12, padding:'16px 20px' }}>
+        <div key={role} style={{ background:'var(--alpha-02)', border:'1px solid var(--alpha-07)', borderRadius:12, padding:'16px 20px' }}>
           <div style={{ marginBottom:10 }}><RoleBadge role={role}/></div>
-          <div style={{ fontSize:12, color:'#9ca3af', marginBottom:10 }}>{roleDesc[role]}</div>
+          <div style={{ fontSize:12, color:'var(--slate-400)', marginBottom:10 }}>{roleDesc[role]}</div>
           <ul style={{ margin:0, paddingLeft:16 }}>
             {rolePerms[role].map((p,i) => (
               <li key={i} style={{ fontSize:12, color:'#6b7280', marginBottom:3 }}>{p}</li>
@@ -890,7 +890,7 @@ export default function UserManagementPage() {
     <div style={{ padding:'32px 36px' }}>
       <div style={{ marginBottom:24, display:'flex', alignItems:'flex-start', justifyContent:'space-between' }}>
         <div>
-          <h1 style={{ fontWeight:700, fontSize:20, color:'#e2e8f0', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
+          <h1 style={{ fontWeight:700, fontSize:20, color:'var(--slate-200)', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
             <TeamOutlined style={{ color:'#00d4aa' }}/>User Management
           </h1>
           <p style={{ color:'#6b7280', fontSize:13, marginTop:4, marginBottom:0 }}>
@@ -901,7 +901,7 @@ export default function UserManagementPage() {
       <Tabs
         defaultActiveKey="users"
         items={tabs}
-        tabBarStyle={{ borderBottom:'1px solid rgba(255,255,255,0.07)', marginBottom:24 }}
+        tabBarStyle={{ borderBottom:'1px solid var(--alpha-07)', marginBottom:24 }}
       />
     </div>
   )

@@ -42,7 +42,7 @@ qrcode[pil]==8.0
 Pillow==10.4.0
 
 # ── Logging / observability ───────────────────────────────────────────────────
-# stdlib logging used with custom JsonFormatter — no extra dep
+structlog==24.1.0          # structured JSON logging with contextvars
 
 # ── Testing ───────────────────────────────────────────────────────────────────
 pytest==8.3.4

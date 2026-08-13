@@ -120,7 +120,7 @@ function ParameterRow({
         <select
           value={param.parameter_name}
           onChange={e => onChange(index, { ...param, parameter_name: e.target.value })}
-          className="w-full bg-[#1a1f2e] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
+          className="w-full bg-[var(--navy-800)] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
         >
           <option value="">Select parameter…</option>
           {PARAMETER_OPTIONS.map(o => (
@@ -132,7 +132,7 @@ function ParameterRow({
         <select
           value={param.parameter_type}
           onChange={e => onChange(index, { ...param, parameter_type: e.target.value as "RANGE" | "DISCRETE" })}
-          className="w-full bg-[#1a1f2e] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
+          className="w-full bg-[var(--navy-800)] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
         >
           <option value="RANGE">Range</option>
           <option value="DISCRETE">Discrete</option>
@@ -144,7 +144,7 @@ function ParameterRow({
           placeholder="Min"
           value={param.min_value ?? ""}
           onChange={e => onChange(index, { ...param, min_value: e.target.value === "" ? null : +e.target.value })}
-          className="w-full bg-[#1a1f2e] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
+          className="w-full bg-[var(--navy-800)] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
         />
       </div>
       <div className="col-span-2">
@@ -153,7 +153,7 @@ function ParameterRow({
           placeholder="Max"
           value={param.max_value ?? ""}
           onChange={e => onChange(index, { ...param, max_value: e.target.value === "" ? null : +e.target.value })}
-          className="w-full bg-[#1a1f2e] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
+          className="w-full bg-[var(--navy-800)] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
         />
       </div>
       <div className="col-span-2 flex justify-end">
@@ -186,7 +186,7 @@ function DetailRow({
           placeholder="Age From"
           value={detail.age_from}
           onChange={e => onChange(index, { ...detail, age_from: +e.target.value })}
-          className="w-full bg-[#1a1f2e] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
+          className="w-full bg-[var(--navy-800)] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
         />
       </div>
       <div className="col-span-3">
@@ -195,7 +195,7 @@ function DetailRow({
           placeholder="Age To"
           value={detail.age_to}
           onChange={e => onChange(index, { ...detail, age_to: +e.target.value })}
-          className="w-full bg-[#1a1f2e] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
+          className="w-full bg-[var(--navy-800)] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
         />
       </div>
       <div className="col-span-4">
@@ -205,7 +205,7 @@ function DetailRow({
           placeholder={valueLabel}
           value={detail.value}
           onChange={e => onChange(index, { ...detail, value: +e.target.value })}
-          className="w-full bg-[#1a1f2e] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
+          className="w-full bg-[var(--navy-800)] border border-gray-700 rounded px-2 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-teal-500"
         />
       </div>
       <div className="col-span-2 flex justify-end">
@@ -276,7 +276,7 @@ function TrancheEditor({
   return (
     <div className="border border-gray-700 rounded-lg overflow-hidden">
       {/* Tranche header */}
-      <div className="bg-[#1a1f2e] px-4 py-3 flex items-center justify-between">
+      <div className="bg-[var(--navy-800)] px-4 py-3 flex items-center justify-between">
         <span className="text-sm font-medium text-teal-400">Tranche {index + 1}</span>
         <button
           onClick={() => onRemove(index)}
@@ -331,7 +331,7 @@ function TrancheEditor({
                     className={`px-3 py-1 text-xs font-medium transition-colors ${
                       tranche.parameter_logic === l
                         ? "bg-teal-600 text-white"
-                        : "bg-[#1a1f2e] text-gray-400 hover:text-gray-200"
+                        : "bg-[var(--navy-800)] text-gray-400 hover:text-gray-200"
                     }`}
                   >
                     {l}
@@ -710,7 +710,7 @@ export default function UWScalesPage() {
       </div>
 
       {/* Filter tabs */}
-      <div className="flex gap-1 bg-[#1a1f2e] rounded-lg p-1 w-fit">
+      <div className="flex gap-1 bg-[var(--navy-800)] rounded-lg p-1 w-fit">
         {(["ALL", "UW", "PREMIUM"] as const).map(t => (
           <button
             key={t}
@@ -807,7 +807,7 @@ export default function UWScalesPage() {
                       <div className="space-y-4">
                         {detail.tranches.map((t, ti) => (
                           <div key={ti} className="border border-gray-700/60 rounded-lg overflow-hidden">
-                            <div className="bg-[#1a1f2e] px-4 py-2.5 flex items-center justify-between">
+                            <div className="bg-[var(--navy-800)] px-4 py-2.5 flex items-center justify-between">
                               <div className="flex items-center gap-3">
                                 <span className="text-xs font-medium text-teal-400">T{ti + 1}</span>
                                 <span className="text-sm text-gray-200">{t.description}</span>

@@ -114,7 +114,7 @@ export default function PhysicianRegistryTab() {
       title: Titled("Name", 'physician_name'), dataIndex: "physician_name", width: 180,
       render: (v: string, row: Physician) => (
         <div>
-          <div style={{ fontWeight: 600, color: "#e2e8f0" }}>{v}</div>
+          <div style={{ fontWeight: 600, color: "var(--slate-200)" }}>{v}</div>
           <div style={{ fontSize: 11, color: "#6b7280" }}>{row.registration_no}</div>
         </div>
       )

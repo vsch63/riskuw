@@ -101,7 +101,7 @@ export default function Icd10Lookup({ onChange }: Props) {
         display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10,
       }}>
         <MedicineBoxOutlined style={{ color: '#00d4aa', fontSize: 14 }}/>
-        <span style={{ fontSize: 12, fontWeight: 600, color: '#9ca3af',
+        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--slate-400)',
           textTransform: 'uppercase', letterSpacing: '0.08em' }}>
           ICD-10 Medical Codes
         </span>
@@ -139,19 +139,19 @@ export default function Icd10Lookup({ onChange }: Props) {
           {selected.map(code => (
             <div key={code.code} style={{
               display: 'flex', alignItems: 'center', gap: 6,
-              background: 'rgba(255,255,255,0.04)',
-              border: `1px solid ${code.is_hard_decline ? 'rgba(239,68,68,0.4)' : 'rgba(255,255,255,0.1)'}`,
+              background: 'var(--alpha-04)',
+              border: `1px solid ${code.is_hard_decline ? 'rgba(239,68,68,0.4)' : 'var(--alpha-1)'}`,
               borderRadius: 6, padding: '4px 8px',
             }}>
               <span style={{
                 fontSize: 11, fontWeight: 700,
-                color: SEVERITY_COLOR[code.severity] || '#9ca3af',
+                color: SEVERITY_COLOR[code.severity] || 'var(--slate-400)',
                 fontFamily: 'var(--font-mono, monospace)',
               }}>
                 {code.code}
               </span>
               <Tooltip title={code.uw_notes || code.description}>
-                <span style={{ fontSize: 11, color: '#9ca3af', maxWidth: 150,
+                <span style={{ fontSize: 11, color: 'var(--slate-400)', maxWidth: 150,
                   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   cursor: 'help' }}>
                   {code.description}
@@ -180,8 +180,8 @@ export default function Icd10Lookup({ onChange }: Props) {
           onChange={e => setQuery(e.target.value)}
           onFocus={() => results.length > 0 && setShowResults(true)}
           style={{
-            background: 'rgba(255,255,255,0.04)',
-            border: '1px solid rgba(255,255,255,0.1)',
+            background: 'var(--alpha-04)',
+            border: '1px solid var(--alpha-1)',
             borderRadius: 8,
           }}
         />
@@ -190,8 +190,8 @@ export default function Icd10Lookup({ onChange }: Props) {
         {showResults && results.length > 0 && (
           <div style={{
             position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 1000,
-            background: '#1a1f2e',
-            border: '1px solid rgba(255,255,255,0.1)',
+            background: 'var(--navy-800)',
+            border: '1px solid var(--alpha-1)',
             borderRadius: 8, marginTop: 4,
             maxHeight: 320, overflowY: 'auto',
             boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
@@ -207,11 +207,11 @@ export default function Icd10Lookup({ onChange }: Props) {
                     padding: '10px 14px',
                     cursor: isAdded ? 'default' : 'pointer',
                     opacity: isAdded ? 0.5 : 1,
-                    borderBottom: '1px solid rgba(255,255,255,0.05)',
+                    borderBottom: '1px solid var(--alpha-05)',
                     transition: 'background 150ms',
                   }}
                   onMouseEnter={e => {
-                    if (!isAdded) (e.currentTarget as HTMLDivElement).style.background = 'rgba(255,255,255,0.04)'
+                    if (!isAdded) (e.currentTarget as HTMLDivElement).style.background = 'var(--alpha-04)'
                   }}
                   onMouseLeave={e => {
                     (e.currentTarget as HTMLDivElement).style.background = 'transparent'
@@ -220,7 +220,7 @@ export default function Icd10Lookup({ onChange }: Props) {
                   {/* Code */}
                   <span style={{
                     fontSize: 12, fontWeight: 700, minWidth: 52,
-                    color: SEVERITY_COLOR[code.severity] || '#9ca3af',
+                    color: SEVERITY_COLOR[code.severity] || 'var(--slate-400)',
                     fontFamily: 'var(--font-mono, monospace)',
                   }}>
                     {code.code}
@@ -228,7 +228,7 @@ export default function Icd10Lookup({ onChange }: Props) {
 
                   {/* Description */}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 12, color: '#e2e8f0',
+                    <div style={{ fontSize: 12, color: 'var(--slate-200)',
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {code.description}
                     </div>

@@ -82,8 +82,8 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
     <div style={{
       fontSize: 10, fontWeight: 700, letterSpacing: '0.1em',
       color: 'var(--slate-500)', textTransform: 'uppercase',
-      margin: '18px 0 10px', paddingBottom: 8,
-      borderBottom: '1px solid rgba(255,255,255,0.06)',
+      margin: '12px 0 8px', paddingBottom: 6,
+      borderBottom: '1px solid var(--alpha-06)',
     }}>
       {children}
     </div>
@@ -96,7 +96,7 @@ function DataRow({ label, value, mono = false, highlight = false }: {
   return (
     <div style={{
       display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-      padding: '7px 0', borderBottom: '1px solid rgba(255,255,255,0.05)',
+      padding: '7px 0', borderBottom: '1px solid var(--alpha-05)',
     }}>
       <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>{label}</span>
       <span style={{
@@ -152,12 +152,12 @@ function AIAssessmentPanel({ aiScore, loading }: { aiScore: any; loading: boolea
           {/* Score bar */}
           <div style={{ marginBottom: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-              <span style={{ fontSize: 11, color: '#9ca3af' }}>AI Risk Score</span>
-              <span style={{ fontSize: 20, fontWeight: 800, color: RISK_COLOR[aiScore.risk_tier] || '#e2e8f0' }}>
+              <span style={{ fontSize: 11, color: 'var(--slate-400)' }}>AI Risk Score</span>
+              <span style={{ fontSize: 20, fontWeight: 800, color: RISK_COLOR[aiScore.risk_tier] || 'var(--slate-200)' }}>
                 {aiScore.risk_score?.toFixed(1)}<span style={{ fontSize: 12, fontWeight: 400, color: '#6b7280' }}>/100</span>
               </span>
             </div>
-            <div style={{ height: 6, background: 'rgba(255,255,255,0.08)', borderRadius: 3, overflow: 'hidden' }}>
+            <div style={{ height: 6, background: 'var(--alpha-08)', borderRadius: 3, overflow: 'hidden' }}>
               <div style={{
                 height: '100%', borderRadius: 3,
                 width: `${aiScore.risk_score ?? 0}%`,
@@ -178,19 +178,19 @@ function AIAssessmentPanel({ aiScore, loading }: { aiScore: any; loading: boolea
               border: `1px solid ${REC_COLOR[aiScore.recommendation] || '#374151'}33`,
             }}>
               <div style={{ fontSize: 10, color: '#6b7280', marginBottom: 4 }}>AI Recommendation</div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: REC_COLOR[aiScore.recommendation] || '#e2e8f0' }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: REC_COLOR[aiScore.recommendation] || 'var(--slate-200)' }}>
                 {aiScore.recommendation}
               </div>
             </div>
             <div style={{ flex: 1, background: 'rgba(0,0,0,0.2)', borderRadius: 8, padding: '10px 12px' }}>
               <div style={{ fontSize: 10, color: '#6b7280', marginBottom: 4 }}>Confidence</div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0' }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--slate-200)' }}>
                 {((aiScore.confidence ?? 0) * 100).toFixed(0)}%
               </div>
             </div>
             <div style={{ flex: 1, background: 'rgba(0,0,0,0.2)', borderRadius: 8, padding: '10px 12px' }}>
               <div style={{ fontSize: 10, color: '#6b7280', marginBottom: 4 }}>Risk Tier</div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: RISK_COLOR[aiScore.risk_tier] || '#e2e8f0' }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: RISK_COLOR[aiScore.risk_tier] || 'var(--slate-200)' }}>
                 {aiScore.risk_tier}
               </div>
             </div>
@@ -232,7 +232,7 @@ function AIAssessmentPanel({ aiScore, loading }: { aiScore: any; loading: boolea
           {aiScore.narrative && (
             <div style={{
               background: 'rgba(0,0,0,0.2)', borderRadius: 8, padding: '10px 12px',
-              border: '1px solid rgba(255,255,255,0.06)', marginBottom: aiScore.loading_suggestion ? 10 : 0,
+              border: '1px solid var(--alpha-06)', marginBottom: aiScore.loading_suggestion ? 10 : 0,
             }}>
               <div style={{ fontSize: 10, color: '#6b7280', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
                 AI Narrative
@@ -312,8 +312,8 @@ function DecisionCard({ result, loading, appRef }: {
         <div style={{
           marginTop: 16, fontSize: 11, fontFamily: 'var(--font-mono)',
           color: 'var(--slate-600)', padding: '8px 14px',
-          background: 'rgba(255,255,255,0.03)', borderRadius: 6,
-          border: '1px solid rgba(255,255,255,0.07)',
+          background: 'var(--alpha-03)', borderRadius: 6,
+          border: '1px solid var(--alpha-07)',
         }}>
           POST /underwriting/evaluate
         </div>
@@ -378,7 +378,7 @@ function DecisionCard({ result, loading, appRef }: {
             </span>
           </div>
           <div style={{
-            height: 6, background: 'rgba(255,255,255,0.08)',
+            height: 6, background: 'var(--alpha-08)',
             borderRadius: 3, overflow: 'hidden',
           }}>
             <div style={{
@@ -397,9 +397,9 @@ function DecisionCard({ result, loading, appRef }: {
       </div>
 
       {/* Details */}
-      <div style={{
-        background: 'rgba(255,255,255,0.03)',
-        border: '1px solid rgba(255,255,255,0.08)',
+      <div className="risk-card" style={{
+        background: 'var(--alpha-03)',
+        border: '1px solid var(--alpha-08)',
         borderRadius: 12, padding: '0 16px',
         marginBottom: 14, flexShrink: 0,
       }}>
@@ -507,21 +507,21 @@ function DecisionCard({ result, loading, appRef }: {
                 {(monthly != null || quarterly != null || halfYearly != null) && (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 10 }}>
                     {monthly != null && (
-                      <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 8, padding: '8px 10px', textAlign: 'center' }}>
+                      <div style={{ background: 'var(--alpha-04)', borderRadius: 8, padding: '8px 10px', textAlign: 'center' }}>
                         <div style={{ fontSize: 10, color: 'var(--slate-500)', marginBottom: 4 }}>Monthly</div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 700, color: '#fff' }}>{fmtCurr(monthly)}</div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 700, color: 'var(--white)' }}>{fmtCurr(monthly)}</div>
                       </div>
                     )}
                     {quarterly != null && (
-                      <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 8, padding: '8px 10px', textAlign: 'center' }}>
+                      <div style={{ background: 'var(--alpha-04)', borderRadius: 8, padding: '8px 10px', textAlign: 'center' }}>
                         <div style={{ fontSize: 10, color: 'var(--slate-500)', marginBottom: 4 }}>Quarterly</div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 700, color: '#fff' }}>{fmtCurr(quarterly)}</div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 700, color: 'var(--white)' }}>{fmtCurr(quarterly)}</div>
                       </div>
                     )}
                     {halfYearly != null && (
-                      <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: 8, padding: '8px 10px', textAlign: 'center' }}>
+                      <div style={{ background: 'var(--alpha-04)', borderRadius: 8, padding: '8px 10px', textAlign: 'center' }}>
                         <div style={{ fontSize: 10, color: 'var(--slate-500)', marginBottom: 4 }}>Half-Yearly</div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 700, color: '#fff' }}>{fmtCurr(halfYearly)}</div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 700, color: 'var(--white)' }}>{fmtCurr(halfYearly)}</div>
                       </div>
                     )}
                   </div>
@@ -531,15 +531,15 @@ function DecisionCard({ result, loading, appRef }: {
                 {(firstYear != null || renewal != null) && (
                   <div style={{ display: 'flex', gap: 8, marginBottom: steps?.length ? 10 : 0 }}>
                     {firstYear != null && (
-                      <div style={{ flex: 1, background: 'rgba(255,255,255,0.04)', borderRadius: 8, padding: '8px 10px' }}>
+                      <div style={{ flex: 1, background: 'var(--alpha-04)', borderRadius: 8, padding: '8px 10px' }}>
                         <div style={{ fontSize: 10, color: 'var(--slate-500)', marginBottom: 3 }}>Total First Year</div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{fmtCurr(firstYear)}</div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 600, color: 'var(--slate-200)' }}>{fmtCurr(firstYear)}</div>
                       </div>
                     )}
                     {renewal != null && (
-                      <div style={{ flex: 1, background: 'rgba(255,255,255,0.04)', borderRadius: 8, padding: '8px 10px' }}>
+                      <div style={{ flex: 1, background: 'var(--alpha-04)', borderRadius: 8, padding: '8px 10px' }}>
                         <div style={{ fontSize: 10, color: 'var(--slate-500)', marginBottom: 3 }}>Renewal Premium</div>
-                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{fmtCurr(renewal)}</div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 600, color: 'var(--slate-200)' }}>{fmtCurr(renewal)}</div>
                       </div>
                     )}
                   </div>
@@ -557,7 +557,7 @@ function DecisionCard({ result, loading, appRef }: {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         {steps.map((s, i) => (
                           <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                            padding: '5px 8px', background: 'rgba(255,255,255,0.03)', borderRadius: 6 }}>
+                            padding: '5px 8px', background: 'var(--alpha-03)', borderRadius: 6 }}>
                             <span style={{ fontSize: 11, color: 'var(--slate-400)' }}>
                               {s.step_name ?? s.description ?? `Step ${i + 1}`}
                             </span>
@@ -596,7 +596,7 @@ function DecisionCard({ result, loading, appRef }: {
           </div>
         </div>
       )}
-      <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
+      <div className="risk-card" style={{ background: 'var(--alpha-03)', border: '1px solid var(--alpha-08)',
         borderRadius: 12, padding: '0 16px', marginBottom: 14, flexShrink: 0 }}>
         <SectionLabel>Reference</SectionLabel>
         {result.application_id && <DataRow label="Application ID" value={result.application_id} mono />}
@@ -656,12 +656,12 @@ function DecisionCard({ result, loading, appRef }: {
                       display: 'flex', justifyContent: 'space-between',
                       alignItems: 'flex-start', gap: 8,
                       padding: '8px 10px',
-                      background: 'rgba(255,255,255,0.03)',
-                      border: '1px solid rgba(255,255,255,0.07)',
+                      background: 'var(--alpha-03)',
+                      border: '1px solid var(--alpha-07)',
                       borderRadius: 7,
                     }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 12, color: '#fff', fontWeight: 500 }}>
+                        <div style={{ fontSize: 12, color: 'var(--white)', fontWeight: 500 }}>
                           {name}
                         </div>
                         {r.description && (
@@ -676,7 +676,7 @@ function DecisionCard({ result, loading, appRef }: {
                       <div style={{
                         fontFamily: 'var(--font-mono)', fontWeight: 700,
                         fontSize: 13,
-                        color: pts > 50 ? '#f87171' : pts > 25 ? '#fbbf24' : '#94a3b8',
+                        color: pts > 50 ? '#f87171' : pts > 25 ? '#fbbf24' : 'var(--slate-400)',
                         flexShrink: 0,
                       }}>
                         {pts > 0 ? `+${pts}` : pts}
@@ -1069,18 +1069,18 @@ export default function EvaluatePage() {
       {/* ── Left: Form ── */}
       <div style={{
         width: '58%', overflow: 'hidden auto',
-        borderRight: '1px solid rgba(255,255,255,0.06)',
-        padding: '28px 32px',
+        borderRight: '1px solid var(--alpha-06)',
+        padding: '20px 24px',
       }}>
         {/* Page header */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          marginBottom: 24,
+          marginBottom: 18,
         }}>
           <div>
             <h1 style={{
               fontFamily: 'var(--font-display)', fontWeight: 700,
-              fontSize: 22, color: '#fff', letterSpacing: '-0.02em', margin: 0,
+              fontSize: 22, color: 'var(--white)', letterSpacing: '-0.02em', margin: 0,
             }}>
               <ThunderboltOutlined style={{ color: 'var(--teal-400)', marginRight: 10 }} />
               Evaluate Application
@@ -1090,7 +1090,7 @@ export default function EvaluatePage() {
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <div style={{ display: 'flex', background: 'rgba(255,255,255,0.05)', borderRadius: 8, padding: 3 }}>
+            <div style={{ display: 'flex', background: 'var(--alpha-05)', borderRadius: 8, padding: 3 }}>
               <button onClick={() => { setEvalMode('single'); setProposalResult(null); }}
                 style={{ padding: '5px 14px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, transition: 'all 0.2s',
                   background: evalMode === 'single' ? '#0f766e' : 'transparent',
@@ -1109,7 +1109,7 @@ export default function EvaluatePage() {
               size="small"
               onClick={loadProducts}
               loading={prodLoading}
-              style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--slate-400)' }}
+              style={{ borderColor: 'var(--alpha-12)', color: 'var(--slate-400)' }}
             >
               Reload
             </Button>
@@ -1128,7 +1128,7 @@ export default function EvaluatePage() {
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 10 }}>
                 <div>
-                  <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>Product</div>
+                  <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Product</div>
                   <select value={multiBaseCode} onChange={e => setMultiBaseCode(e.target.value)}
                     style={{ width: '100%', background: '#1e293b', color: '#fff',
                       border: '1px solid rgba(255,255,255,0.15)', borderRadius: 7,
@@ -1142,7 +1142,7 @@ export default function EvaluatePage() {
                   </select>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>Sum Assured (₹)</div>
+                  <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Sum Assured (₹)</div>
                   <input type="number" value={multiFaceAmount}
                     onChange={e => setMultiFaceAmount(Number(e.target.value))}
                     style={{ width: '100%', background: '#1e293b', color: '#fff',
@@ -1150,7 +1150,7 @@ export default function EvaluatePage() {
                       padding: '8px 10px', fontSize: 13 }} />
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>Term (Years)</div>
+                  <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Term (Years)</div>
                   <input type="number" value={multiTermYrs}
                     onChange={e => setMultiTermYrs(Number(e.target.value))}
                     style={{ width: '100%', background: '#1e293b', color: '#fff',
@@ -1161,10 +1161,10 @@ export default function EvaluatePage() {
             </div>
 
             {/* Riders */}
-            <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.1)',
+            <div className="risk-card" style={{ background: 'var(--alpha-03)', border: '1px solid var(--alpha-1)',
               borderRadius: 10, padding: '14px 16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: '#9ca3af',
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--slate-400)',
                   textTransform: 'uppercase', letterSpacing: '0.08em' }}>Additional Benefits / Riders</div>
                 <Button size="small" type="dashed"
                   onClick={() => setRiderLines([...riderLines,
@@ -1232,9 +1232,9 @@ export default function EvaluatePage() {
 
         {/* Product selector — shown only in single mode */}
         {evalMode === 'single' && (
-        <div style={{
-          background: 'rgba(255,255,255,0.03)',
-          border: '1px solid rgba(255,255,255,0.08)',
+        <div className="risk-card" style={{
+          background: 'var(--alpha-03)',
+          border: '1px solid var(--alpha-08)',
           borderRadius: 12, padding: '16px 18px', marginBottom: 20,
         }}>
           <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', color: 'var(--slate-500)', marginBottom: 10, textTransform: 'uppercase' }}>
@@ -1302,6 +1302,7 @@ export default function EvaluatePage() {
 
         <Form
           form={form}
+          className="eval-form"
           layout="vertical"
           initialValues={{
             applicant_ref: 'APP-001',
@@ -1455,8 +1456,8 @@ export default function EvaluatePage() {
                   </Form.Item>
                   <Form.Item label="BMI">
                     <div style={{
-                      height: 32, background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.12)',
+                      height: 32, background: 'var(--alpha-05)',
+                      border: '1px solid var(--alpha-12)',
                       borderRadius: 6, display: 'flex', alignItems: 'center',
                       padding: '0 12px', fontFamily: 'var(--font-mono)',
                       fontSize: 15, color: 'var(--teal-400)', fontWeight: 600,
@@ -1866,7 +1867,7 @@ export default function EvaluatePage() {
 
                   {/* SAR breakdown — Sum-at-Risk / Free Cover Limit (Phase 1/2) */}
                   {proposalResult.sar?.configured && (
-                    <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
+                    <div className="risk-card" style={{ background: 'var(--alpha-03)', border: '1px solid var(--alpha-08)',
                       borderRadius: 10, padding: '14px 16px', marginBottom: 14, flexShrink: 0 }}>
                       <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--teal-400)',
                         textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
@@ -1902,7 +1903,7 @@ export default function EvaluatePage() {
                           {Object.keys(proposalResult.sar.gross_sar || {}).map((eg: string) => {
                             const covered = proposalResult.sar.auto_approve?.[eg]
                             return (
-                              <tr key={eg} style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+                              <tr key={eg} style={{ borderTop: '1px solid var(--alpha-05)' }}>
                                 <td style={{ padding: '5px 6px', fontFamily: 'var(--font-mono)' }}>{eg}</td>
                                 <td style={{ padding: '5px 6px' }}>{inr(proposalResult.sar.gross_sar[eg])}</td>
                                 <td style={{ padding: '5px 6px' }}>{inr(proposalResult.sar.fcl_applied[eg])}</td>
@@ -1933,16 +1934,16 @@ export default function EvaluatePage() {
                   )}
 
                   {/* Benefits table */}
-                  <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
+                  <div className="risk-card" style={{ background: 'var(--alpha-03)', border: '1px solid var(--alpha-08)',
                     borderRadius: 10, padding: '14px 16px', marginBottom: 14, flexShrink: 0 }}>
                     <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--teal-400)', textTransform: 'uppercase',
                       letterSpacing: '0.08em', marginBottom: 10 }}>Benefit Decisions</div>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                       <thead>
-                        <tr style={{ background: 'rgba(255,255,255,0.04)' }}>
+                        <tr style={{ background: 'var(--alpha-04)' }}>
                           {['Benefit', 'Outcome', 'Risk Class', 'Debits', 'Annual Premium'].map(h => (
                             <th key={h} style={{ padding: '7px 10px', textAlign: 'left', color: '#6b7280',
-                              fontWeight: 600, borderBottom: '1px solid rgba(255,255,255,0.08)', fontSize: 11 }}>{h}</th>
+                              fontWeight: 600, borderBottom: '1px solid var(--alpha-08)', fontSize: 11 }}>{h}</th>
                           ))}
                         </tr>
                       </thead>
@@ -1951,7 +1952,7 @@ export default function EvaluatePage() {
                           const color = b.outcome?.includes('APPROVED') ? '#22c55e' :
                             b.outcome?.includes('DECLINED') ? '#ef4444' : '#f59e0b'
                           return (
-                            <tr key={i} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                            <tr key={i} style={{ borderBottom: '1px solid var(--alpha-04)' }}>
                               <td style={{ padding: '8px 10px' }}>
                                 <Tag color={b.benefit_type === 'BASE' ? 'cyan' : 'blue'} style={{ fontSize: 10 }}>
                                   {b.benefit_type?.replace('RIDER_', '')}
@@ -1966,9 +1967,9 @@ export default function EvaluatePage() {
                                   <Tag color="error" style={{ fontSize: 9, marginLeft: 4 }}>linked</Tag>
                                 )}
                               </td>
-                              <td style={{ padding: '8px 10px', color: '#9ca3af', fontSize: 11 }}>{b.risk_class || '—'}</td>
+                              <td style={{ padding: '8px 10px', color: 'var(--slate-400)', fontSize: 11 }}>{b.risk_class || '—'}</td>
                               <td style={{ padding: '8px 10px', fontFamily: 'var(--font-mono)', fontSize: 11,
-                                color: (b.net_debit_points || 0) > 150 ? '#f87171' : '#9ca3af' }}>
+                                color: (b.net_debit_points || 0) > 150 ? '#f87171' : 'var(--slate-400)' }}>
                                 {b.net_debit_points ?? 0}
                               </td>
                               <td style={{ padding: '8px 10px', fontFamily: 'var(--font-mono)', color: '#00d4aa', fontWeight: 600 }}>
@@ -1982,7 +1983,7 @@ export default function EvaluatePage() {
                       </tbody>
                       <tfoot>
                         <tr style={{ background: 'rgba(0,212,170,0.05)', borderTop: '2px solid rgba(0,212,170,0.2)' }}>
-                          <td colSpan={4} style={{ padding: '8px 10px', fontWeight: 700, color: '#e2e8f0', fontSize: 13 }}>
+                          <td colSpan={4} style={{ padding: '8px 10px', fontWeight: 700, color: 'var(--slate-200)', fontSize: 13 }}>
                             Total Annual Premium
                           </td>
                           <td style={{ padding: '8px 10px', fontFamily: 'var(--font-mono)', fontWeight: 700,
@@ -2091,14 +2092,14 @@ export default function EvaluatePage() {
                   <span style={{ fontSize: 22, fontWeight: 700, color: {
                     STANDARD: '#22c55e', SUBSTANDARD: '#f59e0b',
                     RATED: '#f97316', DECLINED: '#ef4444'
-                  }[aiResult.risk_tier as string] || '#9ca3af' }}>
+                  }[aiResult.risk_tier as string] || 'var(--slate-400)' }}>
                     {aiResult.risk_tier}
                   </span>
                   <span style={{ fontSize: 12, color: '#6b7280' }}>
-                    Risk Score: <strong style={{ color: '#e2e8f0' }}>{aiResult.risk_score}</strong>/100
+                    Risk Score: <strong style={{ color: 'var(--slate-200)' }}>{aiResult.risk_score}</strong>/100
                   </span>
                   <span style={{ fontSize: 12, color: '#6b7280' }}>
-                    Confidence: <strong style={{ color: '#e2e8f0' }}>{Math.round((aiResult.confidence || 0) * 100)}%</strong>
+                    Confidence: <strong style={{ color: 'var(--slate-200)' }}>{Math.round((aiResult.confidence || 0) * 100)}%</strong>
                   </span>
                   <Tag style={{ marginLeft: 'auto', fontSize: 11, borderColor: 'rgba(0,212,170,0.3)', color: '#00d4aa' }}>
                     {aiResult.engine === 'xgboost' ? '⚡ XGBoost' : aiResult.engine === 'claude' ? '🧠 Claude' : `🦙 ${aiResult.model || 'Ollama'}`}
@@ -2106,8 +2107,8 @@ export default function EvaluatePage() {
                 </div>
 
                 {aiResult.narrative && (
-                  <div style={{ fontSize: 12, color: '#9ca3af', lineHeight: 1.6, marginBottom: 10,
-                    background: 'rgba(255,255,255,0.03)', borderRadius: 6, padding: '8px 12px' }}>
+                  <div style={{ fontSize: 12, color: 'var(--slate-400)', lineHeight: 1.6, marginBottom: 10,
+                    background: 'var(--alpha-03)', borderRadius: 6, padding: '8px 12px' }}>
                     {aiResult.narrative}
                   </div>
                 )}
@@ -2132,8 +2133,8 @@ export default function EvaluatePage() {
                 </div>
 
                 {aiResult.loading_suggestion && (
-                  <div style={{ fontSize: 11, color: '#6b7280', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: 8 }}>
-                    💡 <strong style={{ color: '#9ca3af' }}>Loading:</strong> {aiResult.loading_suggestion}
+                  <div style={{ fontSize: 11, color: '#6b7280', borderTop: '1px solid var(--alpha-06)', paddingTop: 8 }}>
+                    💡 <strong style={{ color: 'var(--slate-400)' }}>Loading:</strong> {aiResult.loading_suggestion}
                   </div>
                 )}
               </div>
@@ -2173,7 +2174,7 @@ export default function EvaluatePage() {
         style={{ flex: 1, overflow: 'auto' }}
         tabBarStyle={{
           padding: '0 32px',
-          borderBottom: '1px solid rgba(255,255,255,0.07)',
+          borderBottom: '1px solid var(--alpha-07)',
           marginBottom: 0,
           background: 'rgba(0,0,0,0.2)',
         }}

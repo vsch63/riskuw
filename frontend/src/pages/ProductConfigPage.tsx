@@ -58,8 +58,8 @@ const TABLE_RATINGS = [0,2,4,6,8,10,12,14,16]
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: '20px 24px', marginBottom: 16,
 }
 const secTitle: React.CSSProperties = {
@@ -179,7 +179,7 @@ function RulesTab({ code, prod }: { code: string; prod?: Product }) {
             { label:'Disabled',     value:rules.filter(r=>!r.is_enabled).length,           color:'#ef4444' },
             { label:'Overridden',   value:rules.filter(r=>r.debit_override_active||r.flat_extra_override_active).length, color:'#fbbf24' },
           ].map(s => (
-            <div key={s.label} style={{ background:'rgba(255,255,255,0.025)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:10, padding:'12px 16px' }}>
+            <div key={s.label} style={{ background:'var(--alpha-025)', border:'1px solid var(--alpha-07)', borderRadius:10, padding:'12px 16px' }}>
               <div style={{ fontSize:20, fontWeight:700, color:s.color }}>{s.value}</div>
               <div style={{ fontSize:11, color:'#6b7280', marginTop:2 }}>{s.label}</div>
             </div>
@@ -202,9 +202,9 @@ function RulesTab({ code, prod }: { code: string; prod?: Product }) {
 
       {loading ? <Spin/> : rules.length === 0 ? (
         <div style={{ ...card, borderColor:'rgba(0,212,170,0.2)', background:'rgba(0,212,170,0.04)' }}>
-          <div style={{ fontSize:13, color:'#9ca3af' }}>
+          <div style={{ fontSize:13, color:'var(--slate-400)' }}>
             ℹ No rules configured yet for <strong style={{ color:'#00d4aa' }}>{code}</strong>.
-            Rules can be assigned via the <strong style={{ color:'#e2e8f0' }}>Rule Builder</strong> page.
+            Rules can be assigned via the <strong style={{ color:'var(--slate-200)' }}>Rule Builder</strong> page.
           </div>
           {prod && (
             <div style={{ display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:16, marginTop:16 }}>
@@ -220,7 +220,7 @@ function RulesTab({ code, prod }: { code: string; prod?: Product }) {
               ].map(f => (
                 <div key={f.label}>
                   <div style={{ fontSize:11, color:'#6b7280', marginBottom:2 }}>{f.label}</div>
-                  <div style={{ fontSize:14, fontWeight:600, color:'#e2e8f0' }}>{f.value}</div>
+                  <div style={{ fontSize:14, fontWeight:600, color:'var(--slate-200)' }}>{f.value}</div>
                 </div>
               ))}
             </div>
@@ -284,7 +284,7 @@ function ThresholdsTab({ code }: { code: string }) {
         Set STP, refer, and decline thresholds for this product. Changes are audit-logged.
       </div>
       {current?.effective_date && (
-        <div style={{ fontSize:12, color:'#9ca3af', marginBottom:12 }}>
+        <div style={{ fontSize:12, color:'var(--slate-400)', marginBottom:12 }}>
           📅 Current thresholds — Effective: <strong>{current.effective_date}</strong>
           {current.expire_date ? ` | Expires: ${current.expire_date}` : ' | No expiry'}
         </div>
@@ -387,7 +387,7 @@ function BuildTableTab({ code }: { code: string }) {
     { title:Titled('BMI Max','bmi_max'),      dataIndex:'bmi_max',      width:100, render:(v:number) => <span style={{ fontFamily:'var(--font-mono, monospace)' }}>{v}</span> },
     { title:Titled('Band Label','band_label'),   dataIndex:'band_label',   render:(v:string) => v || '—' },
     { title:Titled('Debit Points','debit_points'), dataIndex:'debit_points',
-      render:(v:number) => <span style={{ fontFamily:'var(--font-mono, monospace)', fontWeight:700, color: v > 50 ? '#f87171' : v > 25 ? '#fbbf24' : '#9ca3af' }}>{v}</span> },
+      render:(v:number) => <span style={{ fontFamily:'var(--font-mono, monospace)', fontWeight:700, color: v > 50 ? '#f87171' : v > 25 ? '#fbbf24' : 'var(--slate-400)' }}>{v}</span> },
     { title:Titled('Decision','is_decline'), dataIndex:'is_decline',
       render:(v:boolean) => v ? <Tag color="error">AUTO-DECLINE</Tag> : <Tag color="success">RATE</Tag> },
     { title:'', width:60, render:(_:any, b:BuildBand) => (
@@ -405,12 +405,12 @@ function BuildTableTab({ code }: { code: string }) {
       </div>
 
       {loading ? <Spin/> : bands.length === 0 ? (
-        <div style={{ ...card, color:'#9ca3af', fontSize:13 }}>
+        <div style={{ ...card, color:'var(--slate-400)', fontSize:13 }}>
           No BMI build table configured for <strong style={{ color:'#00d4aa' }}>{code}</strong> yet. Add bands below.
         </div>
       ) : (
         <>
-          <div style={{ marginBottom:16, fontSize:13, color:'#9ca3af' }}>
+          <div style={{ marginBottom:16, fontSize:13, color:'var(--slate-400)' }}>
             {bands.length} BMI bands configured for <strong style={{ color:'#00d4aa' }}>{code}</strong>
           </div>
           <Table dataSource={bands} columns={cols}
@@ -661,11 +661,11 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
           <div style={{ display:'flex', gap:24, marginBottom:16 }}>
             <div style={{ display:"flex", alignItems:"center", gap:8, margin:0 }}>
               <Switch checked={isGI} onChange={v => setIsGI(v)}/>
-              <span style={{ fontSize:13, color:'#9ca3af', marginLeft:8 }}>Guaranteed Issue</span>
+              <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:8 }}>Guaranteed Issue</span>
             </div>
             <div style={{ display:"flex", alignItems:"center", gap:8, margin:0, marginTop:8 }}>
               <Switch checked={isGP} onChange={v => setIsGP(v)}/>
-              <span style={{ fontSize:13, color:'#9ca3af', marginLeft:8 }}>Group Product</span>
+              <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:8 }}>Group Product</span>
             </div>
           </div>
           <Form.Item name="description" label="Product Description" help="Customer-facing description shown on proposal forms and letters">
@@ -765,7 +765,7 @@ function ProductScalesTab({ code }: { code: string }) {
   const cols = [
     {
       title: Titled('Scale Name','scale_name'), dataIndex: 'scale_name',
-      render: (v: string) => <span style={{ fontWeight: 600, color: '#e2e8f0' }}>{v}</span>,
+      render: (v: string) => <span style={{ fontWeight: 600, color: 'var(--slate-200)' }}>{v}</span>,
     },
     {
       title: Titled('Type','scale_type'), dataIndex: 'scale_type', width: 90,
@@ -774,12 +774,12 @@ function ProductScalesTab({ code }: { code: string }) {
     {
       title: Titled('Output','premium_output_type'), dataIndex: 'premium_output_type', width: 150,
       render: (v: string | null) => v
-        ? <span style={{ fontSize: 11, color: '#9ca3af' }}>{v === 'RATE_PER_THOUSAND' ? 'Rate / ₹1k SA' : 'Multiplier'}</span>
+        ? <span style={{ fontSize: 11, color: 'var(--slate-400)' }}>{v === 'RATE_PER_THOUSAND' ? 'Rate / ₹1k SA' : 'Multiplier'}</span>
         : <span style={{ fontSize: 11, color: '#4b5563' }}>Debit Points</span>,
     },
     {
       title: Titled('Effective From','effective_from'), dataIndex: 'effective_from', width: 130,
-      render: (v: string) => <span style={{ fontSize: 12, color: '#9ca3af' }}>{v}</span>,
+      render: (v: string) => <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>{v}</span>,
     },
     {
       title: Titled('Attached By','created_by'), dataIndex: 'created_by', width: 120,
@@ -838,7 +838,7 @@ function ProductScalesTab({ code }: { code: string }) {
         {unattached.length === 0 && !loading && (
           <div style={{ fontSize: 12, color: '#4b5563', fontStyle: 'italic', marginTop: 10 }}>
             All available scales are already attached, or no scales exist.
-            Create scales in <strong style={{ color: '#e2e8f0' }}>System Config → UW Scales</strong>.
+            Create scales in <strong style={{ color: 'var(--slate-200)' }}>System Config → UW Scales</strong>.
           </div>
         )}
       </div>
@@ -996,15 +996,15 @@ function AddProductTab({ onCreated }: { onCreated: () => void }) {
           </div>
           <div style={{ display:'flex', gap:24, marginBottom:16 }}>
             <Form.Item name="is_active" valuePropName="checked" style={{ margin:0 }}>
-              <Switch/> <span style={{ fontSize:13, color:'#9ca3af', marginLeft:8 }}>Product Active</span>
+              <Switch/> <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:8 }}>Product Active</span>
             </Form.Item>
             <div style={{ display:"flex", alignItems:"center", gap:8, margin:0 }}>
               <Form.Item name="is_guaranteed_issue" valuePropName="checked" noStyle><Switch/></Form.Item>
-              <span style={{ fontSize:13, color:'#9ca3af', marginLeft:8 }}>Guaranteed Issue</span>
+              <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:8 }}>Guaranteed Issue</span>
             </div>
             <div style={{ display:"flex", alignItems:"center", gap:8, margin:0, marginTop:8 }}>
               <Form.Item name="is_group_product" valuePropName="checked" noStyle><Switch/></Form.Item>
-              <span style={{ fontSize:13, color:'#9ca3af', marginLeft:8 }}>Group Product</span>
+              <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:8 }}>Group Product</span>
             </div>
           </div>
           <Form.Item name="description" label="Product Description"><TextArea rows={3}/></Form.Item>
@@ -1085,7 +1085,7 @@ export default function ProductConfigPage() {
   return (
     <div style={{ padding:'32px 36px' }}>
       <div style={{ marginBottom:24 }}>
-        <h1 style={{ fontWeight:700, fontSize:20, color:'#e2e8f0', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
+        <h1 style={{ fontWeight:700, fontSize:20, color:'var(--slate-200)', margin:0, letterSpacing:'-0.02em', display:'flex', alignItems:'center', gap:10 }}>
           <SettingOutlined style={{ color:'#00d4aa' }}/>Product Configuration
         </h1>
         <p style={{ color:'#6b7280', fontSize:13, marginTop:4, marginBottom:0 }}>
@@ -1101,13 +1101,13 @@ export default function ProductConfigPage() {
 
       {!selected && !loading ? (
         <div style={{ textAlign:'center', padding:'40px 0 20px', color:'#6b7280', fontSize:13 }}>
-          No products found — create your first product in the <strong style={{ color:'#e2e8f0' }}>Add Product</strong> tab below.
+          No products found — create your first product in the <strong style={{ color:'var(--slate-200)' }}>Add Product</strong> tab below.
         </div>
       ) : null}
 
       {(!loading) && (
         <Tabs activeKey={selected ? activeTab : 'add'} onChange={setTab} items={tabs}
-          tabBarStyle={{ borderBottom:'1px solid rgba(255,255,255,0.07)', marginBottom:24 }}/>
+          tabBarStyle={{ borderBottom:'1px solid var(--alpha-07)', marginBottom:24 }}/>
       )}
     </div>
   )

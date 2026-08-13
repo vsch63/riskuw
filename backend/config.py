@@ -38,6 +38,19 @@ class Settings(BaseSettings):
     platform_name: str = "RiskUW"
     api_base: str = "http://localhost:8000"
     log_level: str = "INFO"
+    log_format: str = "json"  # "json" | "console"
+
+    # ── Observability ──────────────────────────────────────────────
+    # Sentry
+    sentry_dsn: str = ""
+    sentry_environment: str = ""
+    sentry_traces_sample_rate: float = 0.1
+    sentry_profiles_sample_rate: float = 0.1
+
+    # OpenTelemetry
+    otel_service_name: str = "riskuw-api"
+    otel_exporter_otlp_endpoint: str = ""
+    otel_sampling_rate: float = 1.0
 
     # ── Tenant ───────────────────────────────────────────────────
     default_tenant_id: str = ""

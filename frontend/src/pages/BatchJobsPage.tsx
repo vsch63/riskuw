@@ -18,8 +18,8 @@ const { Panel } = Collapse
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: '20px 24px', marginBottom: 16,
 }
 const secTitle: React.CSSProperties = {
@@ -178,7 +178,7 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
             </div>
             <Dragger key={uploadKey} accept=".csv,.xlsx,.xls" maxCount={1} beforeUpload={f => { setFile(f); return false }}
               onRemove={() => setFile(null)}
-              style={{ background:'rgba(255,255,255,0.02)', border:'1px dashed rgba(255,255,255,0.15)' }}>
+              style={{ background:'var(--alpha-02)', border:'1px dashed var(--alpha-15)' }}>
               <p style={{ color:'#6b7280', margin:0 }}>
                 <UploadOutlined style={{ fontSize:20, marginRight:8 }}/>
                 Drag and drop file here or click to browse
@@ -201,7 +201,7 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
           </div>
 
           <div style={{ display:'flex', flexDirection:'column', gap:10, marginBottom:16 }}>
-            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'#9ca3af', cursor:'pointer' }}>
+            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'var(--slate-400)', cursor:'pointer' }}>
               <Checkbox checked={dryRun} onChange={e => setDryRun(e.target.checked)}/>
               Dry Run (validate only, no UW decisions)
             </label>
@@ -217,8 +217,8 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
             </div>
           </div>
 
-          <div style={{ borderTop:'1px solid rgba(255,255,255,0.07)', paddingTop:16, marginBottom:16 }}>
-            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'#9ca3af', cursor:'pointer', marginBottom:4 }}>
+          <div style={{ borderTop:'1px solid var(--alpha-07)', paddingTop:16, marginBottom:16 }}>
+            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'var(--slate-400)', cursor:'pointer', marginBottom:4 }}>
               <Checkbox checked={autoAssign} onChange={e => setAutoAssign(e.target.checked)}/>
               🎯 Auto-assign referred cases to eligible underwriters
             </label>
@@ -232,7 +232,7 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
                 <div style={{ fontSize:11, color:'#6b7280', marginTop:4 }}>
                   Cases not actioned within this time will be escalated. Default: 48 hours.
                 </div>
-                <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'#9ca3af', cursor:'pointer', marginTop:10 }}>
+                <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'var(--slate-400)', cursor:'pointer', marginTop:10 }}>
                   <Checkbox checked={routeMed} onChange={e => setRouteMed(e.target.checked)}/>
                   🩺 Route medical cases to medical officers
                 </label>
@@ -243,8 +243,8 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
             )}
           </div>
 
-          <div style={{ borderTop:'1px solid rgba(255,255,255,0.07)', paddingTop:16, marginBottom:16 }}>
-            <div style={{ fontSize:13, fontWeight:600, color:'#9ca3af', marginBottom:8 }}>
+          <div style={{ borderTop:'1px solid var(--alpha-07)', paddingTop:16, marginBottom:16 }}>
+            <div style={{ fontSize:13, fontWeight:600, color:'var(--slate-400)', marginBottom:8 }}>
               🤖 AI Risk Scoring Engine
             </div>
             <div style={{ fontSize:11, color:'#6b7280', marginBottom:10 }}>
@@ -267,8 +267,8 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
             )}
           </div>
 
-          <div style={{ borderTop:'1px solid rgba(255,255,255,0.07)', paddingTop:16, marginBottom:20 }}>
-            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'#9ca3af', cursor:'pointer' }}>
+          <div style={{ borderTop:'1px solid var(--alpha-07)', paddingTop:16, marginBottom:20 }}>
+            <label style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, color:'var(--slate-400)', cursor:'pointer' }}>
               <Checkbox checked={sendEmail} onChange={e => setSendEmail(e.target.checked)}/>
               📧 Send decision emails to APPROVED applicants after batch completes
             </label>
@@ -296,8 +296,8 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
           </Button>
         </div>
 
-        <Collapse ghost style={{ background:'rgba(255,255,255,0.01)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:10 }}>
-          <Panel header={<span style={{ fontSize:13, color:'#9ca3af' }}>🔬 Diagnose SY001 errors — test a single record</span>} key="1">
+        <Collapse ghost style={{ background:'var(--alpha-01)', border:'1px solid var(--alpha-07)', borderRadius:10 }}>
+          <Panel header={<span style={{ fontSize:13, color:'var(--slate-400)' }}>🔬 Diagnose SY001 errors — test a single record</span>} key="1">
             <div style={{ fontSize:12, color:'#6b7280', marginBottom:12 }}>
               Use this to find out exactly what the engine returns for a specific record.
             </div>
@@ -313,7 +313,7 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
               🔬 Test Record
             </Button>
             {diagResult && (
-              <div style={{ marginTop:12, background:'rgba(255,255,255,0.02)', borderRadius:8, padding:12 }}>
+              <div style={{ marginTop:12, background:'var(--alpha-02)', borderRadius:8, padding:12 }}>
                 {diagResult.error ? (
                   <div style={{ color:'#f87171', fontSize:12 }}>❌ {diagResult.error}</div>
                 ) : (
@@ -352,8 +352,8 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
 
           <div style={{ background:'rgba(239,68,68,0.08)', border:'1px solid rgba(239,68,68,0.25)', borderRadius:8, padding:'10px 14px', marginBottom:16 }}>
             <div style={{ fontSize:13, fontWeight:700, color:'#f87171', marginBottom:6 }}>⚠️ product_code required</div>
-            <div style={{ fontSize:12, color:'#9ca3af', lineHeight:1.6 }}>
-              The batch file must include <strong style={{ color:'#e2e8f0' }}>product_code</strong> (e.g.{' '}
+            <div style={{ fontSize:12, color:'var(--slate-400)', lineHeight:1.6 }}>
+              The batch file must include <strong style={{ color:'var(--slate-200)' }}>product_code</strong> (e.g.{' '}
               <code style={{ fontFamily:'var(--font-mono,monospace)', color:'#00d4aa' }}>IND-TERM-20</code>,{' '}
               <code style={{ fontFamily:'var(--font-mono,monospace)', color:'#00d4aa' }}>BSLI-END-10</code>)
               — NOT <code style={{ fontFamily:'var(--font-mono,monospace)', color:'#f87171' }}>product_type</code>.
@@ -362,7 +362,7 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
           </div>
 
           <Collapse ghost>
-            <Panel header={<span style={{ fontSize:12, color:'#9ca3af' }}>📋 Available Product Codes</span>} key="1">
+            <Panel header={<span style={{ fontSize:12, color:'var(--slate-400)' }}>📋 Available Product Codes</span>} key="1">
               {products.length === 0
                 ? <div style={{ fontSize:12, color:'#6b7280' }}>Could not load products</div>
                 : products.map(p => (
@@ -377,10 +377,10 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
 
           <div style={{ marginTop:16 }}>
             <div style={secTitle}>Processing Modes</div>
-            <div style={{ fontSize:12, color:'#9ca3af', marginBottom:6 }}>
+            <div style={{ fontSize:12, color:'var(--slate-400)', marginBottom:6 }}>
               🟢 <strong style={{ color:'#22c55e' }}>Live</strong> — full UW evaluation, creates cases
             </div>
-            <div style={{ fontSize:12, color:'#9ca3af' }}>
+            <div style={{ fontSize:12, color:'var(--slate-400)' }}>
               🟡 <strong style={{ color:'#f59e0b' }}>Dry Run</strong> — validate only, no cases created
             </div>
           </div>
@@ -448,10 +448,10 @@ function JobMonitorTab({ onViewResults }: { onViewResults: (jobId: string) => vo
           { label:'🟡 Processing', value:processing,                color:'#f59e0b' },
           { label:'🟢 Completed',  value:completed,                 color:'#22c55e' },
           { label:'🔴 Failed',     value:failed,                    color:'#ef4444' },
-          { label:'Records Total', value:recTotal.toLocaleString(), color:'#9ca3af' },
-          { label:'Processed',     value:recProc.toLocaleString(),  color:'#9ca3af' },
+          { label:'Records Total', value:recTotal.toLocaleString(), color:'var(--slate-400)' },
+          { label:'Processed',     value:recProc.toLocaleString(),  color:'var(--slate-400)' },
         ].map(s => (
-          <div key={s.label} style={{ background:'rgba(255,255,255,0.025)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:8, padding:'10px 12px' }}>
+          <div key={s.label} style={{ background:'var(--alpha-025)', border:'1px solid var(--alpha-07)', borderRadius:8, padding:'10px 12px' }}>
             <div style={{ fontSize:16, fontWeight:700, color:s.color }}>{s.value}</div>
             <div style={{ fontSize:10, color:'#6b7280', marginTop:2 }}>{s.label}</div>
           </div>
@@ -476,8 +476,8 @@ function JobMonitorTab({ onViewResults }: { onViewResults: (jobId: string) => vo
           <div key={job.id} style={{ ...card, marginBottom:12 }}>
             <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:isActive||job.status==='COMPLETED'?12:0 }}>
               <span style={{ fontSize:16 }}>{STATUS_ICON[job.status]||'⚪'}</span>
-              <strong style={{ color:'#e2e8f0', fontFamily:'var(--font-mono,monospace)', fontSize:13 }}>{job.job_number}</strong>
-              <span style={{ color:'#9ca3af', fontSize:13 }}>{job.job_name || 'Batch Job'}</span>
+              <strong style={{ color:'var(--slate-200)', fontFamily:'var(--font-mono,monospace)', fontSize:13 }}>{job.job_number}</strong>
+              <span style={{ color:'var(--slate-400)', fontSize:13 }}>{job.job_name || 'Batch Job'}</span>
               <Tag style={{ background:STATUS_COLOR[job.status]||'#6b7280', color:'#fff', border:'none', fontSize:11 }}>
                 {job.status}
               </Tag>
@@ -505,9 +505,9 @@ function JobMonitorTab({ onViewResults }: { onViewResults: (jobId: string) => vo
                     { label:'🔴 Declined',  value:decl, color:'#ef4444' },
                     { label:'🟡 Referred',  value:ref,  color:'#f59e0b' },
                     { label:'⚫ Errors',    value:err,  color:'#6b7280' },
-                    { label:'📊 Processed', value:proc, color:'#9ca3af' },
+                    { label:'📊 Processed', value:proc, color:'var(--slate-400)' },
                   ].map(s => (
-                    <div key={s.label} style={{ background:'rgba(255,255,255,0.02)', borderRadius:6, padding:'8px 10px' }}>
+                    <div key={s.label} style={{ background:'var(--alpha-02)', borderRadius:6, padding:'8px 10px' }}>
                       <div style={{ fontSize:14, fontWeight:700, color:s.color }}>{s.value.toLocaleString()}</div>
                       <div style={{ fontSize:10, color:'#6b7280' }}>{s.label}</div>
                     </div>
@@ -678,15 +678,15 @@ function ResultsTab({ initialJobId }: { initialJobId?: string }) {
               { label:'🟡 Referred', value:ref,  color:'#f59e0b' },
               { label:'⚫ Errors',   value:err,  color:'#6b7280' },
             ].map(s => (
-              <div key={s.label} style={{ background:'rgba(255,255,255,0.025)', border:'1px solid rgba(255,255,255,0.07)', borderRadius:10, padding:'14px 16px' }}>
+              <div key={s.label} style={{ background:'var(--alpha-025)', border:'1px solid var(--alpha-07)', borderRadius:10, padding:'14px 16px' }}>
                 <div style={{ fontSize:20, fontWeight:700, color:s.color }}>{s.value.toLocaleString()}</div>
                 <div style={{ fontSize:11, color:'#6b7280', marginTop:2 }}>{s.label}</div>
               </div>
             ))}
           </div>
 
-          <div style={{ fontSize:13, color:'#9ca3af', marginBottom:16 }}>
-            <strong style={{ color:'#e2e8f0' }}>Decision Distribution:</strong>{' '}
+          <div style={{ fontSize:13, color:'var(--slate-400)', marginBottom:16 }}>
+            <strong style={{ color:'var(--slate-200)' }}>Decision Distribution:</strong>{' '}
             🟢 {Math.round(appr/total*100)}% approved &nbsp;
             🔴 {Math.round(decl/total*100)}% declined &nbsp;
             🟡 {Math.round(ref/total*100)}% referred &nbsp;
@@ -698,7 +698,7 @@ function ResultsTab({ initialJobId }: { initialJobId?: string }) {
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:16 }}>
               {(['results','errors','summary'] as const).map(type => (
                 <div key={type}>
-                  <div style={{ fontSize:13, fontWeight:600, color:'#e2e8f0', marginBottom:8, textTransform:'capitalize' }}>
+                  <div style={{ fontSize:13, fontWeight:600, color:'var(--slate-200)', marginBottom:8, textTransform:'capitalize' }}>
                     {type === 'results' ? '📊 Full Results' : type === 'errors' ? '❌ Errors Only' : '📋 Summary'}
                   </div>
                   <div style={{ display:'flex', gap:8 }}>
@@ -848,7 +848,7 @@ function ScheduleTab() {
             ))}
           </div>
           <div style={{ fontSize:11, color:'#4b5563', marginTop:8 }}>
-            Format: <code style={{ fontFamily:'var(--font-mono,monospace)', color:'#9ca3af' }}>minute hour day month weekday</code>
+            Format: <code style={{ fontFamily:'var(--font-mono,monospace)', color:'var(--slate-400)' }}>minute hour day month weekday</code>
           </div>
         </div>
         <Button type="primary" icon={<CalendarOutlined/>} loading={saving} onClick={save}>
@@ -905,7 +905,7 @@ export default function BatchJobsPage() {
   return (
     <div style={{ padding:'32px 36px' }}>
       <div style={{ marginBottom:24 }}>
-        <h1 style={{ fontWeight:700, fontSize:20, color:'#e2e8f0', margin:0, letterSpacing:'-0.02em' }}>
+        <h1 style={{ fontWeight:700, fontSize:20, color:'var(--slate-200)', margin:0, letterSpacing:'-0.02em' }}>
           📦 Batch Underwriting Jobs
         </h1>
         <p style={{ color:'#6b7280', fontSize:13, marginTop:4, marginBottom:0 }}>
@@ -913,7 +913,7 @@ export default function BatchJobsPage() {
         </p>
       </div>
       <Tabs activeKey={activeTab} onChange={setTab} items={tabs}
-        tabBarStyle={{ borderBottom:'1px solid rgba(255,255,255,0.07)', marginBottom:24 }}/>
+        tabBarStyle={{ borderBottom:'1px solid var(--alpha-07)', marginBottom:24 }}/>
     </div>
   )
 }

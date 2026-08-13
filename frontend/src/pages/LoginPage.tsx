@@ -68,10 +68,10 @@ function OTPInput({ onComplete }: { onComplete: (code: string) => void }) {
           onPaste={handlePaste}
           style={{
             width: 48, height: 56,
-            background: 'rgba(255,255,255,0.06)',
-            border: `2px solid ${d ? '#00d4aa' : 'rgba(255,255,255,0.14)'}`,
+            background: 'var(--alpha-06)',
+            border: `2px solid ${d ? '#00d4aa' : 'var(--alpha-14)'}`,
             borderRadius: 10,
-            color: '#fff',
+            color: 'var(--white)',
             fontSize: 24,
             fontFamily: "'JetBrains Mono', monospace",
             fontWeight: 600,
@@ -81,7 +81,7 @@ function OTPInput({ onComplete }: { onComplete: (code: string) => void }) {
             cursor: 'text',
           }}
           onFocus={(e) => (e.target.style.borderColor = '#00d4aa')}
-          onBlur={(e) => (e.target.style.borderColor = d ? '#00d4aa' : 'rgba(255,255,255,0.14)')}
+          onBlur={(e) => (e.target.style.borderColor = d ? '#00d4aa' : 'var(--alpha-14)')}
         />
       ))}
     </div>
@@ -335,7 +335,7 @@ export default function LoginPage() {
         <div style={{ marginBottom: 40 }}>
           <h2 style={{
             fontFamily: 'var(--font-display)', fontWeight: 700,
-            fontSize: 28, color: '#fff', letterSpacing: '-0.02em', marginBottom: 8,
+            fontSize: 28, color: 'var(--white)', letterSpacing: '-0.02em', marginBottom: 8,
           }}>Sign in</h2>
           <p style={{ color: 'var(--slate-400)', fontSize: 14 }}>
             Access your underwriting workspace
@@ -429,7 +429,7 @@ export default function LoginPage() {
           </div>
           <h2 style={{
             fontFamily: 'var(--font-display)', fontWeight: 700,
-            fontSize: 26, color: '#fff', letterSpacing: '-0.02em', marginBottom: 8,
+            fontSize: 26, color: 'var(--white)', letterSpacing: '-0.02em', marginBottom: 8,
           }}>
             {enrollRequired ? 'Set up authenticator' : 'Two-factor verification'}
           </h2>
@@ -449,7 +449,7 @@ export default function LoginPage() {
             <div style={{ fontWeight: 600, color: 'var(--teal-400)', marginBottom: 4 }}>
               Your TOTP secret
             </div>
-            <div style={{ fontFamily: 'var(--font-mono)', color: '#fff', marginBottom: 8,
+            <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--white)', marginBottom: 8,
               fontSize: 14, letterSpacing: '0.05em' }}>
               {mfaSecret}
             </div>
@@ -497,7 +497,7 @@ export default function LoginPage() {
           </div>
           <h2 style={{
             fontFamily: 'var(--font-display)', fontWeight: 700,
-            fontSize: 26, color: '#fff', letterSpacing: '-0.02em', marginBottom: 8,
+            fontSize: 26, color: 'var(--white)', letterSpacing: '-0.02em', marginBottom: 8,
           }}>Reset your password</h2>
           <p style={{ color: 'var(--slate-400)', fontSize: 14, lineHeight: 1.6 }}>
             Enter your username or email address and we'll send you a reset link.
@@ -510,7 +510,7 @@ export default function LoginPage() {
             borderRadius: 10, padding: '20px 24px', textAlign: 'center',
           }}>
             <CheckCircleOutlined style={{ fontSize: 32, color: 'var(--teal-400)', marginBottom: 12 }} />
-            <p style={{ color: '#e2e8f0', fontSize: 14, lineHeight: 1.7, margin: 0 }}>
+            <p style={{ color: 'var(--slate-200)', fontSize: 14, lineHeight: 1.7, margin: 0 }}>
               If an account exists for that username or email, a reset link has been sent.<br />
               <span style={{ color: 'var(--slate-400)', fontSize: 12 }}>Check your inbox — link expires in 30 minutes.</span>
             </p>
@@ -555,7 +555,7 @@ export default function LoginPage() {
           </div>
           <h2 style={{
             fontFamily: 'var(--font-display)', fontWeight: 700,
-            fontSize: 24, color: '#fff', letterSpacing: '-0.02em', marginBottom: 8,
+            fontSize: 24, color: 'var(--white)', letterSpacing: '-0.02em', marginBottom: 8,
           }}>Verify your identity</h2>
           <p style={{ color: 'var(--slate-400)', fontSize: 14, lineHeight: 1.6 }}>
             Your account has MFA enabled.<br />
@@ -585,7 +585,7 @@ export default function LoginPage() {
           </div>
           <h2 style={{
             fontFamily: 'var(--font-display)', fontWeight: 700,
-            fontSize: 26, color: '#fff', letterSpacing: '-0.02em', marginBottom: 8,
+            fontSize: 26, color: 'var(--white)', letterSpacing: '-0.02em', marginBottom: 8,
           }}>Set new password</h2>
           <p style={{ color: 'var(--slate-400)', fontSize: 14 }}>
             Choose a strong password of at least 8 characters.
@@ -627,7 +627,7 @@ export default function LoginPage() {
         </div>
         <h2 style={{
           fontFamily: 'var(--font-display)', fontWeight: 700,
-          fontSize: 26, color: '#fff', letterSpacing: '-0.02em', marginBottom: 12,
+          fontSize: 26, color: 'var(--white)', letterSpacing: '-0.02em', marginBottom: 12,
         }}>Password updated!</h2>
         <p style={{ color: 'var(--slate-400)', fontSize: 14, lineHeight: 1.7, marginBottom: 32 }}>
           Your password has been reset successfully.<br />
@@ -706,7 +706,7 @@ export default function LoginPage() {
         }}>
           {STATS.map((s) => (
             <div key={s.label} style={{
-              background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
+              background: 'var(--alpha-04)', border: '1px solid var(--alpha-08)',
               borderRadius: 12, padding: '18px 20px', backdropFilter: 'blur(8px)',
             }}>
               <div style={{

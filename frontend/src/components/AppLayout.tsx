@@ -13,8 +13,11 @@ import {
   CalculatorOutlined,
   MedicineBoxOutlined,
   BellOutlined,
+  SunOutlined,
+  MoonOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../context/authStore'
+import { useThemeMode } from '../context/ThemeModeProvider'
 import { AuditOutlined } from '@ant-design/icons'
 import { notificationsAPI } from '../api/client'
 
@@ -45,7 +48,7 @@ const NAV_CONFIG = [
 
 const ROLE_COLOR: Record<string,string> = {
   admin:'#c084fc', super_admin:'#c084fc', senior_underwriter:'#fbbf24',
-  underwriter:'#00d4aa', api_client:'#60a5fa', readonly:'#94a3b8',
+  underwriter:'#00d4aa', api_client:'#60a5fa', readonly:'var(--slate-400)',
 }
 
 // ── In-app notification bell (Phase 3d) ───────────────────────────────────────
@@ -109,12 +112,12 @@ function NotificationBell({ navigate }: { navigate: (p: string) => void }) {
       onOpenChange={openPop}
       trigger="click"
       placement="bottomRight"
-      overlayInnerStyle={{ padding: 0, background: '#0f172a', border: '1px solid rgba(255,255,255,0.08)' }}
+      overlayInnerStyle={{ padding: 0, background: '#0f172a', border: '1px solid var(--alpha-08)' }}
       content={
         <div style={{ width: 340, background: '#0f172a', borderRadius: 10, overflow: 'hidden' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-            <span style={{ color: '#e2e8f0', fontSize: 13, fontWeight: 600 }}>Notifications</span>
+            padding: '10px 14px', borderBottom: '1px solid var(--alpha-06)' }}>
+            <span style={{ color: 'var(--slate-200)', fontSize: 13, fontWeight: 600 }}>Notifications</span>
             <a style={{ fontSize: 12, color: 'var(--teal-400)', cursor: 'pointer' }}
               onClick={() => notificationsAPI.markRead().then(() => refreshAll()).catch(() => {})}>
               Mark all read
@@ -123,23 +126,23 @@ function NotificationBell({ navigate }: { navigate: (p: string) => void }) {
           <div style={{ maxHeight: 360, overflow: 'auto' }}>
             {loading ? <div style={{ textAlign: 'center', padding: 28 }}><Spin size="small" /></div>
               : items.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: 28 }}><Empty description={<span style={{ color: '#64748b', fontSize: 12 }}>No notifications</span>} image={Empty.PRESENTED_IMAGE_SIMPLE} /></div>
+                <div style={{ textAlign: 'center', padding: 28 }}><Empty description={<span style={{ color: 'var(--slate-500)', fontSize: 12 }}>No notifications</span>} image={Empty.PRESENTED_IMAGE_SIMPLE} /></div>
               ) : items.map((n: any) => (
                 <div key={n.id} onClick={() => clickItem(n)} style={{
                   display: 'flex', gap: 10, padding: '10px 14px', cursor: 'pointer',
-                  borderBottom: '1px solid rgba(255,255,255,0.04)',
+                  borderBottom: '1px solid var(--alpha-04)',
                   background: n.is_read ? 'transparent' : 'rgba(0,212,170,0.05)',
                 }}>
                   <span style={{ width: 8, height: 8, borderRadius: '50%', marginTop: 5, flexShrink: 0,
-                    background: EVENT_COLOR[n.event_type] ?? '#64748b' }} />
+                    background: EVENT_COLOR[n.event_type] ?? 'var(--slate-500)' }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span style={{ color: '#e2e8f0', fontSize: 12.5, fontWeight: n.is_read ? 400 : 600 }}>{n.title}</span>
-                      <span style={{ color: '#64748b', fontSize: 11, flexShrink: 0 }}>{timeAgo(n.created_at)}</span>
+                      <span style={{ color: 'var(--slate-200)', fontSize: 12.5, fontWeight: n.is_read ? 400 : 600 }}>{n.title}</span>
+                      <span style={{ color: 'var(--slate-500)', fontSize: 11, flexShrink: 0 }}>{timeAgo(n.created_at)}</span>
                     </div>
-                    {n.body && <div style={{ color: '#94a3b8', fontSize: 11.5, marginTop: 2,
+                    {n.body && <div style={{ color: 'var(--slate-400)', fontSize: 11.5, marginTop: 2,
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.body}</div>}
-                    {n.case_ref_id && <div style={{ color: '#475569', fontSize: 10.5, fontFamily: 'var(--font-mono)', marginTop: 2 }}>
+                    {n.case_ref_id && <div style={{ color: 'var(--slate-600)', fontSize: 10.5, fontFamily: 'var(--font-mono)', marginTop: 2 }}>
                       case #{n.case_ref_id}
                     </div>}
                   </div>
@@ -166,15 +169,33 @@ function NotificationBell({ navigate }: { navigate: (p: string) => void }) {
 
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false)
+  const [queuePending, setQueuePending] = useState(0)
   const navigate = useNavigate()
   const location = useLocation()
   const { user, logout } = useAuthStore()
+  const { mode, toggle } = useThemeMode()
   const sideW = collapsed ? 64 : 228
 
-  const NavBtn = ({ item }: { item: typeof NAV_MAIN[0] }) => {
+  // Live actionable-queue count for the sidebar badge, refreshed alongside the
+  // notification poll so the "UW Queue" item always shows work waiting.
+  useEffect(() => {
+    const refresh = () => {
+      const token = localStorage.getItem('riskuw_token')
+      if (!token) return
+      fetch('/queue/count', { headers: { Authorization: `Bearer ${token}` } })
+        .then(r => r.json())
+        .then(d => setQueuePending(d?.pending ?? 0))
+        .catch(() => {})
+    }
+    refresh()
+    const t = setInterval(refresh, 60_000)
+    return () => clearInterval(t)
+  }, [])
+
+  const NavBtn = ({ item, count }: { item: typeof NAV_MAIN[0]; count?: number }) => {
     const active = location.pathname === item.key
     return (
-      <Tooltip title={collapsed ? item.label : ''} placement="right" mouseEnterDelay={0.2}>
+      <Tooltip title={collapsed ? (count ? `${item.label} (${count})` : item.label) : ''} placement="right" mouseEnterDelay={0.2}>
         <button onClick={() => navigate(item.key)} style={{
           width: '100%', display: 'flex', alignItems: 'center',
           gap: 10, padding: collapsed ? '10px 14px' : '9px 12px',
@@ -184,7 +205,7 @@ export default function AppLayout() {
           color: active ? 'var(--teal-400)' : 'var(--slate-400)',
           fontSize: 14, fontFamily: 'var(--font-body)', transition: 'all 160ms', outline: 'none',
         }}
-          onMouseEnter={e => { if (!active) (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.05)' }}
+          onMouseEnter={e => { if (!active) (e.currentTarget as HTMLElement).style.background = 'var(--alpha-05)' }}
           onMouseLeave={e => { if (!active) (e.currentTarget as HTMLElement).style.background = 'transparent' }}
         >
           {active && <div style={{ position: 'absolute', left: 0, top: '20%', bottom: '20%',
@@ -193,6 +214,14 @@ export default function AppLayout() {
           {!collapsed && (
             <>
               <span style={{ flex: 1, textAlign: 'left', fontWeight: active ? 600 : 400 }}>{item.label}</span>
+              {count != null && count > 0 && (
+                <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', fontWeight: 700,
+                  minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9,
+                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  background: 'rgba(239,68,68,0.16)', color: '#f87171', flexShrink: 0 }}>
+                  {count > 99 ? '99+' : count}
+                </span>
+              )}
               {(item as any).badge && (
                 <span style={{ fontSize: 9, fontFamily: 'var(--font-mono)', fontWeight: 600,
                   background: 'rgba(0,212,170,0.15)', color: 'var(--teal-400)',
@@ -211,13 +240,13 @@ export default function AppLayout() {
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: 'var(--navy-950)' }}>
       <aside style={{
         width: sideW, flexShrink: 0, transition: 'width 220ms cubic-bezier(0.4,0,0.2,1)',
-        background: 'var(--navy-900)', borderRight: '1px solid rgba(255,255,255,0.06)',
+        background: 'var(--navy-900)', borderRight: '1px solid var(--alpha-06)',
         display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative', zIndex: 10,
       }}>
         {/* Logo */}
         <div style={{ height: 56, display: 'flex', alignItems: 'center',
           padding: collapsed ? '0 18px' : '0 20px',
-          borderBottom: '1px solid rgba(255,255,255,0.06)', gap: 10, overflow: 'hidden', flexShrink: 0 }}>
+          borderBottom: '1px solid var(--alpha-06)', gap: 10, overflow: 'hidden', flexShrink: 0 }}>
           <svg width="26" height="26" viewBox="0 0 36 36" fill="none" style={{ flexShrink: 0 }}>
             <path d="M18 3 L32 8 L32 20 C32 27 18 33 18 33 C18 33 4 27 4 20 L4 8 Z"
               fill="none" stroke="#00d4aa" strokeWidth="1.8" strokeLinejoin="round" />
@@ -227,7 +256,7 @@ export default function AppLayout() {
           {!collapsed && (
             <div>
               <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700,
-                fontSize: 16, color: '#fff', letterSpacing: '-0.01em', lineHeight: 1 }}>RiskUW</div>
+                fontSize: 16, color: 'var(--white)', letterSpacing: '-0.01em', lineHeight: 1 }}>RiskUW</div>
               <div style={{ fontSize: 9, color: 'var(--teal-500)', letterSpacing: '0.1em', marginTop: 2 }}>
                 UNDERWRITING
               </div>
@@ -237,8 +266,18 @@ export default function AppLayout() {
 
         {/* Nav */}
         <nav style={{ flex: 1, padding: '12px 8px', overflow: 'hidden auto' }}>
-          {/* Main nav */}
-          {NAV_MAIN.map(item => <NavBtn key={item.key} item={item} />)}
+          {/* Operations group */}
+          {!collapsed && (
+            <div style={{ fontSize: 9, fontWeight: 700, color: 'var(--slate-600)',
+              letterSpacing: '0.12em', textTransform: 'uppercase',
+              padding: '4px 12px 8px' }}>
+              Operations
+            </div>
+          )}
+          {NAV_MAIN.map(item => (
+            <NavBtn key={item.key} item={item}
+              count={item.key === '/queue' ? queuePending : undefined} />
+          ))}
 
           {/* Config group divider */}
           {!collapsed && (
@@ -248,12 +287,12 @@ export default function AppLayout() {
               Configuration
             </div>
           )}
-          {collapsed && <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', margin: '8px 0' }} />}
+          {collapsed && <div style={{ borderTop: '1px solid var(--alpha-06)', margin: '8px 0' }} />}
           {NAV_CONFIG.map(item => <NavBtn key={item.key} item={item} />)}
         </nav>
 
         {/* Bottom */}
-        <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', padding: '10px 8px', flexShrink: 0 }}>
+        <div style={{ borderTop: '1px solid var(--alpha-06)', padding: '10px 8px', flexShrink: 0 }}>
           <button onClick={() => setCollapsed(!collapsed)} style={{
             width: '100%', display: 'flex', alignItems: 'center', gap: 10,
             padding: collapsed ? '9px 14px' : '9px 12px',
@@ -261,7 +300,7 @@ export default function AppLayout() {
             background: 'transparent', color: 'var(--slate-500)',
             fontSize: 14, marginBottom: 8, transition: 'all 160ms',
           }}
-            onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.05)')}
+            onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = 'var(--alpha-05)')}
             onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
           >
             {collapsed ? <MenuUnfoldOutlined style={{ fontSize: 15 }} /> : <MenuFoldOutlined style={{ fontSize: 15 }} />}
@@ -270,11 +309,11 @@ export default function AppLayout() {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10,
             padding: '8px 10px', borderRadius: 8,
-            background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)',
+            background: 'var(--alpha-04)', border: '1px solid var(--alpha-07)',
             cursor: 'pointer' }}
             onClick={() => navigate('/my-account')}
-            onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.08)')}
-            onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.04)')}
+            onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = 'var(--alpha-08)')}
+            onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = 'var(--alpha-04)')}
           >
             <Badge dot status="success" offset={[-2, 28]} style={{ backgroundColor: '#22c55e' }}>
               <Avatar size={32} style={{ background: 'rgba(0,212,170,0.15)',
@@ -283,7 +322,7 @@ export default function AppLayout() {
             </Badge>
             {!collapsed && (
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: '#fff',
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--white)',
                   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {user?.username ?? '—'}
                 </div>
@@ -314,13 +353,30 @@ export default function AppLayout() {
         display: 'flex', flexDirection: 'column' }}>
         <header style={{ height: 56, flexShrink: 0, display: 'flex', alignItems: 'center',
           justifyContent: 'space-between', padding: '0 28px',
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
+          borderBottom: '1px solid var(--alpha-06)',
           background: 'var(--navy-900)', position: 'sticky', top: 0, zIndex: 5 }}>
           <div style={{ fontSize: 13, color: 'var(--slate-500)', fontFamily: 'var(--font-mono)' }}>
             riskuw.online
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 12, color: 'var(--slate-500)' }}>
             <NotificationBell navigate={navigate} />
+            <Tooltip title={mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+              <button
+                onClick={toggle}
+                aria-label="Toggle theme"
+                style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  width: 30, height: 30, cursor: 'pointer', borderRadius: 6,
+                  border: '1px solid var(--alpha-12)',
+                  background: 'var(--alpha-05)', color: 'var(--slate-200)',
+                  fontSize: 14, transition: 'color 150ms, border-color 150ms',
+                }}
+                onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = 'var(--teal-400)')}
+                onMouseLeave={e => ((e.currentTarget as HTMLElement).style.color = 'var(--slate-200)')}
+              >
+                {mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+              </button>
+            </Tooltip>
             <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#22c55e',
               boxShadow: '0 0 8px rgba(34,197,94,0.6)', display: 'inline-block' }} />
             Engine online

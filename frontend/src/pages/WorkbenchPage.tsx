@@ -52,11 +52,11 @@ interface QueueCase {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  OPEN: '#94a3b8', IN_PROGRESS: '#60a5fa', PENDING_REQUIREMENTS: '#fbbf24',
+  OPEN: 'var(--slate-400)', IN_PROGRESS: '#60a5fa', PENDING_REQUIREMENTS: '#fbbf24',
   READY_FOR_DECISION: '#00d4aa', APPROVED: '#22c55e', DECLINED: '#ef4444', CLOSED: '#6b7280',
 }
 const PRIORITY_COLOR: Record<string, string> = {
-  LOW: '#6b7280', NORMAL: '#94a3b8', HIGH: '#fbbf24', URGENT: '#ef4444',
+  LOW: '#6b7280', NORMAL: 'var(--slate-400)', HIGH: '#fbbf24', URGENT: '#ef4444',
 }
 const REQ_TYPES = ['MEDICAL_TEST', 'APS', 'FINANCIAL_DOC', 'ID_PROOF', 'OTHER']
 const REQ_LABELS: Record<string,string> = {
@@ -101,8 +101,8 @@ export default function WorkbenchPage() {
     {
       title: 'Priority', width: 90,
       render: (_:any, c:QueueCase) => (
-        <Tag style={{ color: PRIORITY_COLOR[c.priority]||'#94a3b8', borderColor: (PRIORITY_COLOR[c.priority]||'#94a3b8')+'40',
-          background:(PRIORITY_COLOR[c.priority]||'#94a3b8')+'15', fontSize:11 }}>
+        <Tag style={{ color: PRIORITY_COLOR[c.priority]||'var(--slate-400)', borderColor: (PRIORITY_COLOR[c.priority]||'var(--slate-400)')+'40',
+          background:(PRIORITY_COLOR[c.priority]||'var(--slate-400)')+'15', fontSize:11 }}>
           {c.priority}
         </Tag>
       )
@@ -111,7 +111,7 @@ export default function WorkbenchPage() {
       title: Titled('Applicant', 'applicant_ref'), dataIndex: 'applicant_ref',
       render: (v:string, c:QueueCase) => (
         <div>
-          <div style={{ fontWeight:600, color:'#e2e8f0', fontSize:13 }}>{c.applicant_name || v}</div>
+          <div style={{ fontWeight:600, color:'var(--slate-200)', fontSize:13 }}>{c.applicant_name || v}</div>
           <div style={{ fontSize:11, color:'#6b7280', fontFamily:'var(--font-mono,monospace)' }}>{v}</div>
         </div>
       )
@@ -120,14 +120,14 @@ export default function WorkbenchPage() {
       title: 'Product / SA', width:170,
       render: (_:any, c:QueueCase) => (
         <div>
-          <div style={{ fontSize:12, color:'#9ca3af' }}>{c.product_code}</div>
-          <div style={{ fontSize:13, fontFamily:'var(--font-mono,monospace)', color:'#e2e8f0' }}>{fmt(c.face_amount)}</div>
+          <div style={{ fontSize:12, color:'var(--slate-400)' }}>{c.product_code}</div>
+          <div style={{ fontSize:13, fontFamily:'var(--font-mono,monospace)', color:'var(--slate-200)' }}>{fmt(c.face_amount)}</div>
         </div>
       )
     },
     {
       title: 'Age/Gender', width:90,
-      render: (_:any,c:QueueCase) => <span style={{ fontSize:12, color:'#9ca3af' }}>{c.age} / {c.gender?.[0]}</span>
+      render: (_:any,c:QueueCase) => <span style={{ fontSize:12, color:'var(--slate-400)' }}>{c.age} / {c.gender?.[0]}</span>
     },
     {
       title: Titled('NDP', 'net_debit_points'), dataIndex:'net_debit_points', width:60,
@@ -136,15 +136,15 @@ export default function WorkbenchPage() {
     {
       title: 'Status', width:160,
       render: (_:any, c:QueueCase) => (
-        <Tag style={{ color: STATUS_COLOR[c.workbench_status]||'#94a3b8', borderColor:(STATUS_COLOR[c.workbench_status]||'#94a3b8')+'40',
-          background:(STATUS_COLOR[c.workbench_status]||'#94a3b8')+'15', fontSize:11 }}>
+        <Tag style={{ color: STATUS_COLOR[c.workbench_status]||'var(--slate-400)', borderColor:(STATUS_COLOR[c.workbench_status]||'var(--slate-400)')+'40',
+          background:(STATUS_COLOR[c.workbench_status]||'var(--slate-400)')+'15', fontSize:11 }}>
           {c.workbench_status?.replace(/_/g,' ')}
         </Tag>
       )
     },
     {
       title: Titled('Assigned To', 'assigned_to'), dataIndex:'assigned_to', width:140,
-      render: (v:string) => v ? <span style={{ fontSize:12, color:'#9ca3af' }}>{v}</span> : <span style={{ color:'#4b5563', fontSize:12 }}>Unassigned</span>
+      render: (v:string) => v ? <span style={{ fontSize:12, color:'var(--slate-400)' }}>{v}</span> : <span style={{ color:'#4b5563', fontSize:12 }}>Unassigned</span>
     },
     {
       title: 'SLA', width:110,
@@ -160,7 +160,7 @@ export default function WorkbenchPage() {
       title: '', width:90,
       render: (_:any, c:QueueCase) => (
         <div style={{ display:'flex', gap:6 }}>
-          {c.note_count>0 && <Badge count={c.note_count} size="small" style={{ background:'#374151' }}><FileTextOutlined style={{ color:'#9ca3af' }}/></Badge>}
+          {c.note_count>0 && <Badge count={c.note_count} size="small" style={{ background:'#374151' }}><FileTextOutlined style={{ color:'var(--slate-400)' }}/></Badge>}
           {c.pending_requirements>0 && <Badge count={c.pending_requirements} size="small" style={{ background:'#fbbf24' }}><ExclamationCircleOutlined style={{ color:'#fbbf24' }}/></Badge>}
         </div>
       )
@@ -170,7 +170,7 @@ export default function WorkbenchPage() {
   return (
     <div style={{ padding:'32px 36px' }}>
       <div style={{ marginBottom:24 }}>
-        <h1 style={{ fontWeight:700, fontSize:22, color:'#e2e8f0', margin:0, letterSpacing:'-0.02em' }}>
+        <h1 style={{ fontWeight:700, fontSize:22, color:'var(--slate-200)', margin:0, letterSpacing:'-0.02em' }}>
           🗂️ Underwriter Workbench
         </h1>
         <p style={{ color:'#6b7280', fontSize:13, marginTop:4, marginBottom:0 }}>
@@ -182,24 +182,24 @@ export default function WorkbenchPage() {
       {sla?.stats && (
         <div style={{ display:'flex', gap:12, marginBottom:16, flexWrap:'wrap' }}>
           <div style={{ flex:1, minWidth:150, padding:'14px 16px', borderRadius:10,
-            background:'#111827', border:'1px solid rgba(255,255,255,0.06)' }}>
+            background:'var(--navy-800)', border:'1px solid var(--alpha-06)' }}>
             <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', letterSpacing:'0.06em' }}>SLA Breached</div>
             <div style={{ fontSize:24, fontWeight:700, color:'#ef4444' }}>{sla.stats.sla_breached}</div>
           </div>
           <div style={{ flex:1, minWidth:150, padding:'14px 16px', borderRadius:10,
-            background:'#111827', border:'1px solid rgba(255,255,255,0.06)' }}>
+            background:'var(--navy-800)', border:'1px solid var(--alpha-06)' }}>
             <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', letterSpacing:'0.06em' }}>Within SLA</div>
             <div style={{ fontSize:24, fontWeight:700, color:'#22c55e' }}>{sla.stats.within_sla}</div>
           </div>
           <div style={{ flex:1, minWidth:150, padding:'14px 16px', borderRadius:10,
-            background:'#111827', border:'1px solid rgba(255,255,255,0.06)' }}>
+            background:'var(--navy-800)', border:'1px solid var(--alpha-06)' }}>
             <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', letterSpacing:'0.06em' }}>Open Cases</div>
-            <div style={{ fontSize:24, fontWeight:700, color:'#e2e8f0' }}>{sla.stats.open_cases}</div>
+            <div style={{ fontSize:24, fontWeight:700, color:'var(--slate-200)' }}>{sla.stats.open_cases}</div>
           </div>
           <div style={{ flex:1, minWidth:150, padding:'14px 16px', borderRadius:10,
-            background:'#111827', border:'1px solid rgba(255,255,255,0.06)' }}>
+            background:'var(--navy-800)', border:'1px solid var(--alpha-06)' }}>
             <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', letterSpacing:'0.06em' }}>Avg TAT (hrs)</div>
-            <div style={{ fontSize:24, fontWeight:700, color:'#e2e8f0' }}>{sla.stats.avg_tat_hours}</div>
+            <div style={{ fontSize:24, fontWeight:700, color:'var(--slate-200)' }}>{sla.stats.avg_tat_hours}</div>
           </div>
           {(sla.stats.sla_breached ?? 0) > 0 && (
             <button onClick={() => setSlaOpen(true)} style={{ padding:'14px 16px', borderRadius:10,
@@ -260,7 +260,7 @@ export default function WorkbenchPage() {
               { title: Titled('Product', 'product_code'), dataIndex: 'product_code', width: 90 },
               { title: Titled('Assignee', 'assigned_to'), dataIndex: 'assigned_to', width: 110 },
               { title: Titled('Priority', 'priority'), dataIndex: 'priority', width: 90,
-                render: (p: string) => <Tag style={{ color: PRIORITY_COLOR[p] || '#94a3b8' }}>{p}</Tag> },
+                render: (p: string) => <Tag style={{ color: PRIORITY_COLOR[p] || 'var(--slate-400)' }}>{p}</Tag> },
               { title: Titled('Due', 'sla_due_at'), dataIndex: 'sla_due_at', width: 170,
                 render: (d: string) => <span style={{ color:'#ef4444' }}>{d ? new Date(d).toLocaleString() : '—'}</span> },
             ]}
@@ -361,29 +361,29 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
   }
 
   const card: React.CSSProperties = {
-    background:'rgba(255,255,255,0.02)', border:'1px solid rgba(255,255,255,0.07)',
+    background:'var(--alpha-02)', border:'1px solid var(--alpha-07)',
     borderRadius:10, padding:16, marginBottom:16,
   }
   const label: React.CSSProperties = { fontSize:11, color:'#6b7280', marginBottom:4, textTransform:'uppercase', letterSpacing:'0.06em' }
 
   return (
     <Drawer
-      title={<span style={{ color:'#e2e8f0' }}>{c.applicant_name || c.applicant_ref} — {c.product_code}</span>}
+      title={<span style={{ color:'var(--slate-200)' }}>{c.applicant_name || c.applicant_ref} — {c.product_code}</span>}
       open={!!caseRow} onClose={onClose} width={620}
-      styles={{ body:{ background:'var(--navy-900,#0a1628)' }, header:{ background:'var(--navy-900,#0a1628)', borderColor:'rgba(255,255,255,0.08)' } }}
+      styles={{ body:{ background:'var(--navy-900,#0a1628)' }, header:{ background:'var(--navy-900,#0a1628)', borderColor:'var(--alpha-08)' } }}
     >
       {loading && !detail ? <div style={{ textAlign:'center', padding:40 }}><Spin/></div> : (
         <>
           {/* Summary */}
           <div style={card}>
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12, marginBottom:12 }}>
-              <div><div style={label}>Face Amount</div><div style={{ fontSize:15, fontWeight:700, color:'#e2e8f0' }}>{fmt(c.face_amount)}</div></div>
-              <div><div style={label}>Age / Gender</div><div style={{ fontSize:15, color:'#e2e8f0' }}>{c.age} / {c.gender}</div></div>
+              <div><div style={label}>Face Amount</div><div style={{ fontSize:15, fontWeight:700, color:'var(--slate-200)' }}>{fmt(c.face_amount)}</div></div>
+              <div><div style={label}>Age / Gender</div><div style={{ fontSize:15, color:'var(--slate-200)' }}>{c.age} / {c.gender}</div></div>
               <div><div style={label}>Net Debit Pts</div><div style={{ fontSize:15, fontWeight:700, color:'#fbbf24' }}>{c.net_debit_points}</div></div>
             </div>
             <div style={{ marginBottom:12 }}>
               <div style={label}>Rules Engine Reason</div>
-              <div style={{ fontSize:13, color:'#9ca3af', lineHeight:1.6 }}>{c.reason || '—'}</div>
+              <div style={{ fontSize:13, color:'var(--slate-400)', lineHeight:1.6 }}>{c.reason || '—'}</div>
             </div>
 
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
@@ -415,10 +415,10 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
             <div style={card}>
               <div style={label}>AI Risk Assessment History</div>
               {detail.ai_history.map((h:any, i:number) => (
-                <div key={i} style={{ fontSize:12, color:'#9ca3af', marginBottom:8, paddingBottom:8,
-                  borderBottom: i<detail.ai_history.length-1 ? '1px solid rgba(255,255,255,0.05)':'none' }}>
+                <div key={i} style={{ fontSize:12, color:'var(--slate-400)', marginBottom:8, paddingBottom:8,
+                  borderBottom: i<detail.ai_history.length-1 ? '1px solid var(--alpha-05)':'none' }}>
                   <Tag style={{ fontSize:10 }}>{h.ai_engine}</Tag>
-                  <span style={{ color:'#e2e8f0', fontWeight:600 }}> {h.ai_risk_tier}</span> · Score {h.ai_risk_score}/100 · {h.ai_decision}
+                  <span style={{ color:'var(--slate-200)', fontWeight:600 }}> {h.ai_risk_tier}</span> · Score {h.ai_risk_score}/100 · {h.ai_decision}
                   {h.ai_narrative && <div style={{ marginTop:4 }}>{h.ai_narrative}</div>}
                 </div>
               ))}
@@ -430,9 +430,9 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
             <div style={label}>Requirements / Pending Items</div>
             {detail?.requirements?.length > 0 ? detail.requirements.map((r:any) => (
               <div key={r.id} style={{ display:'flex', alignItems:'center', justifyContent:'space-between',
-                padding:'8px 0', borderBottom:'1px solid rgba(255,255,255,0.05)' }}>
+                padding:'8px 0', borderBottom:'1px solid var(--alpha-05)' }}>
                 <div>
-                  <div style={{ fontSize:12, color:'#e2e8f0' }}>{REQ_LABELS[r.requirement_type] || r.requirement_type}</div>
+                  <div style={{ fontSize:12, color:'var(--slate-200)' }}>{REQ_LABELS[r.requirement_type] || r.requirement_type}</div>
                   {r.description && <div style={{ fontSize:11, color:'#6b7280' }}>{r.description}</div>}
                 </div>
                 {r.status === 'REQUESTED' ? (
@@ -460,10 +460,10 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
             <div style={label}>Notes</div>
             <div style={{ maxHeight:180, overflowY:'auto', marginBottom:10 }}>
               {detail?.notes?.length > 0 ? detail.notes.map((n:any) => (
-                <div key={n.id} style={{ fontSize:12, color:'#9ca3af', marginBottom:8, paddingBottom:8,
-                  borderBottom:'1px solid rgba(255,255,255,0.05)' }}>
+                <div key={n.id} style={{ fontSize:12, color:'var(--slate-400)', marginBottom:8, paddingBottom:8,
+                  borderBottom:'1px solid var(--alpha-05)' }}>
                   <div style={{ display:'flex', justifyContent:'space-between' }}>
-                    <strong style={{ color:'#e2e8f0', fontSize:11 }}>{n.author}</strong>
+                    <strong style={{ color:'var(--slate-200)', fontSize:11 }}>{n.author}</strong>
                     <span style={{ fontSize:10, color:'#4b5563' }}>{n.created_at?.slice(0,16).replace('T',' ')}</span>
                   </div>
                   <div style={{ marginTop:2, whiteSpace:'pre-wrap' }}>{n.note}</div>

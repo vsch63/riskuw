@@ -32,7 +32,7 @@ const statusColor = (s: string) => {
   if (s === 'FAILED')    return '#ef4444'
   if (s === 'RUNNING')   return '#00d4aa'
   if (s === 'QUEUED')    return '#fbbf24'
-  return '#94a3b8'
+  return 'var(--slate-400)'
 }
 
 const statusIcon = (s: string) => {
@@ -151,7 +151,7 @@ export default function BatchPage() {
             percent={pct(j)}
             size="small"
             strokeColor={j.status === 'FAILED' ? '#ef4444' : '#00d4aa'}
-            trailColor="rgba(255,255,255,0.06)"
+            trailColor="var(--alpha-06)"
             format={p => <span style={{ color: 'var(--slate-400)', fontSize: 11 }}>{p}%</span>}
           />
           <div style={{ fontSize: 10, color: 'var(--slate-500)', marginTop: 2 }}>
@@ -180,7 +180,7 @@ export default function BatchPage() {
             </span>
           )}
           {j.errored_count > 0 && (
-            <span style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'var(--font-mono)' }}>
+            <span style={{ fontSize: 11, color: 'var(--slate-400)', fontFamily: 'var(--font-mono)' }}>
               ! {j.errored_count}
             </span>
           )}
@@ -202,7 +202,7 @@ export default function BatchPage() {
         <Button
           size="small"
           onClick={() => { setSelected(j); setDetail(true) }}
-          style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--slate-400)' }}
+          style={{ borderColor: 'var(--alpha-12)', color: 'var(--slate-400)' }}
         >
           Detail
         </Button>
@@ -216,7 +216,7 @@ export default function BatchPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
         <div>
           <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 700,
-            fontSize: 22, color: '#fff', margin: 0, letterSpacing: '-0.02em' }}>
+            fontSize: 22, color: 'var(--white)', margin: 0, letterSpacing: '-0.02em' }}>
             Batch Processing
           </h1>
           <p style={{ color: 'var(--slate-500)', fontSize: 13, marginTop: 4, marginBottom: 0 }}>
@@ -225,7 +225,7 @@ export default function BatchPage() {
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
           <Button icon={<DownloadOutlined />} onClick={downloadTemplate}
-            style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--slate-400)' }}>
+            style={{ borderColor: 'var(--alpha-12)', color: 'var(--slate-400)' }}>
             Download template
           </Button>
           <Upload beforeUpload={handleUpload} showUploadList={false} accept=".csv,.xlsx,.xls">
@@ -234,7 +234,7 @@ export default function BatchPage() {
             </Button>
           </Upload>
           <Button icon={<ReloadOutlined />} onClick={loadJobs}
-            style={{ borderColor: 'rgba(255,255,255,0.12)', color: 'var(--slate-400)' }} />
+            style={{ borderColor: 'var(--alpha-12)', color: 'var(--slate-400)' }} />
         </div>
       </div>
 
@@ -269,14 +269,14 @@ export default function BatchPage() {
 
       {/* Detail modal */}
       <Modal
-        title={<span style={{ color: '#fff', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
+        title={<span style={{ color: 'var(--white)', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
           {selected?.job_number} — Detail
         </span>}
         open={detailOpen}
         onCancel={() => setDetail(false)}
         footer={null}
         width={560}
-        styles={{ content: { background: 'var(--navy-800)', border: '1px solid rgba(255,255,255,0.1)' },
+        styles={{ content: { background: 'var(--navy-800)', border: '1px solid var(--alpha-1)' },
                   header: { background: 'var(--navy-800)' } }}
       >
         {selected && (
@@ -295,10 +295,10 @@ export default function BatchPage() {
             ].map(([k, v]) => v != null && (
               <div key={String(k)} style={{
                 display: 'flex', justifyContent: 'space-between',
-                padding: '7px 0', borderBottom: '1px solid rgba(255,255,255,0.05)',
+                padding: '7px 0', borderBottom: '1px solid var(--alpha-05)',
               }}>
                 <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>{k}</span>
-                <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: '#fff' }}>{String(v)}</span>
+                <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--white)' }}>{String(v)}</span>
               </div>
             ))}
             {selected.error_message && (

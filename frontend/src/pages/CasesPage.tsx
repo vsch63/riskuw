@@ -124,7 +124,7 @@ export default function CasesPage() {
       render: (v: number) => (
         <span style={{
           fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 12,
-          color: v > 150 ? '#f87171' : v > 75 ? '#fbbf24' : '#94a3b8',
+          color: v > 150 ? '#f87171' : v > 75 ? '#fbbf24' : 'var(--slate-400)',
         }}>
           {v ?? 0}
         </span>
@@ -150,7 +150,7 @@ export default function CasesPage() {
       <div style={{ marginBottom: 24 }}>
         <h1 style={{
           fontFamily: 'var(--font-display)', fontWeight: 700,
-          fontSize: 22, color: '#fff', margin: 0, letterSpacing: '-0.02em',
+          fontSize: 22, color: 'var(--white)', margin: 0, letterSpacing: '-0.02em',
         }}>
           Case Queue
         </h1>
@@ -190,7 +190,7 @@ export default function CasesPage() {
       {/* Case Detail Drawer */}
       <Drawer
         title={
-          <span style={{ color: '#e2e8f0', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
+          <span style={{ color: 'var(--slate-200)', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
             Case Detail — {selected?.applicant_ref}
           </span>
         }
@@ -199,7 +199,7 @@ export default function CasesPage() {
         width={480}
         styles={{
           body: { background: 'var(--navy-800,#0a1628)', padding: 20 },
-          header: { background: 'var(--navy-800,#0a1628)', borderBottom: '1px solid rgba(255,255,255,0.08)' },
+          header: { background: 'var(--navy-800,#0a1628)', borderBottom: '1px solid var(--alpha-08)' },
         }}
       >
         {selected && (
@@ -217,7 +217,7 @@ export default function CasesPage() {
 
             <Descriptions column={2} size="small"
               labelStyle={{ color: '#6b7280', fontSize: 12 }}
-              contentStyle={{ color: '#e2e8f0', fontSize: 12 }}>
+              contentStyle={{ color: 'var(--slate-200)', fontSize: 12 }}>
               <Descriptions.Item label="Product">{selected.product_code || '—'}</Descriptions.Item>
               <Descriptions.Item label="Risk Class">{selected.risk_class || '—'}</Descriptions.Item>
               <Descriptions.Item label="Face Amount">{selected.face_amount ? fmt(selected.face_amount) : '—'}</Descriptions.Item>
@@ -261,7 +261,7 @@ export default function CasesPage() {
                   </div>
                   <Descriptions column={2} size="small"
                     labelStyle={{ color: '#6b7280', fontSize: 11 }}
-                    contentStyle={{ color: '#e2e8f0', fontSize: 11 }}>
+                    contentStyle={{ color: 'var(--slate-200)', fontSize: 11 }}>
                     <Descriptions.Item label="Issue Date">{policy.issue_date || '—'}</Descriptions.Item>
                     <Descriptions.Item label="Modal Premium">{policy.modal_premium ? fmt(policy.modal_premium) : '—'}</Descriptions.Item>
                     <Descriptions.Item label="Next Due">{policy.next_premium_due || '—'}</Descriptions.Item>

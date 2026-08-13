@@ -72,14 +72,14 @@ const statusColor: Record<string, string> = {
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 const MS = {
-  content: { background: '#0d1521', border: '1px solid rgba(255,255,255,0.09)' },
-  header:  { background: '#0d1521' },
-  footer:  { background: '#0d1521' },
+  content: { background: 'var(--navy-800)', border: '1px solid var(--alpha-09)' },
+  header:  { background: 'var(--navy-800)' },
+  footer:  { background: 'var(--navy-800)' },
 }
 
 const sectionStyle: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: '20px 24px', marginBottom: 16,
 }
 const sectionTitle: React.CSSProperties = {
@@ -88,7 +88,7 @@ const sectionTitle: React.CSSProperties = {
 }
 
 function PlanBadge({ tier }: { tier: string }) {
-  const s = planColor[tier] || { background: 'rgba(255,255,255,0.05)', color: '#9ca3af', border: '1px solid rgba(255,255,255,0.1)' }
+  const s = planColor[tier] || { background: 'var(--alpha-05)', color: 'var(--slate-400)', border: '1px solid var(--alpha-1)' }
   return (
     <span style={{ ...s, padding: '3px 9px', borderRadius: 5, fontSize: 11, fontWeight: 600, fontFamily: 'var(--font-mono, monospace)' }}>
       {tier}
@@ -287,7 +287,7 @@ function AllTenantsTab({ onSelect, refresh }: { onSelect: (t: Tenant) => void; r
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <TenantAvatar name={v}/>
           <div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{v}</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--slate-200)' }}>{v}</div>
             <div style={{ fontSize: 11, color: '#6b7280', fontFamily: 'var(--font-mono, monospace)' }}>{t.tenant_code}</div>
           </div>
         </div>
@@ -299,7 +299,7 @@ function AllTenantsTab({ onSelect, refresh }: { onSelect: (t: Tenant) => void; r
       title: Titled('Contact', 'contact_email'), dataIndex: 'contact_email', width: 190,
       render: (v: string, t: Tenant) => (
         <div>
-          <div style={{ fontSize: 12, color: '#9ca3af' }}>{t.contact_name || '—'}</div>
+          <div style={{ fontSize: 12, color: 'var(--slate-400)' }}>{t.contact_name || '—'}</div>
           <div style={{ fontSize: 11, color: '#6b7280' }}>{v || '—'}</div>
         </div>
       ),
@@ -311,10 +311,10 @@ function AllTenantsTab({ onSelect, refresh }: { onSelect: (t: Tenant) => void; r
         const barColor = pct > 90 ? '#ef4444' : pct > 70 ? '#fbbf24' : '#00d4aa'
         return (
           <div>
-            <div style={{ fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>
+            <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>
               {(t.decisions_this_month||0).toLocaleString()} / {(t.max_decisions_per_month||0).toLocaleString()}
             </div>
-            <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+            <div style={{ height: 4, borderRadius: 2, background: 'var(--alpha-08)', overflow: 'hidden' }}>
               <div style={{ height: '100%', width: `${Math.min(pct,100)}%`, background: barColor, borderRadius: 2, transition: 'width 0.3s' }}/>
             </div>
           </div>
@@ -323,7 +323,7 @@ function AllTenantsTab({ onSelect, refresh }: { onSelect: (t: Tenant) => void; r
     },
     {
       title: Titled('Users', 'max_users'), dataIndex: 'max_users', width: 80,
-      render: (v: number) => <span style={{ fontSize: 12, color: '#9ca3af' }}>max {v}</span>,
+      render: (v: number) => <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>max {v}</span>,
     },
     {
       title: 'Features', width: 90,
@@ -371,7 +371,7 @@ function AllTenantsTab({ onSelect, refresh }: { onSelect: (t: Tenant) => void; r
           { label: 'Suspended',     value: tenants.filter(t => t.status === 'SUSPENDED').length,              color: '#ef4444' },
           { label: 'Enterprise',    value: tenants.filter(t => t.plan_tier === 'ENTERPRISE').length,          color: '#c084fc' },
         ].map(s => (
-          <div key={s.label} style={{ background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 10, padding: '14px 16px' }}>
+          <div key={s.label} style={{ background: 'var(--alpha-025)', border: '1px solid var(--alpha-07)', borderRadius: 10, padding: '14px 16px' }}>
             <div style={{ fontSize: 22, fontWeight: 700, color: s.color, fontVariantNumeric: 'tabular-nums' }}>{s.value}</div>
             <div style={{ fontSize: 11, color: '#6b7280', marginTop: 3 }}>{s.label}</div>
           </div>
@@ -409,7 +409,7 @@ function AllTenantsTab({ onSelect, refresh }: { onSelect: (t: Tenant) => void; r
 
       {/* Edit Modal */}
       <Modal
-        title={<span style={{ color: '#e2e8f0', fontWeight: 600 }}>Edit Tenant — {editT?.tenant_name}</span>}
+        title={<span style={{ color: 'var(--slate-200)', fontWeight: 600 }}>Edit Tenant — {editT?.tenant_name}</span>}
         open={!!editT} onCancel={() => setEditT(null)} onOk={doEdit}
         confirmLoading={saving} okText="Save changes" width={800} styles={MS}>
         <div style={{ maxHeight: '70vh', overflowY: 'auto', paddingRight: 8 }}>
@@ -531,7 +531,7 @@ function TenantDetailTab({ tenant, onRefresh }: { tenant: Tenant|null; onRefresh
         <div style={{ ...sectionStyle, display: 'flex', alignItems: 'center', gap: 16 }}>
           <TenantAvatar name={detail.tenant_name}/>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 17, fontWeight: 700, color: '#e2e8f0' }}>{detail.tenant_name}</div>
+            <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--slate-200)' }}>{detail.tenant_name}</div>
             <div style={{ fontSize: 12, color: '#6b7280', fontFamily: 'var(--font-mono, monospace)', marginTop: 2 }}>
               {detail.tenant_code} · ID: {detail.id?.slice(0, 8)}…
             </div>
@@ -550,13 +550,13 @@ function TenantDetailTab({ tenant, onRefresh }: { tenant: Tenant|null; onRefresh
         <div style={sectionStyle}>
           <div style={sectionTitle}>Monthly Usage</div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-            <span style={{ fontSize: 13, color: '#9ca3af' }}>Decisions this month</span>
-            <span style={{ fontSize: 13, fontWeight: 600, color: pct > 90 ? '#ef4444' : '#e2e8f0' }}>
+            <span style={{ fontSize: 13, color: 'var(--slate-400)' }}>Decisions this month</span>
+            <span style={{ fontSize: 13, fontWeight: 600, color: pct > 90 ? '#ef4444' : 'var(--slate-200)' }}>
               {(detail.decisions_this_month||0).toLocaleString()} / {(detail.max_decisions_per_month||0).toLocaleString()}
               <span style={{ fontSize: 11, color: '#6b7280', marginLeft: 6 }}>({pct}%)</span>
             </span>
           </div>
-          <div style={{ height: 6, borderRadius: 3, background: 'rgba(255,255,255,0.08)' }}>
+          <div style={{ height: 6, borderRadius: 3, background: 'var(--alpha-08)' }}>
             <div style={{ height: '100%', width: `${Math.min(pct,100)}%`, background: barColor, borderRadius: 3, transition: 'width 0.4s' }}/>
           </div>
         </div>
@@ -579,9 +579,9 @@ function TenantDetailTab({ tenant, onRefresh }: { tenant: Tenant|null; onRefresh
               { label: 'API Access',        value: detail.api_enabled ? '✓ Enabled' : 'Disabled' },
               { label: 'Created',           value: relTime(detail.created_at) },
             ].map(f => (
-              <div key={f.label} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 8 }}>
+              <div key={f.label} style={{ borderBottom: '1px solid var(--alpha-05)', paddingBottom: 8 }}>
                 <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 2 }}>{f.label}</div>
-                <div style={{ fontSize: 13, color: '#e2e8f0' }}>{f.value ?? '—'}</div>
+                <div style={{ fontSize: 13, color: 'var(--slate-200)' }}>{f.value ?? '—'}</div>
               </div>
             ))}
           </div>
@@ -598,12 +598,12 @@ function TenantDetailTab({ tenant, onRefresh }: { tenant: Tenant|null; onRefresh
             ].map(f => (
               <div key={f.label}>
                 <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 2 }}>{f.label}</div>
-                <div style={{ fontSize: 13, color: '#e2e8f0' }}>{f.value || '—'}</div>
+                <div style={{ fontSize: 13, color: 'var(--slate-200)' }}>{f.value || '—'}</div>
               </div>
             ))}
           </div>
           {detail.notes && (
-            <div style={{ marginTop: 12, padding: '10px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, fontSize: 13, color: '#9ca3af' }}>
+            <div style={{ marginTop: 12, padding: '10px 14px', background: 'var(--alpha-03)', borderRadius: 8, fontSize: 13, color: 'var(--slate-400)' }}>
               {detail.notes}
             </div>
           )}
@@ -617,13 +617,13 @@ function TenantDetailTab({ tenant, onRefresh }: { tenant: Tenant|null; onRefresh
           {audit.length === 0
             ? <div style={{ color: '#6b7280', fontSize: 13 }}>No audit events recorded.</div>
             : audit.map(a => (
-              <div key={a.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', paddingBottom: 10, marginBottom: 10 }}>
+              <div key={a.id} style={{ borderBottom: '1px solid var(--alpha-05)', paddingBottom: 10, marginBottom: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: '#e2e8f0' }}>{a.action}</span>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--slate-200)' }}>{a.action}</span>
                   <span style={{ fontSize: 11, color: '#6b7280' }}>{relTime(a.occurred_at)}</span>
                 </div>
                 <div style={{ fontSize: 11, color: '#6b7280' }}>by {a.actor || '—'}</div>
-                {a.notes && <div style={{ fontSize: 11, color: '#9ca3af', marginTop: 3 }}>{a.notes}</div>}
+                {a.notes && <div style={{ fontSize: 11, color: 'var(--slate-400)', marginTop: 3 }}>{a.notes}</div>}
                 {(a.before_val || a.after_val) && (
                   <div style={{ fontSize: 10, color: '#4b5563', marginTop: 4, fontFamily: 'var(--font-mono, monospace)' }}>
                     {a.after_val && `→ ${JSON.stringify(a.after_val)}`}
@@ -637,7 +637,7 @@ function TenantDetailTab({ tenant, onRefresh }: { tenant: Tenant|null; onRefresh
 
       {/* Edit Modal */}
       <Modal
-        title={<span style={{ color: '#e2e8f0', fontWeight: 600 }}>Edit Tenant — {detail.tenant_name}</span>}
+        title={<span style={{ color: 'var(--slate-200)', fontWeight: 600 }}>Edit Tenant — {detail.tenant_name}</span>}
         open={editOpen} onCancel={() => setEditOpen(false)} onOk={doEdit}
         confirmLoading={saving} okText="Save changes" width={800} styles={MS}>
         <div style={{ maxHeight: '70vh', overflowY: 'auto', paddingRight: 8 }}>
@@ -661,7 +661,7 @@ export default function TenantManagementPage() {
     return (
       <div style={{ padding: '60px 36px', textAlign: 'center', color: '#6b7280' }}>
         <BankOutlined style={{ fontSize: 48, marginBottom: 16, display: 'block' }}/>
-        <div style={{ fontSize: 16, fontWeight: 600, color: '#e2e8f0', marginBottom: 8 }}>Access Restricted</div>
+        <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--slate-200)', marginBottom: 8 }}>Access Restricted</div>
         <div style={{ fontSize: 13 }}>Tenant management is only available to Admin users.</div>
       </div>
     )
@@ -695,7 +695,7 @@ export default function TenantManagementPage() {
   return (
     <div style={{ padding: '32px 36px' }}>
       <div style={{ marginBottom: 24 }}>
-        <h1 style={{ fontWeight: 700, fontSize: 20, color: '#e2e8f0', margin: 0, letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: 10 }}>
+        <h1 style={{ fontWeight: 700, fontSize: 20, color: 'var(--slate-200)', margin: 0, letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: 10 }}>
           <BankOutlined style={{ color: '#00d4aa' }}/>Tenant Management
         </h1>
         <p style={{ color: '#6b7280', fontSize: 13, marginTop: 4, marginBottom: 0 }}>
@@ -706,7 +706,7 @@ export default function TenantManagementPage() {
         activeKey={activeTab}
         onChange={setActiveTab}
         items={tabs}
-        tabBarStyle={{ borderBottom: '1px solid rgba(255,255,255,0.07)', marginBottom: 24 }}
+        tabBarStyle={{ borderBottom: '1px solid var(--alpha-07)', marginBottom: 24 }}
       />
     </div>
   )

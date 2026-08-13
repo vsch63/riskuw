@@ -45,20 +45,20 @@ interface AnalyticsData {
 }
 
 // ── Colors ─────────────────────────────────────────────────────────────────────
-const OUTCOME_COLORS = ['#10b981','#ef4444','#f59e0b','#818cf8','#64748b','#06b6d4','#f97316','#a3e635']
+const OUTCOME_COLORS = ['#10b981','#ef4444','#f59e0b','#818cf8','var(--slate-500)','#06b6d4','#f97316','#a3e635']
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: '20px 24px', marginBottom: 16,
 }
 const secTitle: React.CSSProperties = {
-  fontSize: 12, fontWeight: 700, color: '#9ca3af', marginBottom: 16,
+  fontSize: 12, fontWeight: 700, color: 'var(--slate-400)', marginBottom: 16,
 }
 const statBlock: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.025)',
-  border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-025)',
+  border: '1px solid var(--alpha-07)',
   borderRadius: 8, padding: '14px 16px',
 }
 
@@ -108,7 +108,7 @@ export function SessionAnalyticsTab({ cases }: { cases: SessionCase[] }) {
           { label:'Approved',        value:approved, color:'#22c55e' },
           { label:'Declined',        value:declined, color:'#ef4444' },
           { label:'STP Rate',        value:stpRate,  color:'#3b82f6' },
-          { label:'Avg Decision',    value:avgMs ? `${avgMs}ms` : '—', color:'#9ca3af' },
+          { label:'Avg Decision',    value:avgMs ? `${avgMs}ms` : '—', color:'var(--slate-400)' },
         ].map(s => (
           <div key={s.label} style={statBlock}>
             <div style={{ fontSize:22, fontWeight:700, color:s.color }}>{s.value}</div>
@@ -128,8 +128,8 @@ export function SessionAnalyticsTab({ cases }: { cases: SessionCase[] }) {
                 labelLine={false}>
                 {pieData.map((_, i) => <Cell key={i} fill={OUTCOME_COLORS[i % OUTCOME_COLORS.length]}/>)}
               </Pie>
-              <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid rgba(255,255,255,0.1)', borderRadius:8 }}/>
-              <Legend wrapperStyle={{ fontSize:11, color:'#9ca3af' }}/>
+              <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid var(--alpha-1)', borderRadius:8 }}/>
+              <Legend wrapperStyle={{ fontSize:11, color:'var(--slate-400)' }}/>
             </PieChart>
           </ResponsiveContainer>
         </div>
@@ -139,10 +139,10 @@ export function SessionAnalyticsTab({ cases }: { cases: SessionCase[] }) {
           <div style={secTitle}>Net Debit Points by Application</div>
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={barData} margin={{ top:5, right:10, bottom:20, left:0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)"/>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--alpha-05)"/>
               <XAxis dataKey="name" tick={{ fill:'#6b7280', fontSize:10 }} angle={-30} textAnchor="end"/>
               <YAxis tick={{ fill:'#6b7280', fontSize:11 }}/>
-              <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid rgba(255,255,255,0.1)', borderRadius:8 }}/>
+              <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid var(--alpha-1)', borderRadius:8 }}/>
               <Bar dataKey="debits" fill="#818cf8" radius={[4,4,0,0]}/>
             </BarChart>
           </ResponsiveContainer>
@@ -162,7 +162,7 @@ export function SessionAnalyticsTab({ cases }: { cases: SessionCase[] }) {
             )},
             { title:Titled('Product', 'product'), dataIndex:'product', width:130 },
             { title:Titled('Debits', 'debits'),  dataIndex:'debits',  width:80,
-              render:(v:number) => <span style={{ fontFamily:'var(--font-mono,monospace)', color: v > 150 ? '#ef4444' : v > 75 ? '#f59e0b' : '#9ca3af' }}>{v}</span> },
+              render:(v:number) => <span style={{ fontFamily:'var(--font-mono,monospace)', color: v > 150 ? '#ef4444' : v > 75 ? '#f59e0b' : 'var(--slate-400)' }}>{v}</span> },
             { title:Titled('Pathway', 'pathway'), dataIndex:'pathway', width:180, render:(v:string) => <span style={{ fontSize:11, color:'#6b7280' }}>{v}</span> },
             { title:Titled('Time', 'ms'),    dataIndex:'ms',      width:80,  render:(v:number) => v ? <span style={{ fontSize:11, color:'#6b7280' }}>{v}ms</span> : '—' },
           ]}
@@ -228,7 +228,7 @@ export function PlatformAnalyticsTab() {
 
   return (
     <div>
-      <div style={{ fontSize:14, fontWeight:700, color:'#e2e8f0', marginBottom:16 }}>
+      <div style={{ fontSize:14, fontWeight:700, color:'var(--slate-200)', marginBottom:16 }}>
         📈 Platform Analytics Dashboard
       </div>
 
@@ -237,12 +237,12 @@ export function PlatformAnalyticsTab() {
         <div>
           <div style={{ fontSize:12, color:'#6b7280', marginBottom:4 }}>From</div>
           <input type="date" value={dateFrom} onChange={e => setFrom(e.target.value)}
-            style={{ background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.1)', borderRadius:6, padding:'6px 10px', color:'#e2e8f0', fontSize:13 }}/>
+            style={{ background:'var(--alpha-04)', border:'1px solid var(--alpha-1)', borderRadius:6, padding:'6px 10px', color:'var(--slate-200)', fontSize:13 }}/>
         </div>
         <div>
           <div style={{ fontSize:12, color:'#6b7280', marginBottom:4 }}>To</div>
           <input type="date" value={dateTo} onChange={e => setTo(e.target.value)}
-            style={{ background:'rgba(255,255,255,0.04)', border:'1px solid rgba(255,255,255,0.1)', borderRadius:6, padding:'6px 10px', color:'#e2e8f0', fontSize:13 }}/>
+            style={{ background:'var(--alpha-04)', border:'1px solid var(--alpha-1)', borderRadius:6, padding:'6px 10px', color:'var(--slate-200)', fontSize:13 }}/>
         </div>
         <Button type="primary" icon={<ReloadOutlined/>} loading={loading} onClick={load}>
           Load Analytics
@@ -250,7 +250,7 @@ export function PlatformAnalyticsTab() {
       </div>
 
       {!loaded && !loading && (
-        <div style={{ color:'#6b7280', fontSize:13 }}>Click <strong style={{ color:'#e2e8f0' }}>Load Analytics</strong> to fetch platform data.</div>
+        <div style={{ color:'#6b7280', fontSize:13 }}>Click <strong style={{ color:'var(--slate-200)' }}>Load Analytics</strong> to fetch platform data.</div>
       )}
 
       {loading && <Spin/>}
@@ -277,7 +277,7 @@ export function PlatformAnalyticsTab() {
               { label:'Approved',     value:approved.toLocaleString(),        color:'#22c55e' },
               { label:'Declined',     value:declined.toLocaleString(),        color:'#ef4444' },
               { label:'STP Rate',     value:stpRate,                          color:'#3b82f6' },
-              { label:'Avg Decision', value:avgMs ? `${Math.round(avgMs)}ms` : '—', color:'#9ca3af' },
+              { label:'Avg Decision', value:avgMs ? `${Math.round(avgMs)}ms` : '—', color:'var(--slate-400)' },
             ].map(s => (
               <div key={s.label} style={statBlock}>
                 <div style={{ fontSize:22, fontWeight:700, color:s.color }}>{s.value}</div>
@@ -297,8 +297,8 @@ export function PlatformAnalyticsTab() {
                       <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={100}>
                         {pieData.map((_, i) => <Cell key={i} fill={OUTCOME_COLORS[i % OUTCOME_COLORS.length]}/>)}
                       </Pie>
-                      <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid rgba(255,255,255,0.1)', borderRadius:8 }}/>
-                      <Legend wrapperStyle={{ fontSize:11, color:'#9ca3af' }}/>
+                      <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid var(--alpha-1)', borderRadius:8 }}/>
+                      <Legend wrapperStyle={{ fontSize:11, color:'var(--slate-400)' }}/>
                     </PieChart>
                   </ResponsiveContainer>
               }
@@ -310,11 +310,11 @@ export function PlatformAnalyticsTab() {
                 ? <div style={{ color:'#6b7280', fontSize:13 }}>No trend data</div>
                 : <ResponsiveContainer width="100%" height={280}>
                     <BarChart data={trend} margin={{ top:5, right:10, bottom:20, left:0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)"/>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--alpha-05)"/>
                       <XAxis dataKey="day" tick={{ fill:'#6b7280', fontSize:9 }} angle={-30} textAnchor="end"/>
                       <YAxis tick={{ fill:'#6b7280', fontSize:11 }}/>
-                      <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid rgba(255,255,255,0.1)', borderRadius:8 }}/>
-                      <Legend wrapperStyle={{ fontSize:11, color:'#9ca3af' }}/>
+                      <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid var(--alpha-1)', borderRadius:8 }}/>
+                      <Legend wrapperStyle={{ fontSize:11, color:'var(--slate-400)' }}/>
                       <Bar dataKey="total" fill="#818cf8" name="Total"/>
                       <Line type="monotone" dataKey="approved" stroke="#10b981" strokeWidth={2} name="Approved" dot={false}/>
                       <Line type="monotone" dataKey="declined" stroke="#ef4444" strokeWidth={2} name="Declined" dot={false}/>
@@ -332,10 +332,10 @@ export function PlatformAnalyticsTab() {
                 ? <div style={{ color:'#6b7280', fontSize:13 }}>No risk class data</div>
                 : <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={riskClasses} margin={{ top:5, right:10, bottom:20, left:0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)"/>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--alpha-05)"/>
                       <XAxis dataKey="name" tick={{ fill:'#6b7280', fontSize:10 }} angle={-20} textAnchor="end"/>
                       <YAxis tick={{ fill:'#6b7280', fontSize:11 }}/>
-                      <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid rgba(255,255,255,0.1)', borderRadius:8 }}/>
+                      <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid var(--alpha-1)', borderRadius:8 }}/>
                       <Bar dataKey="count" radius={[4,4,0,0]}>
                         {riskClasses.map((_, i) => <Cell key={i} fill={`hsl(${210 + i*15},70%,${55-i*4}%)`}/>)}
                       </Bar>
@@ -347,15 +347,15 @@ export function PlatformAnalyticsTab() {
             <div style={card}>
               <div style={secTitle}>Top Fired Rules</div>
               {topRules.length === 0
-                ? <div style={{ background:'rgba(59,130,246,0.06)', border:'1px solid rgba(59,130,246,0.15)', borderRadius:8, padding:'10px 14px', fontSize:13, color:'#9ca3af' }}>
+                ? <div style={{ background:'rgba(59,130,246,0.06)', border:'1px solid rgba(59,130,246,0.15)', borderRadius:8, padding:'10px 14px', fontSize:13, color:'var(--slate-400)' }}>
                     No rule firing data for this period
                   </div>
                 : <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={topRules} layout="vertical" margin={{ top:5, right:30, bottom:5, left:60 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)"/>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--alpha-05)"/>
                       <XAxis type="number" tick={{ fill:'#6b7280', fontSize:11 }}/>
-                      <YAxis dataKey="name" type="category" tick={{ fill:'#9ca3af', fontSize:10 }} width={55}/>
-                      <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid rgba(255,255,255,0.1)', borderRadius:8 }}/>
+                      <YAxis dataKey="name" type="category" tick={{ fill:'var(--slate-400)', fontSize:10 }} width={55}/>
+                      <Tooltip contentStyle={{ background:'#0d1521', border:'1px solid var(--alpha-1)', borderRadius:8 }}/>
                       <Bar dataKey="count" fill="#f97316" radius={[0,4,4,0]}/>
                     </BarChart>
                   </ResponsiveContainer>
@@ -371,7 +371,7 @@ export function PlatformAnalyticsTab() {
                 {[
                   { label:'Open Cases',     value:data.sla?.open_cases ?? 0,                  color:'#00d4aa' },
                   { label:'SLA Breached',   value:data.sla?.breached ?? 0,                    color:(data.sla?.breached||0) > 0 ? '#ef4444' : '#22c55e' },
-                  { label:'Avg SLA Hours',  value:data.sla ? `${(data.sla.avg_sla_hours||0).toFixed(1)}h` : '—', color:'#9ca3af' },
+                  { label:'Avg SLA Hours',  value:data.sla ? `${(data.sla.avg_sla_hours||0).toFixed(1)}h` : '—', color:'var(--slate-400)' },
                 ].map(s => (
                   <div key={s.label} style={statBlock}>
                     <div style={{ fontSize:18, fontWeight:700, color:s.color }}>{s.value}</div>
@@ -388,7 +388,7 @@ export function PlatformAnalyticsTab() {
                 : <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12 }}>
                     {[
                       { label:'Total Jobs',  value:(data.batch?.total_jobs||0).toLocaleString(),      color:'#00d4aa' },
-                      { label:'Records',     value:(data.batch?.total_records||0).toLocaleString(),   color:'#9ca3af' },
+                      { label:'Records',     value:(data.batch?.total_records||0).toLocaleString(),   color:'var(--slate-400)' },
                       { label:'Processed',   value:(data.batch?.total_processed||0).toLocaleString(), color:'#22c55e' },
                     ].map(s => (
                       <div key={s.label} style={statBlock}>

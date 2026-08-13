@@ -67,7 +67,7 @@ const LOOKUP_FIELDS = ['age', 'annual_salary', 'scheme_member_count', 'employer_
   'policy_term', 'sum_assured', 'fund_value']
 
 const card = {
-  background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
+  background: 'var(--alpha-03)', border: '1px solid var(--alpha-08)',
   borderRadius: 10, padding: '14px 16px', marginBottom: 16,
 }
 const mono: React.CSSProperties = { fontFamily: 'var(--font-mono)', fontSize: 11 }
@@ -105,7 +105,7 @@ function ConditionBuilder({ value, onChange, depth = 0 }: any) {
   const removeClause = (i: number) => set({ clauses: cond.clauses.filter((_: any, j: number) => j !== i) })
 
   return (
-    <div style={{ border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 10, background: 'rgba(255,255,255,0.02)', marginBottom: 8 }}>
+    <div style={{ border: '1px solid var(--alpha-12)', borderRadius: 8, padding: 10, background: 'var(--alpha-02)', marginBottom: 8 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
         <Select size="small" value={cond.logic} style={{ width: 80 }}
           onChange={(v) => set({ logic: v })}>
@@ -309,7 +309,7 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
                       }}>
                       {refTables.map((t: any) => (
                         <Option key={t.id} value={t.id} label={`${t.table_code} · ${t.table_name}`}>
-                          <span>{t.table_code}</span> <span style={{ color: '#8b949e', fontSize: 11 }}>· {t.table_name}</span>
+                          <span>{t.table_code}</span> <span style={{ color: 'var(--slate-400)', fontSize: 11 }}>· {t.table_name}</span>
                         </Option>
                       ))}
                     </Select>
@@ -332,7 +332,7 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
                   ? <Select showSearch style={{ width: 220 }} placeholder="Select a label" optionFilterProp="label">
                       {userLabels.map(l => (
                         <Option key={l.label_key} value={l.label_key} label={`${l.label_name} (${l.label_key})`}>
-                          <span>{l.label_name}</span> <span style={{ color: '#8b949e', fontSize: 11 }}>· {l.label_key}</span>
+                          <span>{l.label_name}</span> <span style={{ color: 'var(--slate-400)', fontSize: 11 }}>· {l.label_key}</span>
                         </Option>
                       ))}
                     </Select>
@@ -344,7 +344,7 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
                 <Select showSearch style={{ width: 240 }} placeholder="Select a rate scale" optionFilterProp="label">
                   {scales.map((s: any) => (
                     <Option key={s.id} value={s.id} label={s.name}>
-                      {s.name} <span style={{ color: '#8b949e', fontSize: 11 }}>· {s.scale_type}</span>
+                      {s.name} <span style={{ color: 'var(--slate-400)', fontSize: 11 }}>· {s.scale_type}</span>
                     </Option>
                   ))}
                 </Select>
@@ -421,7 +421,7 @@ function FormulasTab({ tick }: { tick: number }) {
   ]
 
   return (
-    <div style={card}>
+    <div className="risk-card" style={card}>
       <Space style={{ marginBottom: 12 }} wrap>
         <Select value={typeFilter} placeholder="Filter by formula type" allowClear style={{ width: 220 }}
           onChange={setTypeFilter}>
@@ -500,12 +500,12 @@ function RefTablesTab({ tick }: { tick: number }) {
     { title: Titled('Name', 'table_name'), dataIndex: 'table_name', render: (v: string, r: any) =>
       <a onClick={() => openViewer(r.id)} style={{ color: 'var(--teal-300)' }}>{v}</a> },
     { title: Titled('Key', 'key_field'), dataIndex: 'key_field', width: 130, render: (v?: string) =>
-      v ? <Tag color="purple" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{v}</Tag> : <span style={{ color: '#8b949e' }}>—</span> },
+      v ? <Tag color="purple" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>{v}</Tag> : <span style={{ color: 'var(--slate-400)' }}>—</span> },
     { title: Titled('Rows', 'row_count'), dataIndex: 'row_count', width: 70, render: (v: number) => <span style={mono}>{v ?? 0}</span> },
   ]
 
   return (
-    <div style={card}>
+    <div className="risk-card" style={card}>
       <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} onClick={() => setOpen(true)}>New Reference Table</Button>
       <Table size="small" rowKey="id" dataSource={rows} columns={cols} loading={loading} pagination={false} />
 

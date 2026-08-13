@@ -26,7 +26,7 @@ const devApi = {
 }
 
 const card: React.CSSProperties = {
-  background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.07)',
+  background: 'var(--alpha-02)', border: '1px solid var(--alpha-07)',
   borderRadius: 10, padding: 20, marginBottom: 16,
 }
 
@@ -97,7 +97,7 @@ function APIKeysTab() {
       title: Titled('Name', 'name'), dataIndex: 'name',
       render: (v: string, r: any) => (
         <div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0' }}>{v}</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--slate-200)' }}>{v}</div>
           <div style={{ fontSize: 11, color: '#6b7280', fontFamily: 'var(--font-mono,monospace)' }}>{r.masked}</div>
         </div>
       ),
@@ -156,7 +156,7 @@ function APIKeysTab() {
 
       {/* Create key modal */}
       <Modal
-        title={<span style={{ color: '#e2e8f0' }}><KeyOutlined /> Generate API Key</span>}
+        title={<span style={{ color: 'var(--slate-200)' }}><KeyOutlined /> Generate API Key</span>}
         open={createOpen && !newKeyResult}
         onCancel={() => setCreateOpen(false)}
         onOk={createKey}
@@ -182,7 +182,7 @@ function APIKeysTab() {
 
       {/* Show new key once modal */}
       <Modal
-        title={<span style={{ color: '#e2e8f0' }}>✅ API Key Generated</span>}
+        title={<span style={{ color: 'var(--slate-200)' }}>✅ API Key Generated</span>}
         open={!!newKeyResult}
         onCancel={closeNewKeyModal}
         footer={[<Button key="done" type="primary" onClick={closeNewKeyModal}>I've saved my key — Done</Button>]}
@@ -280,8 +280,8 @@ console.log(result.outcome)  // APPROVED_STP, REFERRED, DECLINED...`,
   return (
     <div style={{ maxWidth: 820 }}>
       <div style={card}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0', marginBottom: 8 }}>🔐 Authentication</div>
-        <div style={{ fontSize: 13, color: '#9ca3af', lineHeight: 1.6, marginBottom: 12 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 8 }}>🔐 Authentication</div>
+        <div style={{ fontSize: 13, color: 'var(--slate-400)', lineHeight: 1.6, marginBottom: 12 }}>
           Every request must include your API key in the <code style={{ color: '#00d4aa' }}>X-API-Key</code> header.
           Generate a key in the API Keys tab. Sandbox keys are safe for testing — they don't count against your
           production decision limits.
@@ -293,7 +293,7 @@ console.log(result.outcome)  // APPROVED_STP, REFERRED, DECLINED...`,
       </div>
 
       <div style={card}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0', marginBottom: 12 }}>🚀 Quick Start — Evaluate an Application</div>
+        <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 12 }}>🚀 Quick Start — Evaluate an Application</div>
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
           {(['curl', 'python', 'javascript'] as const).map(l => (
             <Button key={l} size="small"
@@ -313,8 +313,8 @@ console.log(result.outcome)  // APPROVED_STP, REFERRED, DECLINED...`,
       </div>
 
       <div style={card}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0', marginBottom: 8 }}>📋 Response Fields</div>
-        <div style={{ fontSize: 12, color: '#9ca3af', lineHeight: 1.8 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 8 }}>📋 Response Fields</div>
+        <div style={{ fontSize: 12, color: 'var(--slate-400)', lineHeight: 1.8 }}>
           <div><code style={{ color: '#00d4aa' }}>outcome</code> — APPROVED_STP, APPROVED, REFERRED, DECLINED</div>
           <div><code style={{ color: '#00d4aa' }}>risk_class</code> — PREFERRED, STANDARD, SUBSTANDARD, RATED</div>
           <div><code style={{ color: '#00d4aa' }}>net_debit_points</code> — underwriting score driving the decision</div>
@@ -325,8 +325,8 @@ console.log(result.outcome)  // APPROVED_STP, REFERRED, DECLINED...`,
       </div>
 
       <div style={card}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0', marginBottom: 8 }}>📚 Full API Reference</div>
-        <div style={{ fontSize: 13, color: '#9ca3af', marginBottom: 12 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 8 }}>📚 Full API Reference</div>
+        <div style={{ fontSize: 13, color: 'var(--slate-400)', marginBottom: 12 }}>
           Interactive documentation for every endpoint — request/response schemas, try-it-now console.
         </div>
         <Button icon={<BookOutlined />} onClick={() => window.open(`${baseUrl}/docs`, '_blank')}>
@@ -335,8 +335,8 @@ console.log(result.outcome)  // APPROVED_STP, REFERRED, DECLINED...`,
       </div>
 
       <div style={card}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0', marginBottom: 8 }}>🔑 Other Key Endpoints</div>
-        <div style={{ fontSize: 12, color: '#9ca3af', lineHeight: 2 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 8 }}>🔑 Other Key Endpoints</div>
+        <div style={{ fontSize: 12, color: 'var(--slate-400)', lineHeight: 2 }}>
           <div><Tag style={{ fontSize: 10 }}>POST</Tag> <code style={{ color: '#00d4aa' }}>/underwriting/evaluate</code> — Single application decision</div>
           <div><Tag style={{ fontSize: 10 }}>POST</Tag> <code style={{ color: '#00d4aa' }}>/batch/upload</code> — Bulk processing (CSV/Excel)</div>
           <div><Tag style={{ fontSize: 10 }}>GET</Tag> <code style={{ color: '#00d4aa' }}>/underwriting/cases</code> — List past decisions</div>
@@ -368,7 +368,7 @@ function UsageTab() {
 
   const columns = [
     { title: Titled('Date', 'usage_date'), dataIndex: 'usage_date', width: 120,
-      render: (v: string) => <span style={{ fontSize: 12, color: '#9ca3af' }}>{v}</span> },
+      render: (v: string) => <span style={{ fontSize: 12, color: 'var(--slate-400)' }}>{v}</span> },
     { title: Titled('Endpoint', 'endpoint'), dataIndex: 'endpoint',
       render: (v: string) => <code style={{ fontSize: 11, color: '#00d4aa' }}>{v}</code> },
     { title: Titled('Requests', 'requests'), dataIndex: 'requests', width: 100,
@@ -381,13 +381,13 @@ function UsageTab() {
     <div>
       <div style={card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <span style={{ fontSize: 13, color: '#9ca3af' }}>This Month's API Usage</span>
+          <span style={{ fontSize: 13, color: 'var(--slate-400)' }}>This Month's API Usage</span>
           <span style={{ fontFamily: 'var(--font-mono,monospace)', fontSize: 18, fontWeight: 700, color: '#00d4aa' }}>
             {monthTotal.toLocaleString()} {limit > 0 && <span style={{ fontSize: 13, color: '#6b7280' }}>/ {limit.toLocaleString()}</span>}
           </span>
         </div>
         {limit > 0 && (
-          <div style={{ height: 8, background: 'rgba(255,255,255,0.07)', borderRadius: 4, overflow: 'hidden' }}>
+          <div style={{ height: 8, background: 'var(--alpha-07)', borderRadius: 4, overflow: 'hidden' }}>
             <div style={{ height: '100%', width: `${pct}%`,
               background: pct > 90 ? '#ef4444' : pct > 70 ? '#fbbf24' : 'linear-gradient(90deg, #00d4aa, #22c55e)',
               borderRadius: 4 }} />
@@ -396,7 +396,7 @@ function UsageTab() {
       </div>
 
       <div style={card}>
-        <div style={{ fontSize: 13, fontWeight: 700, color: '#e2e8f0', marginBottom: 12 }}>Daily Breakdown (Last 30 Days)</div>
+        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--slate-200)', marginBottom: 12 }}>Daily Breakdown (Last 30 Days)</div>
         <Table dataSource={usage?.daily || []} columns={columns} rowKey={(r: any) => `${r.usage_date}-${r.endpoint}`}
           size="small" pagination={{ pageSize: 15 }}
           locale={{ emptyText: 'No API usage recorded yet' }} />
@@ -418,7 +418,7 @@ export default function DeveloperPortalPage() {
   return (
     <div style={{ padding: '32px 36px' }}>
       <div style={{ marginBottom: 24 }}>
-        <h1 style={{ fontWeight: 700, fontSize: 22, color: '#e2e8f0', margin: 0, letterSpacing: '-0.02em' }}>
+        <h1 style={{ fontWeight: 700, fontSize: 22, color: 'var(--slate-200)', margin: 0, letterSpacing: '-0.02em' }}>
           <ApiOutlined /> Developer Portal
         </h1>
         <p style={{ color: '#6b7280', fontSize: 13, marginTop: 4, marginBottom: 0 }}>
@@ -426,7 +426,7 @@ export default function DeveloperPortalPage() {
         </p>
       </div>
       <Tabs defaultActiveKey="keys" items={tabs}
-        tabBarStyle={{ borderBottom: '1px solid rgba(255,255,255,0.07)', marginBottom: 20 }} />
+        tabBarStyle={{ borderBottom: '1px solid var(--alpha-07)', marginBottom: 20 }} />
     </div>
   )
 }

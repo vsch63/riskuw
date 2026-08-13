@@ -116,7 +116,7 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
       }}>
         <FileTextOutlined style={{ fontSize: 18, color: '#00d4aa' }}/>
         <div>
-          <div style={{ fontSize: 14, fontWeight: 600, color: '#e2e8f0' }}>
+          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--slate-200)' }}>
             📄 Auto-fill from Document
           </div>
           <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
@@ -132,14 +132,14 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
           showUploadList={false}
           beforeUpload={handleUpload}
           style={{
-            background: 'rgba(255,255,255,0.02)',
+            background: 'var(--alpha-02)',
             border: '1px dashed rgba(0,212,170,0.3)',
             borderRadius: 8,
           }}
         >
           <div style={{ padding: '12px 0' }}>
             <UploadOutlined style={{ fontSize: 24, color: '#00d4aa', marginBottom: 8 }}/>
-            <div style={{ fontSize: 13, color: '#9ca3af' }}>
+            <div style={{ fontSize: 13, color: 'var(--slate-400)' }}>
               Drop PDF or image here, or <span style={{ color: '#00d4aa' }}>click to browse</span>
             </div>
             <div style={{ fontSize: 11, color: '#4b5563', marginTop: 4 }}>
@@ -214,9 +214,9 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {personalFields.map(([k, v]) => (
                   <Tag key={k} style={{
-                    background: 'rgba(255,255,255,0.04)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    color: '#9ca3af', fontSize: 11,
+                    background: 'var(--alpha-04)',
+                    border: '1px solid var(--alpha-1)',
+                    color: 'var(--slate-400)', fontSize: 11,
                   }}>
                     <span style={{ color: '#6b7280' }}>{FIELD_LABELS[k] || k}: </span>
                     {String(v)}

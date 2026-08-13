@@ -29,7 +29,7 @@ const AGG_METHODS = ['SUM', 'MAXIMUM', 'WEIGHTED_SUM']
 const FCL_BASIS = ['FLAT', 'FORMULA']
 
 const card = {
-  background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
+  background: 'var(--alpha-03)', border: '1px solid var(--alpha-08)',
   borderRadius: 10, padding: '14px 16px', marginBottom: 16,
 }
 const mono: React.CSSProperties = { fontFamily: 'var(--font-mono)', fontSize: 11 }
@@ -162,7 +162,7 @@ function BenefitsTab({ notify }: { notify: () => void }) {
   ]
 
   return (
-    <div style={card}>
+    <div className="risk-card" style={card}>
       <Space style={{ marginBottom: 12 }}>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => openModal()}>New Benefit</Button>
       </Space>
@@ -295,7 +295,7 @@ function RiskGroupsTab({ notify }: { notify: () => void }) {
     { title: Titled('Active', 'is_active'), dataIndex: 'is_active', width: 70, render: (v: boolean) => (v ? <Tag color="green">✓</Tag> : <Tag color="red">✗</Tag>) },
   ]
   return (
-    <div style={card}>
+    <div className="risk-card" style={card}>
       <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} onClick={() => openModal()}>New Risk Group</Button>
       <Table size="small" rowKey="group_code" dataSource={rows} columns={cols} loading={loading} pagination={false} />
       <Modal title={editing ? `Edit Risk Group · ${editing.group_code}` : 'New Risk Group'} open={open} onOk={save} onCancel={() => setOpen(false)} destroyOnClose>
@@ -344,7 +344,7 @@ function ExposureGroupsTab({ notify }: { notify: () => void }) {
     { title: Titled('Active', 'is_active'), dataIndex: 'is_active', width: 70, render: (v: boolean) => (v ? <Tag color="green">✓</Tag> : <Tag color="red">✗</Tag>) },
   ]
   return (
-    <div style={card}>
+    <div className="risk-card" style={card}>
       <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} onClick={() => setOpen(true)}>New Exposure Group</Button>
       <Table size="small" rowKey="exposure_code" dataSource={rows} columns={cols} loading={loading} pagination={false} />
       <Modal title="Exposure Group" open={open} onOk={save} onCancel={() => setOpen(false)} destroyOnClose>
@@ -457,7 +457,7 @@ function AggregationTab({ notify }: { notify: () => void }) {
   ]
 
   return (
-    <div style={card}>
+    <div className="risk-card" style={card}>
       <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} onClick={() => openModal()}>New Aggregation Rule</Button>
       <Table size="small" rowKey={(r) => r.id} dataSource={rows} columns={cols} loading={loading} pagination={false} />
       <Modal title={editing ? `Edit Aggregation Rule · ${editing.risk_group_code}` : 'New Aggregation Rule'}
@@ -595,7 +595,7 @@ function FclTab({ notify }: { notify: () => void }) {
   ]
 
   return (
-    <div style={card}>
+    <div className="risk-card" style={card}>
       <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} onClick={() => openModal()}>New FCL Rule</Button>
       <Alert type="info" showIcon style={{ marginBottom: 12 }}
         message="FORMULA-based FCLs are built in the Formula Engine tab (formula_type = FCL). Pick the formula from the list, or use FLAT for a fixed Free Cover Limit." />
@@ -744,7 +744,7 @@ function NmlTab({ notify }: { notify: () => void }) {
   ]
 
   return (
-    <div style={card}>
+    <div className="risk-card" style={card}>
       <Button type="primary" icon={<PlusOutlined />} style={{ marginBottom: 12 }} onClick={() => openModal()}>New NML Band</Button>
       <Table size="small" rowKey={(r) => r.id} dataSource={rows} columns={cols} loading={loading} pagination={false} />
       <Modal title={editing ? `Edit NML Band · ${editing.product_code}` : 'New NML Band'}
