@@ -437,6 +437,13 @@ function FormulasTab({ tick }: { tick: number }) {
     { title: Titled('Scope', 'product_code'), dataIndex: 'product_code', width: 120, render: (v?: string) => v ? <Tag>{v}</Tag> : <Tag color="green">System</Tag> },
     { title: Titled('Steps', 'step_count'), dataIndex: 'step_count', width: 70, render: (v: number) => <span style={mono}>{v ?? 0}</span> },
     { title: Titled('Active', 'is_active'), dataIndex: 'is_active', width: 80, render: (v: boolean) => (v ? <Tag color="green">✓</Tag> : <Tag color="red">✗</Tag>) },
+    { title: '', width: 60, render: (_: any, r: any) => (
+      <Popconfirm title="Delete formula?" onConfirm={() => {
+        formulaAPI.remove(r.id).then(() => { message.success('Deleted'); load(); }).catch((e: any) => message.error(e.message));
+      }}>
+        <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+      </Popconfirm>
+    ) },
   ]
 
   return (
