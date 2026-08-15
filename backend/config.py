@@ -69,6 +69,13 @@ class Settings(BaseSettings):
     # (admin/super_admin/underwriter/senior_underwriter/agent) at login.
     mfa_enforced: bool = False
 
+    # ── Rate Limiting (Tier1) ────────────────────────────────────────
+    # Per-subject sliding window (per user or per IP)
+    rate_per_minute: int = 120
+    rate_window_seconds: int = 60
+    # Per-tenant daily quota (0 = unlimited)
+    rate_tenant_daily_quota: int = 0
+
     @property
     def is_production(self) -> bool:
         return self.environment.lower() == "production"

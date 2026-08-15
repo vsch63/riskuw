@@ -22,6 +22,7 @@ from database import close_pool, health_check, _init_pool
 from routers.audit import router as audit_router
 from services.logging import configure_logging, get_logger
 from middleware.request_id import RequestIDMiddleware
+from middleware.rate_limit import RateLimitMiddleware
 
 # ── Structured logging setup ──────────────────────────────────────────────────
 configure_logging(
@@ -79,6 +80,10 @@ app.add_middleware(
 # ── Request ID / Correlation ID middleware ──────────────────────────────────
 # Must come after CORS but before other middleware that might need request_id
 app.add_middleware(RequestIDMiddleware)
+
+# ── Rate limiting middleware (Tier1) ─────────────────────────────────────
+# Per-subject sliding window + per-tenant daily quota
+app.add_middleware(RateLimitMiddleware)
 
 
 # ── Health ────────────────────────────────────────────────────────────────────
