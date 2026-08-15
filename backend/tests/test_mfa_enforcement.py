@@ -12,17 +12,36 @@ from __future__ import annotations
 
 import os
 from decimal import Decimal
+from unittest import mock
 
 import pyotp
 import pytest
 
 from config import cfg
+from middleware import rate_limit as rl
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 ADMIN_USER = os.environ.get("TEST_USERNAME", "admin")
 ADMIN_PASS = os.environ.get("TEST_PASSWORD", "TestPass123!")
+
+
+@pytest.fixture(autouse=True)
+def _no_rate_limit():
+    """Disable rate limiting for MFA tests to avoid false 429s."""
+    with mock.patch.object(rl, "cfg", cfg.model_copy(update={
+        "rate_per_minute": 10000,
+        "rate_window_seconds": 60,
+        "rate_tenant_daily_quota": 0,
+    })):
+        rl._buckets.clear()
+        rl._tenant_usage.clear()
+        rl._tenant_day.clear()
+        yield
+        rl._buckets.clear()
+        rl._tenant_usage.clear()
+        rl._tenant_day.clear()
 
 
 def _login(client, username: str = ADMIN_USER, password: str = ADMIN_PASS):
