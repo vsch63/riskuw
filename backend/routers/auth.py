@@ -646,6 +646,32 @@ async def activate_user(username: str, current: CurrentUser):
         release(conn)
 
 
+@router.post("/users/{username}/unlock")
+async def unlock_user(username: str, current: CurrentUser):
+    """Manually unlock a user account (clear failed login attempts and lockout).
+    Admin/super_admin only.
+    """
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    conn, release = _get_db()
+    try:
+        cur = conn.cursor()
+        # Clear login_attempts lockout
+        cur.execute(
+            "UPDATE login_attempts SET failed_count=0, locked_until=NULL, updated_at=now() "
+            "WHERE username=%s",
+            (username,),
+        )
+        conn.commit()
+        _audit(conn, "USER_UNLOCKED", current.username, username, {"unlocked_by": current.username},
+               tenant_id=current.tenant_id)
+        conn.commit()
+        cur.close()
+        return {"status": "unlocked", "username": username}
+    finally:
+        release(conn)
+
+
 @router.post("/users/{username}/change-role")
 async def change_role(username: str, body: dict, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
