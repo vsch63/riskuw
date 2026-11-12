@@ -64,7 +64,7 @@ async def verify_api_key(
     key_hash = hash_key(x_api_key)
 
     from database import get_conn, release_conn
-    conn = get_conn()
+    conn = get_conn(request)
     try:
         cur = conn.cursor()
         cur.execute("""
@@ -140,7 +140,7 @@ async def verify_api_key(
             tenant_id=d["tenant_id"], key_id=d["id"], environment=d["environment"]
         )
     finally:
-        release_conn(conn)
+        release_conn(conn, request)
 
 
 APIKeyAuth = Annotated[APIKeyContext, Depends(verify_api_key)]
