@@ -21,14 +21,20 @@ from config import cfg
 from database import close_pool, health_check, _init_pool
 from routers.audit import router as audit_router
 from services.logging import configure_logging, get_logger
+from services.telemetry import instrument_app, setup_tracing
 from middleware.request_id import RequestIDMiddleware
 from middleware.rate_limit import RateLimitMiddleware
+from middleware.tenant_context import TenantContextMiddleware
 
 # ── Structured logging setup ──────────────────────────────────────────────────
 configure_logging(
     log_level=cfg.log_level,
     log_format=cfg.log_format,
     enable_sentry=bool(cfg.sentry_dsn),
+    sentry_dsn=cfg.sentry_dsn,
+    sentry_environment=cfg.sentry_environment or cfg.environment,
+    traces_sample_rate=cfg.sentry_traces_sample_rate,
+    profiles_sample_rate=cfg.sentry_profiles_sample_rate,
 )
 logger = get_logger("uw_platform")
 
@@ -37,7 +43,9 @@ logger = get_logger("uw_platform")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("RiskUW API starting up", extra={"env": cfg.environment})
+    cfg.validate_production_config()  # fail fast on misconfigured secrets
     _init_pool()          # pre-warm the connection pool
+    setup_tracing()       # OTel trace provider (no-op without OTEL endpoint)
     cfg.log_startup_summary()
     yield
     logger.info("RiskUW API shutting down")
@@ -85,6 +93,10 @@ app.add_middleware(RequestIDMiddleware)
 # Per-subject sliding window + per-tenant daily quota
 app.add_middleware(RateLimitMiddleware)
 
+# ── Tenant context middleware (Tier1) ────────────────────────────────────
+# Extracts tenant_id and roles from JWT, sets PostgreSQL session variables for RLS
+app.add_middleware(TenantContextMiddleware)
+
 
 # ── Health ────────────────────────────────────────────────────────────────────
 @app.get("/health", tags=["ops"], include_in_schema=False)
@@ -122,6 +134,10 @@ from routers.policy_admin     import router as policy_router                # �
 from routers.formula          import router as formula_router               # ← FORMULA ENGINE (system-level)
 from routers.sar_config       import router as sar_config_router            # ← SAR CONFIG
 from routers.medical_standards import router as medical_standards_router    # ← MEDICAL STANDARDS (Phase 2)
+from routers.bundles          import router as bundles_router               # ← RULE BUNDLES
+from routers.compliance       import router as compliance_router            # ← DPDP/IRDAI COMPLIANCE
+from routers.medical_documents import router as medical_documents_router    # ← MEDICAL DOCUMENT INTELLIGENCE
+from routers.claims_transparency import router as claims_transparency_router  # ← CLAIMS TRANSPARENCY
 
 app.include_router(auth_router)
 app.include_router(sso_router)
@@ -143,6 +159,10 @@ app.include_router(user_labels_router)                                          
 app.include_router(formula_router)                                                               # ← FORMULA ENGINE
 app.include_router(sar_config_router)                                                            # ← SAR CONFIG
 app.include_router(medical_standards_router)                                                     # ← MEDICAL STANDARDS (Phase 2)
+app.include_router(bundles_router)                                                               # ← RULE BUNDLES
+app.include_router(compliance_router)                                                            # ← DPDP/IRDAI COMPLIANCE
+app.include_router(medical_documents_router)                                                     # ← MDIS /v1
+app.include_router(claims_transparency_router)                                                   # ← CLAIMS TRANSPARENCY
 
 # Optional: reinsurance router (stub until V002 trigger is live)
 try:
@@ -203,7 +223,19 @@ async def _unhandled(request: Request, exc: Exception):
         exc_info=exc,
         extra={"path": str(request.url)},
     )
+    # Push to Sentry when enabled — this is what triggers Sentry's alert rules.
+    if cfg.sentry_dsn:
+        try:
+            import sentry_sdk
+            sentry_sdk.capture_exception(exc)
+        except ImportError:
+            pass
     return _JSONResponse(
         status_code=500,
         content={"detail": "Internal server error"},
     )
+
+
+# ── Observability: attach auto-instrumentation + /metrics ─────────────────────
+# Must run after every router is registered so all routes get spans/metrics.
+instrument_app(app)

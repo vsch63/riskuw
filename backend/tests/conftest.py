@@ -33,6 +33,10 @@ os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", _default_test_u
 os.environ["JWT_SECRET"] = os.environ.get("TEST_JWT_SECRET", "test-secret-do-not-use-in-production")
 os.environ["ENVIRONMENT"] = "test"
 
+# Override MFA_ENFORCED for tests — .env may have it set to true, but we want
+# tests to run without MFA enforcement unless explicitly testing MFA.
+os.environ["MFA_ENFORCED"] = "false"
+
 from main import app
 
 
