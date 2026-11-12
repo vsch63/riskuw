@@ -15,6 +15,7 @@ Clients authenticate via header:  X-API-Key: ruw_live_xxxxxxxxxxxx
 """
 from __future__ import annotations
 import hashlib
+import json
 import secrets
 from datetime import datetime, timezone
 from typing import Annotated
@@ -67,9 +68,10 @@ async def verify_api_key(
     try:
         cur = conn.cursor()
         cur.execute("""
-            SELECT id, tenant_id::text, environment, is_active, expires_at
-            FROM api_keys
-            WHERE key_hash = %s
+            SELECT k.id, k.tenant_id::text, k.environment, k.is_active, k.expires_at,
+                   t.status AS tenant_status, t.api_enabled
+            FROM api_keys k JOIN tenant t ON t.id=k.tenant_id
+            WHERE k.key_hash = %s
         """, (key_hash,))
         row = cur.fetchone()
 
@@ -77,13 +79,19 @@ async def verify_api_key(
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid API key")
 
         d = dict(row) if hasattr(row, "keys") else dict(zip(
-            ["id", "tenant_id", "environment", "is_active", "expires_at"], row))
+            ["id", "tenant_id", "environment", "is_active", "expires_at", "tenant_status", "api_enabled"], row))
 
         if not d["is_active"]:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This API key has been revoked")
 
         if d.get("expires_at") and d["expires_at"] < datetime.now(timezone.utc):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This API key has expired")
+
+        from config import cfg
+        if d.get("tenant_status") not in {"ACTIVE", "TRIAL"} or not d.get("api_enabled"):
+            raise HTTPException(403, "Tenant API access is unavailable")
+        if d["environment"] != cfg.api_key_environment:
+            raise HTTPException(403, "API key environment does not match this service")
 
         # Update usage tracking (best-effort, non-blocking)
         try:
@@ -101,6 +109,28 @@ async def verify_api_key(
                 ON CONFLICT (tenant_id, api_key_id, usage_date, endpoint)
                 DO UPDATE SET request_count = api_usage_daily.request_count + 1
             """, (d["tenant_id"], d["id"], endpoint))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+
+        # Set PostgreSQL session variables for RLS tenant isolation
+        # This enables RLS policies to work correctly for API key authenticated requests
+        # Using SET (not SET LOCAL) so variables persist for the connection session.
+        # The connection pool returns the same connection for the same thread, so
+        # the endpoint will inherit these session variables.
+        try:
+            # Set tenant_id session variable
+            cur.execute(
+                "SET app.current_tenant_id = %s",
+                (d["tenant_id"],),
+            )
+            # Set roles session variable as JSON array
+            # API keys get the "api_client" role
+            roles_json = json.dumps(["api_client"])
+            cur.execute(
+                "SET app.current_user_roles = %s",
+                (roles_json,),
+            )
             conn.commit()
         except Exception:
             conn.rollback()
@@ -148,9 +178,10 @@ async def verify_jwt_or_api_key(
 
     # Path 2: JWT bearer token
     if authorization and authorization.lower().startswith("bearer "):
-        from deps import decode_token
+        from deps import authenticate_token
+        from starlette.concurrency import run_in_threadpool
         token = authorization.split(" ", 1)[1]
-        token_data = decode_token(token)
+        token_data = await run_in_threadpool(authenticate_token, token)
         return ResolvedAuth(
             username=token_data.username,
             role=token_data.role,
