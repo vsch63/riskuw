@@ -63,6 +63,63 @@ printf 'VAULT_ROLE_ID=%s\n'  "$ROLE_ID"  >> "$STATE_DIR/approle.env"
 printf 'VAULT_SECRET_ID=%s\n' "$SECRET_ID" >> "$STATE_DIR/approle.env"
 chmod 600 "$STATE_DIR/approle.env"
 
+# ── Seed environment secrets for prod, staging, dev ────────────────────────
+# These are the paths expected by config.py:_resolve_secrets()
+# Path format: secret/data/riskuw/{env}/{secret_name}
+# Each secret has a "value" key containing the actual secret
+
+generate_secret() {
+  local name="$1"
+  local value="$2"
+  local env="$3"
+  vault kv put "secret/riskuw/${env}/${name}" value="${value}" >/dev/null
+  echo "  ✓ Seeded ${env}/${name}"
+}
+
+# Generate random secrets if not provided
+# Allow override via env vars for CI/reproducibility
+PROD_JWT_SECRET="${PROD_JWT_SECRET:-$(openssl rand -hex 32)}"
+PROD_DB_PASSWORD="${PROD_DB_PASSWORD:-$(openssl rand -base64 32)}"
+PROD_SMTP_PASSWORD="${PROD_SMTP_PASSWORD:-$(openssl rand -base64 32)}"
+PROD_ANTHROPIC_API_KEY="${PROD_ANTHROPIC_API_KEY:-}"
+PROD_MEDICAL_ENCRYPTION_KEY="${PROD_MEDICAL_ENCRYPTION_KEY:-$(openssl rand -hex 32)}"
+
+STAGING_JWT_SECRET="${STAGING_JWT_SECRET:-$(openssl rand -hex 32)}"
+STAGING_DB_PASSWORD="${STAGING_DB_PASSWORD:-$(openssl rand -base64 32)}"
+STAGING_SMTP_PASSWORD="${STAGING_SMTP_PASSWORD:-$(openssl rand -base64 32)}"
+STAGING_ANTHROPIC_API_KEY="${STAGING_ANTHROPIC_API_KEY:-}"
+STAGING_MEDICAL_ENCRYPTION_KEY="${STAGING_MEDICAL_ENCRYPTION_KEY:-$(openssl rand -hex 32)}"
+
+DEV_JWT_SECRET="${DEV_JWT_SECRET:-$(openssl rand -hex 32)}"
+DEV_DB_PASSWORD="${DEV_DB_PASSWORD:-$(openssl rand -base64 32)}"
+DEV_SMTP_PASSWORD="${DEV_SMTP_PASSWORD:-$(openssl rand -base64 32)}"
+DEV_ANTHROPIC_API_KEY="${DEV_ANTHROPIC_API_KEY:-}"
+DEV_MEDICAL_ENCRYPTION_KEY="${DEV_MEDICAL_ENCRYPTION_KEY:-$(openssl rand -hex 32)}"
+
+echo
+echo "🌱 Seeding environment secrets..."
+
+# Production
+generate_secret "jwt_secret" "${PROD_JWT_SECRET}" "prod"
+generate_secret "db_password" "${PROD_DB_PASSWORD}" "prod"
+generate_secret "smtp_password" "${PROD_SMTP_PASSWORD}" "prod"
+generate_secret "medical_document_encryption_key" "${PROD_MEDICAL_ENCRYPTION_KEY}" "prod"
+[ -n "${PROD_ANTHROPIC_API_KEY}" ] && generate_secret "anthropic_api_key" "${PROD_ANTHROPIC_API_KEY}" "prod" || echo "  ⚠ Skipped prod/anthropic_api_key (not set)"
+
+# Staging
+generate_secret "jwt_secret" "${STAGING_JWT_SECRET}" "staging"
+generate_secret "db_password" "${STAGING_DB_PASSWORD}" "staging"
+generate_secret "smtp_password" "${STAGING_SMTP_PASSWORD}" "staging"
+generate_secret "medical_document_encryption_key" "${STAGING_MEDICAL_ENCRYPTION_KEY}" "staging"
+[ -n "${STAGING_ANTHROPIC_API_KEY}" ] && generate_secret "anthropic_api_key" "${STAGING_ANTHROPIC_API_KEY}" "staging" || echo "  ⚠ Skipped staging/anthropic_api_key (not set)"
+
+# Development
+generate_secret "jwt_secret" "${DEV_JWT_SECRET}" "dev"
+generate_secret "db_password" "${DEV_DB_PASSWORD}" "dev"
+generate_secret "smtp_password" "${DEV_SMTP_PASSWORD}" "dev"
+generate_secret "medical_document_encryption_key" "${DEV_MEDICAL_ENCRYPTION_KEY}" "dev"
+[ -n "${DEV_ANTHROPIC_API_KEY}" ] && generate_secret "anthropic_api_key" "${DEV_ANTHROPIC_API_KEY}" "dev" || echo "  ⚠ Skipped dev/anthropic_api_key (not set)"
+
 echo
 echo "✅ Vault bootstrap complete."
 echo "   Copy these into /opt/riskuw/.env (and never commit them):"
