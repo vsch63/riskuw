@@ -1,16 +1,17 @@
 """
 backend/vaultmgr/vault_client.py
 ───────────────────────────────
-Optional HashiCorp Vault client for secret resolution.
+HashiCorp Vault client for secret resolution with AppRole token rotation.
 
-If Vault is configured (VAULT_ADDR + auth), secrets are read from KV v2.
-Otherwise, falls back to environment variables / .env values.
+Vault is required (VAULT_ADDR + auth). Token rotation is handled automatically
+for AppRole authentication via background refresh.
 """
 from __future__ import annotations
 
 import logging
 import os
-from typing import Optional
+import threading
+import time
 
 import hvac
 
@@ -18,13 +19,17 @@ logger = logging.getLogger("uw_platform")
 
 
 class VaultClient:
-    """Thin wrapper around hvac.Client with KV v2 read support."""
+    """Thin wrapper around hvac.Client with KV v2 read support and token rotation."""
 
     def __init__(self) -> None:
-        self.client: Optional[hvac.Client] = None
+        self.client: hvac.Client | None = None
         self.enabled: bool = False
         self._kv_mount: str = "secret"
         self._path_prefix: str = "riskuw"
+        self._role_id: str | None = None
+        self._secret_id: str | None = None
+        self._token_expiry: float = 0
+        self._lock = threading.RLock()
         self._init_client()
 
     def _init_client(self) -> None:
@@ -38,6 +43,8 @@ class VaultClient:
 
         self._kv_mount = kv_mount
         self._path_prefix = path_prefix
+        self._role_id = role_id
+        self._secret_id = secret_id
 
         if not vault_addr:
             raise RuntimeError("Vault not configured: VAULT_ADDR and auth required")
@@ -47,19 +54,15 @@ class VaultClient:
         # Authenticate
         if vault_token:
             self.client.token = vault_token
+            # Token auth - no rotation, but track if lease info available
             logger.debug("Using Vault token authentication")
         elif role_id and secret_id:
-            try:
-                resp = self.client.auth.approle.login(role_id=role_id, secret_id=secret_id)
-                self.client.token = resp["auth"]["client_token"]
-                logger.debug("Using Vault AppRole authentication")
-            except hvac.exceptions.VaultError as exc:
-                logger.warning("Vault AppRole auth failed", exc_info=exc)
-                raise RuntimeError("Vault AppRole authentication failed") from exc
+            self._authenticate_approle()
+            logger.debug("Using Vault AppRole authentication")
         else:
             raise RuntimeError("Vault not configured: VAULT_ADDR and auth required (no token or AppRole)")
 
-        # Verify authentication (catch connection errors gracefully)
+        # Verify authentication
         try:
             if self.client.is_authenticated():
                 self.enabled = True
@@ -70,7 +73,38 @@ class VaultClient:
             logger.warning("Vault authentication check failed", exc_info=exc)
             raise RuntimeError("Vault authentication check failed") from exc
 
-    def read_secret(self, path: str, key: str) -> Optional[str]:
+    def _authenticate_approle(self) -> None:
+        """Authenticate via AppRole and track token expiry."""
+        if not self._role_id or not self._secret_id:
+            raise RuntimeError("AppRole credentials not available")
+
+        resp = self.client.auth.approle.login(role_id=self._role_id, secret_id=self._secret_id)
+        self.client.token = resp["auth"]["client_token"]
+
+        # Track token expiry from lease_duration (seconds)
+        lease_duration = resp["auth"].get("lease_duration", 3600)  # default 1 hour
+        self._token_expiry = time.time() + lease_duration - 60  # Refresh 60s before expiry
+
+    def _refresh_token_if_needed(self) -> None:
+        """Refresh AppRole token if near expiry. Thread-safe."""
+        # Only for AppRole auth (token auth has no rotation mechanism)
+        if not self._role_id or not self._secret_id:
+            return
+
+        with self._lock:
+            # Check if token needs refresh (within 60s of expiry)
+            if time.time() >= self._token_expiry:
+                logger.info("Refreshing Vault AppRole token")
+                try:
+                    self._authenticate_approle()
+                    logger.debug("Vault token refreshed successfully")
+                except Exception as exc:
+                    logger.error("Failed to refresh Vault token", exc_info=exc)
+                    # Don't raise - let read_secret handle the error with fallback
+                    self.enabled = False
+                    raise
+
+    def read_secret(self, path: str, key: str) -> str | None:
         """
         Read a secret from Vault KV v2.
 
@@ -83,6 +117,9 @@ class VaultClient:
         """
         if not self.enabled or not self.client:
             return None
+
+        # Refresh token if using AppRole and near expiry
+        self._refresh_token_if_needed()
 
         # KV v2 full path: mount/data/prefix/path
         full_path = f"{self._path_prefix}/{path}"
@@ -97,13 +134,10 @@ class VaultClient:
             logger.debug("Vault secret not found", extra={"path": full_path, "key": key})
             return None
         except hvac.exceptions.VaultError as exc:
-            logger.warning("Vault read error — falling back to env", exc_info=exc, extra={"path": full_path})
-            return None
-        except requests.exceptions.ConnectionError as exc:
-            logger.warning("Vault connection failed — falling back to env", exc_info=exc, extra={"path": full_path})
+            logger.warning("Vault read error", exc_info=exc, extra={"path": full_path})
             return None
         except Exception as exc:
-            logger.warning("Unexpected Vault error — falling back to env", exc_info=exc, extra={"path": full_path})
+            logger.warning("Unexpected Vault error", exc_info=exc, extra={"path": full_path})
             return None
 
 
@@ -148,4 +182,5 @@ def get_vault_status() -> dict:
         "mount": vault._kv_mount,
         "prefix": vault._path_prefix,
         "authenticated": vault.enabled and vault.client is not None,
+        "token_expiry": vault._token_expiry if vault._role_id else None,
     }

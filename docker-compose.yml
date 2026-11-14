@@ -295,6 +295,37 @@ services:
     networks:
       - riskuw-network
 
+  # ── Vault AppRole token rotation (every 24h, aligns with token_max_ttl) ─────────
+  vault-rotation:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    image: vsch63/riskuw-backend:latest
+    container_name: riskuw_vault_rotation
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        # Run rotation immediately on start, then every 24 hours
+        while true; do
+          echo "[$$(date)] Running Vault AppRole token rotation..."
+          python3 /app/scripts/vault/rotate_approle.py --show-secret >> /var/log/vault-rotation.log 2>&1
+          echo "[$$(date)] Rotation complete. Sleeping for 24 hours..."
+          sleep 86400
+        done
+    environment:
+      VAULT_ADDR:   ${VAULT_ADDR:-http://vault:8200}
+      VAULT_ROLE_ID: '${VAULT_ROLE_ID:?Missing VAULT_ROLE_ID}'
+      VAULT_SECRET_ID: '${VAULT_SECRET_ID:?Missing VAULT_SECRET_ID}'
+    volumes:
+      - ./scripts/vault:/app/scripts/vault:ro
+      - riskuw_vault_rotation_logs:/var/log
+    depends_on:
+      vault:
+        condition: service_healthy
+    networks:
+      - riskuw-network
+
 # ── Volumes — all prefixed riskuw_ to avoid DNB volume name conflicts ──────────
 volumes:
   riskuw_postgres_data:
@@ -315,6 +346,8 @@ volumes:
     name: riskuw_grafana_data
   riskuw_medical_documents:
     name: riskuw_medical_documents
+  riskuw_vault_rotation_logs:
+    name: riskuw_vault_rotation_logs
 
 # ── Separate network — zero overlap with DNB ───────────────────────────────────
 

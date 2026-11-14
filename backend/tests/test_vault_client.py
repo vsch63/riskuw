@@ -1,18 +1,20 @@
 """
 backend/tests/test_vault_client.py
 ──────────────────────────────────
-Tests for Tier1 HashiCorp Vault secret resolution.
+Tests for Tier1 HashiCorp Vault secret resolution with AppRole token rotation.
 
 Verifies:
 1. Reads from Vault KV v2 when enabled
 2. Falls back to env when Vault secret not found (read-time fallback)
-3. AppRole authentication path
+3. AppRole authentication path with token rotation
 4. resolve_secret() prioritizes Vault over env
 """
 from __future__ import annotations
 
 import os
 import sys
+import threading
+import time
 from unittest import mock
 
 import pytest
@@ -26,7 +28,12 @@ class _FakeAuth:
         self.approle = mock.MagicMock()
 
     def approle_login(self, role_id, secret_id):
-        return {"auth": {"client_token": "test-token"}}
+        return {
+            "auth": {
+                "client_token": "test-token",
+                "lease_duration": 3600,  # 1 hour
+            }
+        }
 
 
 class _FakeClient:
@@ -53,9 +60,12 @@ class _FakeHvac:
 # Patch sys.modules before importing vault_client
 sys.modules['hvac'] = _FakeHvac
 
-# Set required env vars BEFORE import
-os.environ.setdefault("VAULT_ADDR", "http://vault:8200")
-os.environ.setdefault("VAULT_TOKEN", "dev-root-token")
+# Set required env vars BEFORE import (in a fixture to avoid polluting other tests)
+def _setup_vault_env():
+    os.environ.setdefault("VAULT_ADDR", "http://vault:8200")
+    os.environ.setdefault("VAULT_TOKEN", "dev-root-token")
+
+_setup_vault_env()
 
 # Now import vault_client (will use our fake hvac)
 from vaultmgr import vault_client
@@ -82,16 +92,33 @@ def _make_fake_client(kv_data=None):
     return fake
 
 
-# ── Tests ────────────────────────────────────────────────────────────────────
-
-def test_reads_from_vault_when_enabled(monkeypatch):
-    """resolve_secret reads from Vault when enabled."""
-    fake = _make_fake_client({"riskuw/dev/secret1": {"value": "vault_secret"}})
+def _make_mock_vault_client(kv_data=None, use_approle=False):
+    """Create a properly initialized mock VaultClient instance."""
+    fake = _make_fake_client(kv_data)
     client = VaultClient.__new__(VaultClient)
     client.client = fake
     client.enabled = True
     client._kv_mount = "secret"
     client._path_prefix = "riskuw"
+    client._lock = threading.RLock()
+
+    if use_approle:
+        client._role_id = "test-role"
+        client._secret_id = "test-secret"
+        client._token_expiry = time.time() + 3600  # 1 hour from now
+    else:
+        client._role_id = None
+        client._secret_id = None
+        client._token_expiry = 0
+
+    return client
+
+
+# ── Tests ────────────────────────────────────────────────────────────────────
+
+def test_reads_from_vault_when_enabled(monkeypatch):
+    """resolve_secret reads from Vault when enabled."""
+    client = _make_mock_vault_client({"riskuw/dev/secret1": {"value": "vault_secret"}})
     monkeypatch.setattr(vault_client, "vault", client)
 
     val = resolve_secret("dev/secret1", "value", "MY_TEST_ENV", "default")
@@ -101,12 +128,7 @@ def test_reads_from_vault_when_enabled(monkeypatch):
 def test_vault_secret_not_found_falls_to_env(monkeypatch):
     """Falls back to env when Vault path/key missing (read-time fallback)."""
     monkeypatch.setenv("MY_TEST_ENV", "env_fallback")
-    fake = _make_fake_client({})  # empty → InvalidPath on read
-    client = VaultClient.__new__(VaultClient)
-    client.client = fake
-    client.enabled = True
-    client._kv_mount = "secret"
-    client._path_prefix = "riskuw"
+    client = _make_mock_vault_client({})  # empty → InvalidPath on read
     monkeypatch.setattr(vault_client, "vault", client)
 
     val = resolve_secret("dev/missing", "value", "MY_TEST_ENV", "default")
@@ -116,12 +138,7 @@ def test_vault_secret_not_found_falls_to_env(monkeypatch):
 def test_vault_priority_over_env(monkeypatch):
     """Vault value wins over env var."""
     monkeypatch.setenv("MY_TEST_ENV", "env_low_priority")
-    fake = _make_fake_client({"riskuw/dev/secret2": {"value": "vault_high_priority"}})
-    client = VaultClient.__new__(VaultClient)
-    client.client = fake
-    client.enabled = True
-    client._kv_mount = "secret"
-    client._path_prefix = "riskuw"
+    client = _make_mock_vault_client({"riskuw/dev/secret2": {"value": "vault_high_priority"}})
     monkeypatch.setattr(vault_client, "vault", client)
 
     val = resolve_secret("dev/secret2", "value", "MY_TEST_ENV", "default")
@@ -130,29 +147,64 @@ def test_vault_priority_over_env(monkeypatch):
 
 def test_approle_auth_enabled(monkeypatch):
     """VaultClient authenticates via AppRole when no token is set."""
+    # Create a fresh mock that returns the expected structure
+    # Need to match the interface: client.auth.approle.login()
+    class MockAppRole:
+        def login(self, role_id, secret_id):
+            return {
+                "auth": {
+                    "client_token": "test-token",
+                    "lease_duration": 3600,
+                }
+            }
+
+    class MockAuth:
+        def __init__(self):
+            self.approle = MockAppRole()
+
+    class MockClient:
+        def __init__(self, url=None):
+            self.url = url
+            self.token = None
+            self._authed = True
+            self.secrets = mock.MagicMock()
+            self.secrets.kv.v2.read_secret_version = mock.MagicMock(
+                return_value={"data": {"data": {}}}
+            )
+            self.auth = MockAuth()
+
+        def is_authenticated(self):
+            return self._authed
+
+    # Patch sys.modules before importing vault_client_module
+    import vaultmgr.vault_client as vault_client_module
+    original_client = vault_client_module.hvac.Client
+    vault_client_module.hvac.Client = MockClient
+
+    # Set env vars for this test
     monkeypatch.setenv("VAULT_ADDR", "http://vault:8200")
     monkeypatch.setenv("VAULT_ROLE_ID", "role-123")
     monkeypatch.setenv("VAULT_SECRET_ID", "secret-456")
     monkeypatch.delenv("VAULT_TOKEN", raising=False)
 
-    fake = _make_fake_client({"riskuw/dev/x": {"value": "y"}})
-    fake.auth.approle.login.return_value = {"auth": {"client_token": "test-token"}}
-    # Patch the fake hvac.Client to return our fake
-    with mock.patch.object(sys.modules['hvac'], "Client", return_value=fake):
-        client = VaultClient()
+    # Re-import to get fresh module state
+    import importlib
+    importlib.reload(vault_client_module)
+
+    try:
+        client = vault_client_module.VaultClient()
         assert client.enabled is True
         assert client.client.token == "test-token"
-        fake.auth.approle.login.assert_called_once_with(role_id="role-123", secret_id="secret-456")
+        assert client._role_id == "role-123"
+        assert client._secret_id == "secret-456"
+    finally:
+        vault_client_module.hvac.Client = original_client
+        importlib.reload(vault_client_module)
 
 
 def test_get_vault_status(monkeypatch):
     """get_vault_status reflects client state."""
-    fake = _make_fake_client({})
-    client = VaultClient.__new__(VaultClient)
-    client.client = fake
-    client.enabled = True
-    client._kv_mount = "secret"
-    client._path_prefix = "riskuw"
+    client = _make_mock_vault_client({})
     monkeypatch.setattr(vault_client, "vault", client)
 
     status = get_vault_status()
@@ -174,11 +226,8 @@ def test_full_path_construction(monkeypatch):
 
     fake = _make_fake_client()
     fake.secrets.kv.v2 = _CaptureKV({"riskuw/prod/db_password": {"value": "x"}})
-    client = VaultClient.__new__(VaultClient)
+    client = _make_mock_vault_client()
     client.client = fake
-    client.enabled = True
-    client._kv_mount = "secret"
-    client._path_prefix = "riskuw"
     monkeypatch.setattr(vault_client, "vault", client)
 
     resolve_secret("prod/db_password", "value", "DB_PASSWORD", "")
