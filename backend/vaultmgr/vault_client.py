@@ -40,8 +40,7 @@ class VaultClient:
         self._path_prefix = path_prefix
 
         if not vault_addr:
-            logger.debug("Vault not configured (VAULT_ADDR missing) — running in fallback mode")
-            return
+            raise RuntimeError("Vault not configured: VAULT_ADDR and auth required")
 
         self.client = hvac.Client(url=vault_addr)
 
@@ -56,10 +55,9 @@ class VaultClient:
                 logger.debug("Using Vault AppRole authentication")
             except hvac.exceptions.VaultError as exc:
                 logger.warning("Vault AppRole auth failed", exc_info=exc)
-                return
+                raise RuntimeError("Vault AppRole authentication failed") from exc
         else:
-            logger.warning("Vault configured but no auth method (token or AppRole) — running in fallback mode")
-            return
+            raise RuntimeError("Vault not configured: VAULT_ADDR and auth required (no token or AppRole)")
 
         # Verify authentication (catch connection errors gracefully)
         try:
@@ -67,10 +65,10 @@ class VaultClient:
                 self.enabled = True
                 logger.info("Vault client initialized", extra={"mount": kv_mount, "prefix": path_prefix})
             else:
-                logger.warning("Vault client created but not authenticated — running in fallback mode")
+                raise RuntimeError("Vault client created but not authenticated")
         except Exception as exc:
-            logger.warning("Vault authentication check failed — running in fallback mode", exc_info=exc)
-            self.enabled = False
+            logger.warning("Vault authentication check failed", exc_info=exc)
+            raise RuntimeError("Vault authentication check failed") from exc
 
     def read_secret(self, path: str, key: str) -> Optional[str]:
         """

@@ -110,6 +110,11 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.environment.lower() == "production"
 
+    @property
+    def vault_enabled(self) -> bool:
+        """Check if Vault is configured via environment variables."""
+        return bool(self.vault_addr and (self.vault_token or (self.vault_role_id and self.vault_secret_id)))
+
     def log_startup_summary(self) -> None:
         logger = logging.getLogger("uw_platform")
         logger.info(
@@ -163,18 +168,33 @@ def get_settings() -> Settings:
 cfg = get_settings()
 
 
+# Validate Vault is available (required at startup)
+def _validate_vault() -> None:
+    """Ensure Vault is configured and accessible; raise if not."""
+    if cfg.environment == "test":
+        return
+    # Lazy import to avoid import cycle
+    from vaultmgr.vault_client import get_vault_status, vault
+
+    status = get_vault_status()
+    if not status["enabled"]:
+        raise RuntimeError(
+            "Vault unavailable: VAULT_ADDR and valid auth (token or AppRole) are required. "
+            f"Current status: {status}"
+        )
+
+
+_validate_vault()
+
+
 # ── Secret resolution (Tier1 Vault integration) ─────────────────────────────────
 # After config loads from env/.env, overlay Vault-sourced secrets when configured.
-# This keeps backward compatibility: if Vault is absent, env/.env values stand.
 def _resolve_secrets() -> None:
-    """Overlay Vault secrets onto cfg if Vault is enabled."""
+    """Overlay Vault secrets onto cfg (Vault is guaranteed enabled at this point)."""
     if cfg.environment == "test":
         return
     # Lazy import to avoid import cycle (vault_client imports nothing from config at module level)
     from vaultmgr.vault_client import resolve_secret, vault
-
-    if not vault.enabled:
-        return
 
     env = cfg.environment or "development"
 
