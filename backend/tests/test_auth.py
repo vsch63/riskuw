@@ -25,14 +25,24 @@ def test_login_missing_fields(client):
     assert resp.status_code == 422   # Pydantic validation error
 
 
-def test_protected_route_no_token(client):
-    resp = client.get("/products")
-    assert resp.status_code == 401
+def test_protected_route_no_token():
+    # Must create a fresh client because other tests may have set auth headers
+    # on the session-scoped client fixture.
+    from fastapi.testclient import TestClient
+    from main import app
+    with TestClient(app, raise_server_exceptions=True) as fresh_client:
+        resp = fresh_client.get("/products")
+        assert resp.status_code == 401
 
 
-def test_protected_route_invalid_token(client):
-    resp = client.get("/products", headers={"Authorization": "Bearer bad.token.here"})
-    assert resp.status_code == 401
+def test_protected_route_invalid_token():
+    # Must create a fresh client because other tests may have set auth headers
+    # on the session-scoped client fixture.
+    from fastapi.testclient import TestClient
+    from main import app
+    with TestClient(app, raise_server_exceptions=True) as fresh_client:
+        resp = fresh_client.get("/products", headers={"Authorization": "Bearer bad.token.here"})
+        assert resp.status_code == 401
 
 
 def test_health_endpoint(client):
@@ -53,9 +63,14 @@ def test_token_decode(client):
     assert resp.status_code == 200
 
 
-def test_list_users_requires_auth(client):
-    resp = client.get("/auth/users")
-    assert resp.status_code == 401
+def test_list_users_requires_auth():
+    # Must create a fresh client because other tests may have set auth headers
+    # on the session-scoped client fixture.
+    from fastapi.testclient import TestClient
+    from main import app
+    with TestClient(app, raise_server_exceptions=True) as fresh_client:
+        resp = fresh_client.get("/auth/users")
+        assert resp.status_code == 401
 
 
 def test_list_users_authenticated(client, auth_headers):

@@ -27,6 +27,13 @@ from deps import CurrentUser
 router = APIRouter(tags=["rules"])
 
 ADMIN_ROLES = {"admin", "super_admin"}
+WORKFLOW_TRANSITIONS = {
+    "DRAFT": {"IN_REVIEW"},
+    "IN_REVIEW": {"DRAFT", "APPROVED"},
+    "APPROVED": {"IN_REVIEW", "DEPLOYED"},
+    "DEPLOYED": {"ARCHIVED"},
+    "ARCHIVED": set(),
+}
 
 
 def _get_db():
@@ -228,6 +235,8 @@ def list_custom_rules(user: CurrentUser = CurrentUser):
 def create_custom_rule(body: CustomRuleIn, user: CurrentUser = CurrentUser):
     if user.role not in ADMIN_ROLES:
         raise HTTPException(status_code=403, detail="Admins only")
+    if body.status != "DRAFT":
+        raise HTTPException(status_code=400, detail="New rules must start in DRAFT")
     conn, release = _get_db()
     try:
         conn.autocommit = False
@@ -281,19 +290,66 @@ def update_rule_workflow(
 ):
     if user.role not in ADMIN_ROLES:
         raise HTTPException(status_code=403, detail="Admins only")
+    if body.new_status not in WORKFLOW_TRANSITIONS:
+        raise HTTPException(status_code=400, detail="Unknown rule workflow status")
+    if not body.reason or not body.reason.strip():
+        raise HTTPException(status_code=400, detail="A change reason is required")
     conn, release = _get_db()
     try:
         conn.autocommit = False
         cur = conn.cursor()
         cur.execute(
-            "UPDATE custom_uw_rule SET status=%s, updated_at=now() WHERE id=%s AND tenant_id=%s",
-            (body.new_status, rule_id, user.tenant_id),
+            """
+            SELECT id, status, created_by, approved_by
+            FROM custom_uw_rule
+            WHERE id=%s AND tenant_id=%s AND is_deleted=false
+            FOR UPDATE
+            """,
+            (rule_id, user.tenant_id),
         )
-        if cur.rowcount == 0:
+        current = cur.fetchone()
+        if not current:
             raise HTTPException(status_code=404, detail="Rule not found")
+        current_status = current["status"]
+        if body.new_status not in WORKFLOW_TRANSITIONS.get(current_status, set()):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Invalid transition {current_status} → {body.new_status}",
+            )
+        if body.new_status == "APPROVED" and current["created_by"] == user.username:
+            raise HTTPException(
+                status_code=409,
+                detail="Maker-checker control: the rule author cannot approve the same rule",
+            )
+
+        cur.execute(
+            """
+            UPDATE custom_uw_rule
+            SET status=%s, updated_at=now(), updated_by=%s,
+                change_notes=%s,
+                reviewed_by=CASE WHEN %s='IN_REVIEW' THEN %s ELSE reviewed_by END,
+                reviewed_at=CASE WHEN %s='IN_REVIEW' THEN now() ELSE reviewed_at END,
+                approved_by=CASE WHEN %s='APPROVED' THEN %s ELSE approved_by END,
+                approved_at=CASE WHEN %s='APPROVED' THEN now() ELSE approved_at END,
+                deployed_at=CASE WHEN %s='DEPLOYED' THEN now() ELSE deployed_at END,
+                is_enabled=CASE WHEN %s='DEPLOYED' THEN true
+                                WHEN %s='ARCHIVED' THEN false ELSE is_enabled END
+            WHERE id=%s AND tenant_id=%s
+            """,
+            (body.new_status, user.username, body.reason.strip(),
+             body.new_status, user.username, body.new_status,
+             body.new_status, user.username, body.new_status,
+             body.new_status, body.new_status, body.new_status,
+             rule_id, user.tenant_id),
+        )
         conn.commit()
         cur.close()
-        return {"message": "Status updated", "new_status": body.new_status}
+        return {
+            "message": "Rule workflow updated",
+            "previous_status": current_status,
+            "new_status": body.new_status,
+            "reason": body.reason.strip(),
+        }
     except HTTPException:
         conn.rollback(); raise
     except Exception as exc:
@@ -338,6 +394,47 @@ class AssignRuleIn(BaseModel):
     debit_override_active: bool = False
 
 
+class AssignRuleBulkIn(BaseModel):
+    rule_ids: list[str]
+    is_enabled: bool = True
+    debit_points_override: Optional[int] = None
+    debit_override_active: bool = False
+    replace: bool = False  # if True, remove all existing assignments first
+
+
+def _assign_single_rule(
+    cur, code: str, rule_id: str,
+    is_enabled: bool = True,
+    debit_points_override: Optional[int] = None,
+    debit_override_active: bool = False,
+):
+    """Insert/update a single rule assignment for a product. Returns the rule_id."""
+    lib_rule = next((r for r in RULE_LIBRARY if r["rule_id"] == rule_id), None)
+    rule_name    = lib_rule["rule_name"] if lib_rule else rule_id
+    category     = lib_rule["category"]  if lib_rule else "CUSTOM"
+    default_debit= lib_rule["debits"]    if lib_rule else 0
+
+    cur.execute(
+        """
+        INSERT INTO product_rules
+            (product_code, rule_id, rule_name, category, default_debit,
+             is_enabled, debit_points_override, debit_override_active,
+             flat_extra_override, flat_extra_override_active)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NULL, false)
+        ON CONFLICT (product_code, rule_id) DO UPDATE SET
+            is_enabled             = EXCLUDED.is_enabled,
+            debit_points_override  = EXCLUDED.debit_points_override,
+            debit_override_active  = EXCLUDED.debit_override_active
+        """,
+        (
+            code.upper(), rule_id, rule_name, category, default_debit,
+            is_enabled,
+            debit_points_override, debit_override_active,
+        ),
+    )
+    return rule_id
+
+
 @router.post("/products/{code}/rules/assign")
 def assign_rule_to_product(
     code: str,
@@ -347,37 +444,77 @@ def assign_rule_to_product(
     if user.role not in ADMIN_ROLES:
         raise HTTPException(status_code=403, detail="Admins only")
 
-    # Get rule name from library
-    lib_rule = next((r for r in RULE_LIBRARY if r["rule_id"] == body.rule_id), None)
-    rule_name    = lib_rule["rule_name"] if lib_rule else body.rule_id
-    category     = lib_rule["category"]  if lib_rule else "CUSTOM"
-    default_debit= lib_rule["debits"]    if lib_rule else 0
+    conn, release = _get_db()
+    try:
+        conn.autocommit = False
+        cur = conn.cursor()
+        from routers.products import _product_owned
+        if not _product_owned(conn, code.upper(), user.tenant_id):
+            raise HTTPException(404, "Product not found")
+        rid = _assign_single_rule(
+            cur, code, body.rule_id,
+            is_enabled=body.is_enabled,
+            debit_points_override=body.debit_points_override,
+            debit_override_active=body.debit_override_active,
+        )
+        conn.commit()
+        cur.close()
+        return {"message": f"Rule {rid} assigned to {code}"}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as exc:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        release(conn)
+
+
+@router.post("/products/{code}/rules/assign/bulk")
+def assign_rules_bulk(
+    code: str,
+    body: AssignRuleBulkIn,
+    user: CurrentUser = CurrentUser,
+):
+    if user.role not in ADMIN_ROLES:
+        raise HTTPException(status_code=403, detail="Admins only")
+
+    if not body.rule_ids:
+        raise HTTPException(status_code=400, detail="rule_ids must not be empty")
 
     conn, release = _get_db()
     try:
         conn.autocommit = False
         cur = conn.cursor()
-        cur.execute(
-            """
-            INSERT INTO product_rules
-                (product_code, rule_id, rule_name, category, default_debit,
-                 is_enabled, debit_points_override, debit_override_active,
-                 flat_extra_override, flat_extra_override_active)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NULL, false)
-            ON CONFLICT (product_code, rule_id) DO UPDATE SET
-                is_enabled             = EXCLUDED.is_enabled,
-                debit_points_override  = EXCLUDED.debit_points_override,
-                debit_override_active  = EXCLUDED.debit_override_active
-            """,
-            (
-                code.upper(), body.rule_id, rule_name, category, default_debit,
-                body.is_enabled,
-                body.debit_points_override, body.debit_override_active,
-            ),
-        )
+
+        from routers.products import _product_owned
+        if not _product_owned(conn, code.upper(), user.tenant_id):
+            raise HTTPException(404, "Product not found")
+        if body.replace:
+            cur.execute(
+                "DELETE FROM product_rules WHERE product_code=%s",
+                (code.upper(),),
+            )
+
+        assigned = []
+        for rid in body.rule_ids:
+            _assign_single_rule(
+                cur, code, rid,
+                is_enabled=body.is_enabled,
+                debit_points_override=body.debit_points_override,
+                debit_override_active=body.debit_override_active,
+            )
+            assigned.append(rid)
+
         conn.commit()
         cur.close()
-        return {"message": f"Rule {body.rule_id} assigned to {code}"}
+        return {
+            "message": f"{len(assigned)} rule(s) assigned to {code}",
+            "assigned": assigned,
+        }
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception as exc:
         conn.rollback()
         raise HTTPException(status_code=500, detail=str(exc))

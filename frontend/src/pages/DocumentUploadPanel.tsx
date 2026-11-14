@@ -3,7 +3,7 @@
 // When a document is uploaded, it pre-fills the UW form fields
 
 import { useState } from 'react'
-import { Upload, Button, Alert, Spin, Tag, Tooltip } from 'antd'
+import { Upload, Button, Alert, Spin, Tag, Tooltip, message } from 'antd'
 import {
   UploadOutlined, FileTextOutlined, CheckCircleOutlined,
   ExclamationCircleOutlined, SyncOutlined,
@@ -17,7 +17,7 @@ interface ExtractedFields {
 }
 
 interface Props {
-  onExtracted: (fields: ExtractedFields) => void
+  onExtracted: (fields: ExtractedFields, metadata?: { extraction_id?: string | null }) => void
 }
 
 // Human-readable labels for extracted fields
@@ -56,6 +56,7 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
   const [result, setResult]           = useState<any>(null)
   const [error, setError]             = useState('')
   const [applied, setApplied]         = useState(false)
+  const [reviewing, setReviewing]     = useState(false)
 
   const handleUpload = async (file: File) => {
     setExtracting(true)
@@ -78,9 +79,23 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
     return false // prevent default upload
   }
 
-  const applyToForm = () => {
+  const applyToForm = async () => {
     if (result?.extracted) {
-      onExtracted(result.extracted)
+      if (result.extraction_id) {
+        setReviewing(true)
+        try {
+          await api.post(`/underwriting/evidence/${result.extraction_id}/review`, {
+            status: 'ACCEPTED',
+            notes: 'Fields reviewed and applied from the intake screen',
+          })
+          setResult((current: any) => ({ ...current, review_status: 'ACCEPTED' }))
+        } catch {
+          message.warning('Fields applied, but the evidence review could not be recorded')
+        } finally {
+          setReviewing(false)
+        }
+      }
+      onExtracted(result.extracted, { extraction_id: result.extraction_id })
       setApplied(true)
     }
   }
@@ -194,6 +209,10 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
               <span style={{ fontSize: 12, color: '#6b7280', marginLeft: 8 }}>
                 from {result.filename} ({result.char_count?.toLocaleString()} chars read)
               </span>
+              <div style={{ marginTop: 4, fontSize: 11, color: '#fbbf24' }}>
+                ⚠ AI-extracted values require human review before underwriting use
+                {result.extraction_id && ` · Evidence ${result.extraction_id.slice(0, 8)}`}
+              </div>
             </div>
             <Button
               size="small"
@@ -202,6 +221,17 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
             >
               Upload Different
             </Button>
+          </div>
+
+          <div style={{
+            background: 'rgba(251,191,36,0.07)',
+            border: '1px solid rgba(251,191,36,0.2)',
+            borderRadius: 8, padding: '9px 12px', marginBottom: 14,
+            fontSize: 11, color: '#fcd34d', lineHeight: 1.5,
+          }}>
+            Review every highlighted value against the source document. Extraction
+            provenance is recorded separately from the underwriting decision and
+            does not verify the applicant&apos;s disclosure.
           </div>
 
           {/* Personal info */}
@@ -238,11 +268,11 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
               gap: 6,
             }}>
               {uwFields.map(([k, v]) => (
-                <div key={k} style={{
+                  <div key={k} style={{
                   background: 'rgba(0,212,170,0.06)',
                   border: '1px solid rgba(0,212,170,0.2)',
                   borderRadius: 6, padding: '6px 10px',
-                }}>
+                  }}>
                   <div style={{ fontSize: 10, color: '#6b7280', textTransform: 'uppercase',
                     letterSpacing: '0.06em' }}>
                     {FIELD_LABELS[k] || k}
@@ -251,6 +281,9 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
                     marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap' }}>
                     {formatValue(k, v)}
+                  </div>
+                  <div style={{ fontSize: 9, color: '#fbbf24', marginTop: 3 }}>
+                    DOCUMENT · REVIEW REQUIRED
                   </div>
                 </div>
               ))}
@@ -263,9 +296,10 @@ export default function DocumentUploadPanel({ onExtracted }: Props) {
               type="primary"
               icon={<SyncOutlined/>}
               onClick={applyToForm}
+              loading={reviewing}
               style={{ fontWeight: 600 }}
             >
-              ✅ Apply {uwFields.length} Fields to Form
+              ✅ Review &amp; Apply {uwFields.length} Fields to Form
             </Button>
           ) : (
             <div style={{

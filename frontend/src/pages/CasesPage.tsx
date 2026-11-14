@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Table, Tag, Input, Spin, Button, Drawer, Descriptions, message } from 'antd'
 import { SearchOutlined, FileTextOutlined, DownloadOutlined } from '@ant-design/icons'
-import { uwAPI } from '../api/client'
+import { apiErrorMessage, policyAPI, uwAPI } from '../api/client'
 import { useCurrency } from '../context/CurrencyContext'
 import type { QueueCase } from '../types'
 import { Titled } from '../components/ColHint'
@@ -14,8 +14,6 @@ const outcomeColor = (o?: string) => {
   return 'purple'
 }
 
-const tok = () => localStorage.getItem('riskuw_token') || ''
-
 export default function CasesPage() {
   const { fmt } = useCurrency()
   const [cases, setCases]       = useState<QueueCase[]>([])
@@ -24,6 +22,7 @@ export default function CasesPage() {
   const [selected, setSelected] = useState<QueueCase | null>(null)
   const [policy, setPolicy]     = useState<any>(null)
   const [policyLoading, setPL]  = useState(false)
+  const [policyError, setPolicyError] = useState('')
   const [drawerOpen, setDrawer] = useState(false)
 
   useEffect(() => {
@@ -32,37 +31,38 @@ export default function CasesPage() {
         const data = Array.isArray(r.data) ? r.data : (r.data.cases ?? r.data.items ?? [])
         setCases(data)
       })
-      .catch(() => {})
+      .catch(() => message.error('Failed to load cases'))
       .finally(() => setLoading(false))
   }, [])
 
-  const openCase = async (c: QueueCase) => {
-    setSelected(c)
+  useEffect(() => {
+    if (!drawerOpen || !selected) return
+    let cancelled = false
+    setPL(true)
     setPolicy(null)
+    setPolicyError('')
+    policyAPI.forQueueCase(String(selected.id))
+      .then(p => { if (!cancelled) setPolicy(p) })
+      .catch(error => {
+        if (!cancelled) setPolicyError(apiErrorMessage(error, 'Could not load policy for this case'))
+      })
+      .finally(() => { if (!cancelled) setPL(false) })
+    // A slow previous lookup must never replace the currently selected policy.
+    return () => { cancelled = true }
+  }, [selected, drawerOpen])
+
+  const openCase = (c: QueueCase) => {
+    setSelected({ ...c })
+    setPolicy(null)
+    setPolicyError('')
+    setPL(true)
     setDrawer(true)
-    // Look up policy by applicant_ref
-    if (c.applicant_ref) {
-      setPL(true)
-      try {
-        const r = await fetch(
-          `/policy/list?applicant_ref=${encodeURIComponent(c.applicant_ref)}&limit=1`,
-          { headers: { Authorization: `Bearer ${tok()}` } }
-        )
-        const d = await r.json()
-        const pols = d.policies || d.items || (Array.isArray(d) ? d : [])
-        if (pols.length > 0) setPolicy(pols[0])
-      } catch {}
-      finally { setPL(false) }
-    }
   }
 
   const downloadLetter = async () => {
     if (!policy?.id) { message.warning('No policy found for this case'); return }
     try {
-      const r = await fetch(`/policy/${policy.id}/letter`,
-        { headers: { Authorization: `Bearer ${tok()}` } })
-      if (!r.ok) throw new Error(await r.text())
-      const blob = await r.blob()
+      const { data: blob } = await policyAPI.letter(policy.id)
       const url  = URL.createObjectURL(blob)
       const a    = document.createElement('a')
       a.href     = url
@@ -238,6 +238,8 @@ export default function CasesPage() {
               </div>
               {policyLoading ? (
                 <Spin size="small" />
+              ) : policyError ? (
+                <div role="alert" style={{ fontSize: 12, color: '#fbbf24' }}>{policyError}</div>
               ) : policy ? (
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>

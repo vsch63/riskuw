@@ -46,9 +46,9 @@ const STATUS_ICON: Record<string,string> = {
 }
 
 // ── CSV Template ───────────────────────────────────────────────────────────────
-const CSV_TEMPLATE = `applicant_ref,product_code,age,gender,state,face_amount,coverage_term_yrs,tobacco_status,tobacco_quit_years,height_inches,weight_lbs,systolic_bp,diastolic_bp,heart_condition,heart_event_years_ago,diabetes_type,diabetes_dx_age,a1c,cancer_status,cancer_free_years,depression_history,depression_hospitalized,kidney_disease,copd,stroke_history,alcohol_drinks_week,hazardous_activity,occupation_class,occupation_title,annual_income,existing_coverage
-SAMPLE-001,IND-TERM-20,40,MALE,CA,500000,20,NON_TOBACCO,,70,175,120,78,NONE,,NONE,,,NONE,,false,false,false,false,false,4,false,1,Software Engineer,100000,0
-SAMPLE-002,IND-TERM-20,52,FEMALE,TX,250000,10,NON_TOBACCO,,65,155,138,88,HYPERTENSION,,TYPE2,45,7.8,NONE,,false,false,false,false,false,6,false,2,Manager,80000,200000
+const CSV_TEMPLATE = `applicant_ref,product_code,age,gender,state,face_amount,coverage_term_yrs,tobacco_status,tobacco_quit_years,height_inches,weight_lbs,height_cm,weight_kg,bmi,systolic_bp,diastolic_bp,heart_condition,heart_event_years_ago,diabetes_type,diabetes_dx_age,a1c,cancer_status,cancer_free_years,depression_history,depression_hospitalized,kidney_disease,copd,stroke_history,alcohol_drinks_week,hazardous_activity,occupation_class,occupation_title,annual_income,existing_coverage
+SAMPLE-001,IND-TERM-20,40,MALE,CA,500000,20,NON_TOBACCO,,70,175,178,79,,120,78,NONE,,NONE,,,NONE,,false,false,false,false,false,4,false,1,Software Engineer,100000,0
+SAMPLE-002,IND-TERM-20,52,FEMALE,TX,250000,10,NON_TOBACCO,,65,155,165,70,,138,88,HYPERTENSION,,TYPE2,45,7.8,NONE,,false,false,false,false,false,6,false,2,Manager,80000,200000
 `
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -82,6 +82,7 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
   const [diagging, setDiagRun]    = useState(false)
 
   const [products, setProducts] = useState<any[]>([])
+  const [dynamicTemplateProduct, setDynamicTemplateProduct] = useState('')
   useEffect(() => {
     api.get('/products').then(r => setProducts(Array.isArray(r.data) ? r.data : [])).catch(() => {})
   }, [])
@@ -91,6 +92,27 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
     const url  = URL.createObjectURL(blob)
     const a    = document.createElement('a'); a.href=url; a.download='batch_template.csv'; a.click()
     URL.revokeObjectURL(url)
+  }
+
+  const downloadDynamicTemplate = async () => {
+    if (!dynamicTemplateProduct) {
+      message.warning('Select a product code before downloading the dynamic template')
+      return
+    }
+    try {
+      const r = await api.get('/batch/template', {
+        params: { product_code: dynamicTemplateProduct },
+        responseType: 'blob',
+      })
+      const url = URL.createObjectURL(r.data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `batch_template_${dynamicTemplateProduct}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      message.warning('Dynamic product template unavailable — use CSV template above')
+    }
   }
 
   const validateAndSubmit = async () => {
@@ -341,13 +363,28 @@ function UploadTab({ onSubmitted }: { onSubmitted: (jobId: string) => void }) {
           <Button block icon={<DownloadOutlined/>} onClick={downloadTemplate} style={{ marginBottom:10 }}>
             📥 Download CSV Template
           </Button>
+          <div style={{ marginBottom:8 }}>
+            <div style={{ fontSize:11, color:'#6b7280', marginBottom:5 }}>Product code for dynamic template</div>
+            <Select
+              showSearch
+              allowClear
+              value={dynamicTemplateProduct || undefined}
+              placeholder="Select a product code"
+              optionFilterProp="label"
+              options={products.map(p => ({
+                value: p.product_code,
+                label: `${p.product_code}${p.name || p.product_name ? ` — ${p.name || p.product_name}` : ''}`,
+              }))}
+              onChange={value => setDynamicTemplateProduct(value || '')}
+              disabled={products.length === 0}
+              style={{ width:'100%' }}
+            />
+          </div>
           <Button block icon={<DownloadOutlined/>}
-            onClick={() => api.get('/batch/template', { responseType:'blob' }).then(r => {
-              const url = URL.createObjectURL(r.data); const a = document.createElement('a')
-              a.href=url; a.download='batch_template_api.csv'; a.click(); URL.revokeObjectURL(url)
-            }).catch(() => message.warning('API template unavailable — use CSV template above'))}
+            onClick={downloadDynamicTemplate}
+            disabled={!dynamicTemplateProduct}
             style={{ marginBottom:16 }}>
-            📥 API Template (legacy)
+            📥 Download Dynamic Product Template
           </Button>
 
           <div style={{ background:'rgba(239,68,68,0.08)', border:'1px solid rgba(239,68,68,0.25)', borderRadius:8, padding:'10px 14px', marginBottom:16 }}>
@@ -744,7 +781,7 @@ function ResultsTab({ initialJobId }: { initialJobId?: string }) {
                 { title: Titled('NDP', 'net_debit_points'), dataIndex: 'net_debit_points', width: 70,
                   render: (v:number) => <span style={{ color: v>100?'#ef4444':v>50?'#f59e0b':'#22c55e' }}>{v}</span> },
                 { title: Titled('Premium', 'premium'), dataIndex: 'premium', width: 120,
-                  render: (v:number) => v ? `₹${Number(v).toLocaleString('en-IN')}` : '—' },
+                  render: (v:number) => v != null ? `₹${Number(v).toLocaleString('en-IN')}` : '—' },
                 { title: 'Letter', width: 80,
                   render: (_:any, rec:any) => (
                     rec.outcome && !rec.outcome.includes('ERROR') && !rec.outcome.includes('DRY') ? (
@@ -917,7 +954,3 @@ export default function BatchJobsPage() {
     </div>
   )
 }
-
-
-
-

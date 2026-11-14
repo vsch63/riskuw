@@ -245,6 +245,7 @@ def run_sar(
         annual_salary=(
             Decimal(str(applicant["annual_salary"])) if applicant.get("annual_salary") is not None else None
         ),
+        context=dict(applicant),
     )
 
     benefit_lines = load_benefit_lines(conn, tenant_id, benefits)

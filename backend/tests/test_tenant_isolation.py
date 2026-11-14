@@ -86,6 +86,93 @@ def _seed_tenant_admin(tenant_code: str, username: str) -> str:
                 f"Admin {tenant_code}", tenant_id,
             ))
 
+        # Seed SAR config tables for this tenant (needed for proposal evaluation)
+        # 1. uw_risk_group
+        cur.execute("""
+            INSERT INTO uw_risk_group (tenant_id, group_code, group_name, description, aggregation_method, created_by, updated_by)
+            SELECT %s::uuid, v.code, v.name, v.descr, v.method, 'system', 'system'
+            FROM (VALUES
+                ('LIFE',     'Life Risk',     'Mortality risk — term, whole life, endowment',       'SUM'),
+                ('ACCIDENT', 'Accident Risk', 'Accidental death / permanent disablement',            'MAXIMUM'),
+                ('HEALTH',   'Health Risk',   'Critical illness, hospital, medical',                 'SUM'),
+                ('SAVINGS',  'Savings Risk',  'Endowment / ULIP / pure-savings accumulation',        'SUM'),
+                ('CUSTOM',   'Custom Group',  'Carrier-defined actuarial aggregation bucket',        'SUM')
+            ) AS v(code, name, descr, method)
+            WHERE NOT EXISTS (SELECT 1 FROM uw_risk_group rg
+                              WHERE rg.group_code = v.code AND rg.tenant_id = %s::uuid)
+        """, (tenant_id, tenant_id))
+
+        # 2. uw_exposure_group
+        cur.execute("""
+            INSERT INTO uw_exposure_group (tenant_id, exposure_code, exposure_name, description, created_by, updated_by)
+            SELECT %s::uuid, v.code, v.name, v.descr, 'system', 'system'
+            FROM (VALUES
+                ('FREE_COVER',      'Free Cover',      'Cover provided without medical underwriting'),
+                ('EXCESS_COVER',    'Excess Cover',    'Cover above free cover limit'),
+                ('EMPLOYER_BASE',   'Employer Base',   'Employer-paid base benefit'),
+                ('VOLUNTARY_TOPUP', 'Voluntary Top-Up','Member-paid voluntary cover'),
+                ('INDIVIDUAL',      'Individual',      'Individual-policy exposure'),
+                ('OPTIONAL_RIDER',  'Optional Rider',  'Optional add-on rider benefit')
+            ) AS v(code, name, descr)
+            WHERE NOT EXISTS (SELECT 1 FROM uw_exposure_group eg
+                              WHERE eg.exposure_code = v.code AND eg.tenant_id = %s::uuid)
+        """, (tenant_id, tenant_id))
+
+        # 3. Product IND-TERM-20 (tenant-scoped PK now supports same code across tenants)
+        cur.execute("""
+            INSERT INTO products (tenant_id, product_code, product_name, product_type, category,
+                                  uw_method, min_age, max_age, min_face_amount, max_face_amount,
+                                  is_guaranteed_issue, is_active, effective_date)
+            VALUES (%s::uuid, 'IND-TERM-20', 'IndiaFirst Term 20', 'individual', 'Term Life',
+                    'Full UW', 18, 65, 500000, 50000000, false, true, now())
+            ON CONFLICT (tenant_id, product_code) DO NOTHING
+        """, (tenant_id,))
+
+        # 4. uw_benefit_master
+        cur.execute("""
+            INSERT INTO uw_benefit_master (
+                tenant_id, benefit_code, benefit_type, risk_type, uw_exposure_group, risk_group,
+                premium_payer, underwriting_required, include_in_sar, sar_formula, sar_percentage,
+                sar_expression, processing_sequence, is_active, effective_date, expiry_date,
+                created_by, updated_by
+            )
+            SELECT
+                %s::uuid,
+                p.product_code,
+                'BASE',
+                'MORTALITY',
+                'INDIVIDUAL',
+                'LIFE',
+                'EMPLOYEE',
+                true,
+                true,
+                'FACE_AMOUNT',
+                NULL,
+                NULL,
+                10,
+                p.is_active,
+                p.effective_date,
+                p.expire_date,
+                'system',
+                'system'
+            FROM products p
+            WHERE p.tenant_id = %s::uuid AND p.product_code = 'IND-TERM-20' AND p.is_active = true
+            ON CONFLICT (tenant_id, benefit_code, version) DO NOTHING
+        """, (tenant_id, tenant_id))
+
+        # 5. uw_benefit_group_map
+        cur.execute("""
+            INSERT INTO uw_benefit_group_map (benefit_id, risk_group_id, weight_pct, priority, is_active)
+            SELECT bm.id, rg.id, 100.00, 100, true
+            FROM uw_benefit_master bm
+            JOIN uw_risk_group rg
+              ON rg.group_code = bm.risk_group AND rg.tenant_id = bm.tenant_id
+            WHERE bm.tenant_id = %s::uuid
+              AND bm.risk_group IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM uw_benefit_group_map m
+                              WHERE m.benefit_id = bm.id AND m.risk_group_id = rg.id)
+        """, (tenant_id,))
+
         conn.commit()
         cur.close()
         return tenant_id
@@ -279,7 +366,7 @@ def test_proposal_persisted_per_tenant(iso_tenants, client):
         "diabetes_type": "NONE",
         "benefits": [{
             "benefit_type": "BASE",
-            "product_code": "TISO-PROD",
+            "product_code": "IND-TERM-20",
             "face_amount": 500000,
             "coverage_term_yrs": 20,
         }],

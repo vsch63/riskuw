@@ -7,22 +7,13 @@ import {
   UserAddOutlined, FileTextOutlined, CheckCircleOutlined,
   CloseCircleOutlined, ClockCircleOutlined, ExclamationCircleOutlined,
   PlusOutlined, SendOutlined,
+  RobotOutlined,
 } from '@ant-design/icons'
 import { Titled } from '../components/ColHint'
+import { apiErrorMessage, workbenchAPI as wbApi } from '../api/client'
 
 const { Option } = Select
 const { TextArea } = Input
-
-// Direct fetch helper for /workbench/* routes
-const _tok = () => localStorage.getItem('riskuw_token') || ''
-const wbApi = {
-  get: (path: string) =>
-    fetch(path, { headers: { Authorization: `Bearer ${_tok()}` } }).then(r => r.json()),
-  post: (path: string, body?: any) =>
-    fetch(path, { method: 'POST', headers: { Authorization: `Bearer ${_tok()}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(r => r.json()),
-  patch: (path: string, body?: any) =>
-    fetch(path, { method: 'PATCH', headers: { Authorization: `Bearer ${_tok()}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(r => r.json()),
-}
 
 const fmt = (v: number) => '₹' + new Intl.NumberFormat('en-IN').format(v || 0)
 
@@ -72,6 +63,7 @@ export default function WorkbenchPage() {
   const [statusF, setStatusF]   = useState('ALL')
   const [assignedF, setAssignedF] = useState('ALL')
   const [priorityF, setPriorityF] = useState('ALL')
+  const [search, setSearch] = useState('')
   const [selCase, setSelCase]   = useState<QueueCase | null>(null)
   const [sla, setSla] = useState<{ stats?: Record<string, number>; breached_cases?: any[] } | null>(null)
   const [slaOpen, setSlaOpen] = useState(false)
@@ -88,7 +80,10 @@ export default function WorkbenchPage() {
     const params = new URLSearchParams({ status: statusF, assigned_to: assignedF, priority: priorityF })
     wbApi.get(`/workbench/queue?${params}`)
       .then(d => setCases(Array.isArray(d?.cases) ? d.cases : []))
-      .catch(() => setCases([]))
+      .catch(error => {
+        setCases([])
+        message.error(apiErrorMessage(error, 'Failed to load workbench queue'))
+      })
       .finally(() => setLoading(false))
   }
 
@@ -96,6 +91,16 @@ export default function WorkbenchPage() {
   useEffect(() => {
     wbApi.get('/workbench/underwriters').then(d => setUw(Array.isArray(d) ? d : [])).catch(() => {})
   }, [])
+
+  const visibleCases = cases.filter(c => {
+    const q = search.trim().toLowerCase()
+    if (!q) return true
+    return [c.applicant_ref, c.applicant_name, c.product_code, c.outcome,
+      c.assigned_to, c.workbench_status].some(v => String(v || '').toLowerCase().includes(q))
+  })
+  const unassignedCount = cases.filter(c => !c.assigned_to).length
+  const priorityCount = cases.filter(c => c.priority === 'HIGH' || c.priority === 'URGENT').length
+  const requirementCount = cases.filter(c => c.pending_requirements > 0).length
 
   const columns = [
     {
@@ -179,6 +184,19 @@ export default function WorkbenchPage() {
       </div>
 
       {/* ── SLA health strip ── */}
+      <div style={{ display:'grid', gridTemplateColumns:'repeat(3, minmax(150px, 1fr))', gap:12, marginBottom:16 }}>
+        {[
+          { label: 'High priority', value: priorityCount, color: '#fbbf24' },
+          { label: 'Unassigned', value: unassignedCount, color: '#60a5fa' },
+          { label: 'Awaiting evidence', value: requirementCount, color: '#c084fc' },
+        ].map(item => (
+          <div key={item.label} style={{ padding:'12px 16px', borderRadius:10,
+            background:'var(--alpha-03)', border:'1px solid var(--alpha-07)' }}>
+            <div style={{ fontSize:10, color:'var(--slate-500)', textTransform:'uppercase', letterSpacing:'0.06em' }}>{item.label}</div>
+            <div style={{ fontSize:22, fontWeight:700, color:item.color, marginTop:3 }}>{item.value}</div>
+          </div>
+        ))}
+      </div>
       {sla?.stats && (
         <div style={{ display:'flex', gap:12, marginBottom:16, flexWrap:'wrap' }}>
           <div style={{ flex:1, minWidth:150, padding:'14px 16px', borderRadius:10,
@@ -211,7 +229,15 @@ export default function WorkbenchPage() {
         </div>
       )}
 
-      <div style={{ display:'flex', gap:12, marginBottom:16 }}>
+      <div style={{ display:'flex', gap:12, marginBottom:16, flexWrap:'wrap' }}>
+        <Input
+          prefix={<span style={{ color:'var(--slate-500)' }}>⌕</span>}
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          allowClear
+          placeholder="Search applicant, product, assignee…"
+          style={{ width:260 }}
+        />
         <Select value={statusF} onChange={setStatusF} style={{ width:200 }} size="small">
           <Option value="ALL">All statuses</Option>
           {['OPEN','IN_PROGRESS','PENDING_REQUIREMENTS','READY_FOR_DECISION','APPROVED','DECLINED','CLOSED'].map(s =>
@@ -231,13 +257,13 @@ export default function WorkbenchPage() {
 
       {loading ? <div style={{ textAlign:'center', padding:60 }}><Spin/></div> : (
         <Table
-          dataSource={cases}
+           dataSource={visibleCases}
           columns={columns}
           rowKey="case_ref_id"
           size="middle"
           pagination={{ pageSize: 20 }}
           onRow={(c) => ({ style:{ cursor:'pointer' }, onClick: () => setSelCase(c) })}
-          locale={{ emptyText: <Empty description="No referred cases match these filters" /> }}
+           locale={{ emptyText: <Empty description={search ? 'No cases match this search' : 'No referred cases match these filters'} /> }}
         />
       )}
 
@@ -285,6 +311,8 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
   const [addingReq, setAddingReq] = useState(false)
   const [decForm] = Form.useForm()
   const [decSaving, setDecSaving] = useState(false)
+  const [assistantBrief, setAssistantBrief] = useState<any>(null)
+  const [assistantLoading, setAssistantLoading] = useState(false)
 
   const load = () => {
     if (!caseRow) return
@@ -303,22 +331,34 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
 
   const refreshAll = () => { load(); onChanged() }
 
+  const prepareAssistantBrief = async () => {
+    setAssistantLoading(true)
+    try {
+      const brief = await wbApi.get(`/workbench/cases/${caseRow.case_ref_id}/assistant`)
+      setAssistantBrief(brief)
+    } catch (error) {
+      message.error(apiErrorMessage(error, 'Could not prepare case brief'))
+    } finally {
+      setAssistantLoading(false)
+    }
+  }
+
   const assign = (username: string) => {
     wbApi.post(`/workbench/cases/${caseRow.case_ref_id}/assign`, { assigned_to: username })
       .then(() => { message.success('Assigned'); refreshAll() })
-      .catch(() => message.error('Assign failed'))
+      .catch(error => message.error(apiErrorMessage(error, 'Assign failed')))
   }
 
   const setStatus = (workbench_status: string) => {
     wbApi.post(`/workbench/cases/${caseRow.case_ref_id}/status`, { workbench_status })
       .then(() => { message.success('Status updated'); refreshAll() })
-      .catch(() => message.error('Update failed'))
+      .catch(error => message.error(apiErrorMessage(error, 'Update failed')))
   }
 
   const setPriority = (priority: string) => {
     wbApi.post(`/workbench/cases/${caseRow.case_ref_id}/status`, { priority })
       .then(() => { message.success('Priority updated'); refreshAll() })
-      .catch(() => message.error('Update failed'))
+      .catch(error => message.error(apiErrorMessage(error, 'Update failed')))
   }
 
   const addNote = async () => {
@@ -327,7 +367,7 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
     try {
       await wbApi.post(`/workbench/cases/${caseRow.case_ref_id}/notes`, { note: noteText.trim() })
       setNoteText(''); refreshAll()
-    } catch { message.error('Failed to add note') }
+    } catch (error) { message.error(apiErrorMessage(error, 'Failed to add note')) }
     finally { setSavingNote(false) }
   }
 
@@ -336,7 +376,7 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
     try {
       await wbApi.post(`/workbench/cases/${caseRow.case_ref_id}/requirements`, { requirement_type: reqType, description: reqDesc })
       setReqDesc(''); refreshAll()
-    } catch { message.error('Failed to add requirement') }
+    } catch (error) { message.error(apiErrorMessage(error, 'Failed to add requirement')) }
     finally { setAddingReq(false) }
   }
 
@@ -344,19 +384,21 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
     try {
       await wbApi.patch(`/workbench/requirements/${rid}`, { status, notes: '' })
       message.success(`Marked as ${status}`); refreshAll()
-    } catch { message.error('Update failed') }
+    } catch (error) { message.error(apiErrorMessage(error, 'Update failed')) }
   }
 
   const submitDecision = async () => {
-    const v = await decForm.validateFields()
+    let v
+    try {
+      v = await decForm.validateFields()
+    } catch { return }
     setDecSaving(true)
     try {
-      const r = await wbApi.post(`/workbench/cases/${caseRow.case_ref_id}/decision`, v)
-      if (r?.detail) throw new Error(r.detail)
+      await wbApi.post(`/workbench/cases/${caseRow.case_ref_id}/decision`, v)
       message.success(`Case ${v.final_outcome}`)
       decForm.resetFields()
       refreshAll()
-    } catch(e:any) { message.error(e.message || 'Decision failed') }
+    } catch (error) { message.error(apiErrorMessage(error, 'Decision failed')) }
     finally { setDecSaving(false) }
   }
 
@@ -372,8 +414,36 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
       open={!!caseRow} onClose={onClose} width={620}
       styles={{ body:{ background:'var(--navy-900,#0a1628)' }, header:{ background:'var(--navy-900,#0a1628)', borderColor:'var(--alpha-08)' } }}
     >
-      {loading && !detail ? <div style={{ textAlign:'center', padding:40 }}><Spin/></div> : (
+       {loading && !detail ? <div style={{ textAlign:'center', padding:40 }}><Spin/></div> : (
         <>
+          <div style={{ ...card, background:'rgba(96,165,250,0.06)', border:'1px solid rgba(96,165,250,0.22)' }}>
+            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:12 }}>
+              <div>
+                <div style={{ fontSize:11, color:'#60a5fa', textTransform:'uppercase', letterSpacing:'0.06em', fontWeight:700 }}>
+                  Case preparation assistant
+                </div>
+                <div style={{ fontSize:12, color:'var(--slate-400)', marginTop:4 }}>
+                  Generate a source-linked triage brief and suggested next actions.
+                </div>
+              </div>
+              <Button size="small" icon={<RobotOutlined/>} loading={assistantLoading} onClick={prepareAssistantBrief}>
+                Prepare brief
+              </Button>
+            </div>
+            {assistantBrief && (
+              <div style={{ marginTop:14, fontSize:12, color:'var(--slate-300)', lineHeight:1.6 }}>
+                <div style={{ marginBottom:8 }}>{assistantBrief.summary}</div>
+                {assistantBrief.risk_factors?.length > 0 && <div style={{ marginBottom:8 }}>
+                  <strong style={{ color:'#fbbf24' }}>Risk signals:</strong> {assistantBrief.risk_factors.join(' · ')}
+                </div>}
+                {assistantBrief.missing_evidence?.length > 0 && <div style={{ marginBottom:8 }}>
+                  <strong style={{ color:'#c084fc' }}>Missing evidence:</strong> {assistantBrief.missing_evidence.map((r:any) => r.description || r.requirement_type).join(' · ')}
+                </div>}
+                <div><strong style={{ color:'#60a5fa' }}>Next:</strong> {assistantBrief.next_actions?.join(' · ')}</div>
+                <div style={{ marginTop:8, fontSize:10, color:'#64748b' }}>{assistantBrief.guardrail}</div>
+              </div>
+            )}
+          </div>
           {/* Summary */}
           <div style={card}>
             <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12, marginBottom:12 }}>

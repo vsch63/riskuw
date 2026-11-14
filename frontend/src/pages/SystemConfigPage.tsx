@@ -69,6 +69,12 @@ const CURRENCIES: Record<string, [string, string]> = {
   SGD: ['S$',  'Singapore Dollar'],AED: ['AED', 'UAE Dirham'],
   JPY: ['¥',   'Japanese Yen'],    CHF: ['CHF', 'Swiss Franc'],
   ZAR: ['R',   'South African Rand'],
+  // Africa
+  MZN: ['MT',  'Mozambican Metical'], NGN: ['₦',  'Nigerian Naira'],
+  KES: ['KSh', 'Kenyan Shilling'],   GHS: ['₵',  'Ghanaian Cedi'],
+  EGP: ['E£',  'Egyptian Pound'],    MAD: ['DH', 'Moroccan Dirham'],
+  TZS: ['TSh', 'Tanzanian Shilling'],UGX: ['USh', 'Ugandan Shilling'],
+  RWF: ['RF',  'Rwandan Franc'],     ETB: ['Br', 'Ethiopian Birr'],
 }
 const RISK_CLASSES  = ['STANDARD','PREFERRED','PREFERRED_PLUS','STANDARD_PLUS','SUBSTANDARD']
 const TABLE_RATINGS = [0,2,4,6,8,10,12,14,16]
@@ -249,6 +255,18 @@ const COUNTRY_OPTIONS = [
   { code: 'SG', flag: '🇸🇬', name: 'Singapore',       currency: 'SGD (S$)' },
   { code: 'GB', flag: '🇬🇧', name: 'United Kingdom',  currency: 'GBP (£)' },
   { code: 'US', flag: '🇺🇸', name: 'United States',   currency: 'USD ($)' },
+  // Africa
+  { code: 'MZ', flag: '🇲🇿', name: 'Mozambique',      currency: 'MZN (MT)' },
+  { code: 'ZA', flag: '🇿🇦', name: 'South Africa',    currency: 'ZAR (R)' },
+  { code: 'NG', flag: '🇳🇬', name: 'Nigeria',         currency: 'NGN (₦)' },
+  { code: 'KE', flag: '🇰🇪', name: 'Kenya',           currency: 'KES (KSh)' },
+  { code: 'GH', flag: '🇬🇭', name: 'Ghana',           currency: 'GHS (₵)' },
+  { code: 'EG', flag: '🇪🇬', name: 'Egypt',           currency: 'EGP (E£)' },
+  { code: 'MA', flag: '🇲🇦', name: 'Morocco',         currency: 'MAD (DH)' },
+  { code: 'TZ', flag: '🇹🇿', name: 'Tanzania',        currency: 'TZS (TSh)' },
+  { code: 'UG', flag: '🇺🇬', name: 'Uganda',          currency: 'UGX (USh)' },
+  { code: 'RW', flag: '🇷🇼', name: 'Rwanda',          currency: 'RWF (RF)' },
+  { code: 'ET', flag: '🇪🇹', name: 'Ethiopia',        currency: 'ETB (Br)' },
 ]
 
 function OperatingCountriesTab({ tenantId, onCountryChanged }: { tenantId: string; onCountryChanged: () => void }) {

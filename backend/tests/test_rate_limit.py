@@ -29,20 +29,27 @@ def _reset_state():
     rl._buckets.clear()
     rl._tenant_usage.clear()
     rl._tenant_day.clear()
+    rl._bucket_locks.clear()
     yield
     rl._buckets.clear()
     rl._tenant_usage.clear()
     rl._tenant_day.clear()
+    rl._bucket_locks.clear()
 
 
 @pytest.fixture
 def limit_client(monkeypatch):
     """TestClient with rate limit forced low for fast tests."""
-    monkeypatch.setattr(rl, "cfg", cfg.model_copy(update={
-        "rate_per_minute": 5,
-        "rate_window_seconds": 60,
-        "rate_tenant_daily_quota": 0,
-    }))
+    # Enable rate limiting for this test and set low limits
+    monkeypatch.setattr(cfg, "rate_per_minute", 5)
+    monkeypatch.setattr(cfg, "rate_window_seconds", 60)
+    monkeypatch.setattr(cfg, "rate_tenant_daily_quota", 0)
+    monkeypatch.setattr(cfg, "rate_limit_enabled", True)
+    # Also ensure Redis is not used
+    monkeypatch.setattr(cfg, "redis_url", "")
+    # Reset redis unavailable flag
+    rl._redis = None
+    rl._redis_unavailable = True
     with TestClient(app) as c:
         yield c
 
@@ -79,11 +86,13 @@ def test_retry_after_header_on_429(limit_client):
 
 def test_tenant_daily_quota_enforced(monkeypatch):
     """When quota is low, tenant hits 429 after exceeding daily ceiling."""
-    monkeypatch.setattr(rl, "cfg", cfg.model_copy(update={
-        "rate_per_minute": 1000,           # no per-second limit hit
-        "rate_window_seconds": 60,
-        "rate_tenant_daily_quota": 3,       # tenant ceiling
-    }))
+    monkeypatch.setattr(cfg, "rate_per_minute", 1000)           # no per-second limit hit
+    monkeypatch.setattr(cfg, "rate_window_seconds", 60)
+    monkeypatch.setattr(cfg, "rate_tenant_daily_quota", 3)       # tenant ceiling
+    monkeypatch.setattr(cfg, "rate_limit_enabled", True)
+    monkeypatch.setattr(cfg, "redis_url", "")
+    rl._redis = None
+    rl._redis_unavailable = True
 
     with TestClient(app) as c:
         # Without auth the tenant is "anon"; quota 3 means 3 ok then 429
@@ -94,11 +103,13 @@ def test_tenant_daily_quota_enforced(monkeypatch):
 
 def test_tenant_quota_resets_on_new_day(monkeypatch):
     """Daily quota counter resets when the calendar day changes."""
-    monkeypatch.setattr(rl, "cfg", cfg.model_copy(update={
-        "rate_per_minute": 1000,
-        "rate_window_seconds": 60,
-        "rate_tenant_daily_quota": 2,
-    }))
+    monkeypatch.setattr(cfg, "rate_per_minute", 1000)
+    monkeypatch.setattr(cfg, "rate_window_seconds", 60)
+    monkeypatch.setattr(cfg, "rate_tenant_daily_quota", 2)
+    monkeypatch.setattr(cfg, "rate_limit_enabled", True)
+    monkeypatch.setattr(cfg, "redis_url", "")
+    rl._redis = None
+    rl._redis_unavailable = True
 
     calls = {"day": "2026-01-01"}
 

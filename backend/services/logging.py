@@ -16,6 +16,16 @@ from typing import Any, Dict, Optional
 import structlog
 from structlog.types import EventDict, WrappedLogger
 
+try:
+    from services.telemetry import add_otel_context
+except ImportError:  # telemetry not available yet — skip trace correlation
+    add_otel_context = None
+
+try:
+    from services.redaction import redact_pii
+except ImportError:  # redaction module absent — never break logging over it
+    redact_pii = None
+
 # ── Context variables for cross-function correlation ────────────────────────────
 request_id_var: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("request_id", default=None)
 tenant_id_var: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("tenant_id", default=None)
@@ -86,6 +96,10 @@ def configure_logging(
     log_level: str = "INFO",
     log_format: str = "json",  # "json" | "console"
     enable_sentry: bool = False,
+    sentry_dsn: str = "",
+    sentry_environment: str = "",
+    traces_sample_rate: float = 0.1,
+    profiles_sample_rate: float = 0.1,
 ) -> None:
     """
     Configure structlog globally. Call once at application startup.
@@ -93,7 +107,11 @@ def configure_logging(
     Args:
         log_level: stdlib logging level (DEBUG, INFO, WARNING, ERROR)
         log_format: "json" for production, "console" for local dev
-        enable_sentry: if True, add SentryProcessor (requires sentry_sdk)
+        enable_sentry: if True, initialize Sentry (requires sentry_sdk + DSN)
+        sentry_dsn: Sentry project DSN
+        sentry_environment: env tag reported to Sentry
+        traces_sample_rate: % of requests with performance traces (0.0–1.0)
+        profiles_sample_rate: % of requests with profiles (0.0–1.0)
     """
     # Stdlib logging config — structlog will use this as the final sink
     logging.basicConfig(
@@ -112,13 +130,26 @@ def configure_logging(
         structlog.processors.StackInfoRenderer(),
         drop_color_message_key,
     ]
+    if add_otel_context is not None:
+        shared_processors.append(add_otel_context)  # trace_id/span_id on every line
+    if redact_pii is not None:
+        # Mask PII in every log line before it can reach disk/stdout.
+        shared_processors.append(redact_pii)
 
-    if enable_sentry:
+    if enable_sentry and sentry_dsn:
         try:
             import sentry_sdk
             from sentry_sdk.integrations.structlog import StructlogIntegration
-            # structlog integration adds breadcrumbs automatically
-            sentry_sdk.init(integrations=[StructlogIntegration()])
+            # structlog integration adds log events as breadcrumbs automatically;
+            # the API exception handler captures errors server-side.
+            sentry_sdk.init(
+                dsn=sentry_dsn,
+                environment=sentry_environment,
+                traces_sample_rate=traces_sample_rate,
+                profiles_sample_rate=profiles_sample_rate,
+                integrations=[StructlogIntegration()],
+                send_default_pii=False,  # no emails/names by default
+            )
         except ImportError:
             pass
 

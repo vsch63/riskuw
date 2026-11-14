@@ -30,7 +30,7 @@ BASE = {
 
 def _eval(**overrides):
     payload = {**BASE, **overrides}
-    return run_evaluation(payload, actor="test", tenant_id=None)
+    return run_evaluation(payload, actor="test", tenant_id="00000000-0000-0000-0000-000000000001")
 
 
 def test_clean_risk_approved():
@@ -138,9 +138,15 @@ def test_evaluate_api_returns_outcome(client, auth_headers, minimal_payload):
     assert "net_debit_points" in data
 
 
-def test_evaluate_api_no_auth(client, minimal_payload):
-    resp = client.post("/underwriting/evaluate", json=minimal_payload)
-    assert resp.status_code == 401
+def test_evaluate_api_no_auth(minimal_payload):
+    # Must create a fresh client because other tests may have set auth headers
+    # on the session-scoped client fixture, which would cause this test to pass
+    # with 200 instead of the expected 401.
+    from fastapi.testclient import TestClient
+    from main import app
+    with TestClient(app, raise_server_exceptions=True) as fresh_client:
+        resp = fresh_client.post("/underwriting/evaluate", json=minimal_payload)
+        assert resp.status_code == 401
 
 
 def test_evaluate_api_hiv_decline(client, auth_headers, minimal_payload):

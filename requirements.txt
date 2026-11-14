@@ -43,6 +43,19 @@ Pillow==10.4.0
 
 # ── Logging / observability ───────────────────────────────────────────────────
 structlog==24.1.0          # structured JSON logging with contextvars
+sentry-sdk[fastapi]>=2.20.0   # error tracking + performance (DSN via SENTRY_DSN)
+opentelemetry-sdk==1.27.0         # distributed tracing core
+opentelemetry-api==1.27.0
+opentelemetry-exporter-otlp==1.27.0  # OTLP/HTTP exporter (ends at OTEL_EXPORTER_OTLP_ENDPOINT)
+opentelemetry-instrumentation-fastapi==0.48b0
+opentelemetry-instrumentation-httpx==0.48b0
+prometheus-fastapi-instrumentator>=7.0.0  # scrapable /metrics endpoint
+
+# ── Secrets / Vault ────────────────────────────────────────────────────────────
+hvac==2.3.0                     # HashiCorp Vault Python client
+
+# ── Rate Limiting / Caching ──────────────────────────────────────────────────
+redis>=5.0.0                    # Redis client for shared rate limiting
 
 # ── Testing ───────────────────────────────────────────────────────────────────
 pytest==8.3.4
@@ -50,6 +63,7 @@ pytest-asyncio==0.24.0
 httpx==0.28.0                   # TestClient
 
 # ── AI / ML engines ───────────────────────────────────────────────────────────
+cryptography==43.0.3
 xgboost==2.1.3
 scikit-learn==1.5.2
 anthropic==0.40.0

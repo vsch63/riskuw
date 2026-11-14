@@ -47,14 +47,24 @@ _OPERATOR_MAP = {
     "IF": "IF",
     "ELSE": "ELSE",
     "ENDIF": "ENDIF",
+    "GOTO": "GOTO",
 }
 
 # parameter_type -> FormulaEngine parameter_source + input field name
 _INPUT_FIELD_PARAMS = {
     "AGE":               "age",
+    "SUM_ASSURED":       "sum_assured",
+    "FACE_AMOUNT":       "face_amount",
+    "DEBIT_POINTS":      "net_debit_points",
+    "POLICY_TERM":       "policy_term",
+    "ANNUAL_INCOME":     "annual_income",
     "ANNUAL_SALARY":     "annual_salary",
     "SCHEME_MEMBER_COUNT": "scheme_member_count",
     "EMPLOYER_CODE":     "employer_code",
+    "POLICY_RESERVE":    "policy_reserve",
+    "FUND_VALUE":        "fund_value",
+    "PREVIOUS_RESULT":   "previous_result",
+    "RATE_SCALE":        "rate_scale",
 }
 
 
@@ -290,7 +300,7 @@ def _load_formula(conn, formula_id: str) -> Optional[Formula]:
         cur.execute(
             """
             SELECT seq_no, operator, factor, parameter_type, user_value, user_label,
-                   reference_table_id, condition
+                   context_key, reference_table_id, condition
             FROM uw_formula_step
             WHERE formula_id = %s::uuid
             ORDER BY seq_no
@@ -309,6 +319,7 @@ def _load_formula(conn, formula_id: str) -> Optional[Formula]:
 
             constant_value = None
             input_field = None
+            context_key = None
             reference_table = None
 
             if ptype == "USER_VALUE":
@@ -317,15 +328,31 @@ def _load_formula(conn, formula_id: str) -> Optional[Formula]:
             elif ptype in _INPUT_FIELD_PARAMS:
                 input_field = _INPUT_FIELD_PARAMS[ptype]
                 parameter_source = "INPUT_FIELD"
+            elif ptype == "USER_LABEL":
+                input_field = sd.get("user_label")
+                if not input_field:
+                    logger.warning("Formula %s step %s has USER_LABEL without user_label",
+                                   header["formula_name"], sd.get("seq_no"))
+                    continue
+                parameter_source = "INPUT_FIELD"
             elif ptype == "REFERENCE_TABLE":
                 parameter_source = "REFERENCE_TABLE"
                 input_field = sd.get("user_label") or "age"
                 if sd.get("reference_table_id"):
                     reference_table = _load_reference_table(conn, str(sd["reference_table_id"]))
+            elif ptype == "CONTEXT_FIELD":
+                context_key = sd.get("context_key")
+                if not context_key:
+                    logger.warning("Formula %s step %s has CONTEXT_FIELD without context_key",
+                                   header["formula_name"], sd.get("seq_no"))
+                    continue
+                parameter_source = "CONTEXT_FIELD"
+                input_field = context_key
             else:
-                logger.warning("Formula %s step %s has unsupported parameter_type %s",
-                               header["formula_name"], sd.get("seq_no"), ptype)
-                continue
+                raise ValueError(
+                    f"Formula {header['formula_name']} step {sd.get('seq_no')} "
+                    f"has unsupported parameter_type {ptype}"
+                )
 
             steps.append(FormulaStep(
                 seq=int(sd["seq_no"]),
@@ -334,6 +361,7 @@ def _load_formula(conn, formula_id: str) -> Optional[Formula]:
                 parameter_source=parameter_source,
                 constant_value=constant_value,
                 input_field=input_field,
+                context_key=(context_key if ptype == "CONTEXT_FIELD" else None),
                 reference_table=reference_table,
                 condition=_parse_condition(sd.get("condition")),
             ))

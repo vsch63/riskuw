@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional
+from uuid import UUID
 from deps import CurrentUser
 
 router = APIRouter(prefix="/policy", tags=["policy-admin"])
@@ -78,6 +79,7 @@ def list_policies(
     search:   str = Query(default=""),
     page:     int = Query(default=1, ge=1),
     per_page: int = Query(default=50, le=200),
+    case_id:  Optional[UUID] = Query(default=None),
     current:  CurrentUser = None,
 ):
     if current.role not in ALLOWED_ROLES:
@@ -87,6 +89,9 @@ def list_policies(
         cur = conn.cursor()
         where = ["tenant_id = %s"]
         params = [current.tenant_id]
+        if case_id is not None:
+            where.append("case_id = %s")
+            params.append(str(case_id))
         if status:
             where.append("status = %s")
             params.append(status)
@@ -102,7 +107,7 @@ def list_policies(
         cur.execute(f"""
             SELECT policy_number, applicant_ref, applicant_name, product_code,
                    sum_assured, annual_premium, status, issue_date,
-                   next_premium_due, total_premiums_paid, id
+                   next_premium_due, total_premiums_paid, id, case_id
             FROM policy
             WHERE {where_sql}
             ORDER BY created_at DESC
@@ -117,6 +122,8 @@ def list_policies(
                 if r.get(k):
                     r[k] = str(r[k])
             r["id"] = str(r["id"])
+            if r.get("case_id") is not None:
+                r["case_id"] = str(r["case_id"])
 
         cur.execute(f"SELECT COUNT(*) AS c FROM policy WHERE {where_sql}", params)
         total = cur.fetchone()["c"]
@@ -248,6 +255,30 @@ def issue_policy(case_id: str, body: IssuePolicyRequest, current: CurrentUser = 
 
         _log_status_change(cur, policy_id, None, "PENDING_ACCEPTANCE",
                             "Policy issued from approved UW case", current.username)
+
+        # ── Update underwriting snapshot with actual policy_id ────────────────────
+        # The snapshot was created earlier with uw_case_id as policy_id proxy.
+        # Now that the real policy exists, link them properly.
+        cur.execute("""
+            UPDATE underwriting_snapshots
+            SET policy_id = %s
+            WHERE uw_case_id = %s AND tenant_id = %s
+        """, (policy_id, case["case_id"], current.tenant_id))
+
+        # ── Link policy_admin_queue entry to this uw_case ───────────────────────
+        # Find a matching queue entry (same applicant_ref + product_code + tenant)
+        # that doesn't already have a different uw_case linked, and update it.
+        cur.execute("""
+            UPDATE policy_admin_queue
+            SET case_id = %s
+            WHERE applicant_ref = %s
+              AND product_code = %s
+              AND tenant_id = %s
+              AND (case_id IS NULL OR case_id = '' OR case_id = %s)
+              AND status IN ('UNPROCESSED', 'IN_REVIEW', 'PENDING', 'IN_PROGRESS')
+            ORDER BY decision_date DESC
+            LIMIT 1
+        """, (case["case_id"], case["applicant_ref"], case["product_code"], current.tenant_id, case["case_id"]))
 
         conn.commit()
         cur.close()

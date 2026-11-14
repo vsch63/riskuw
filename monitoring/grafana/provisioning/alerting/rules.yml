@@ -1,0 +1,170 @@
+# Grafana alert rules — RiskUW SLOs.
+#
+# Evaluated against the provisioned "prometheus" datasource every 60s.
+# All rules route to the default policy (ops-webhook) unless overridden.
+# Metric names are the prometheus-fastapi-instrumentator defaults from /metrics.
+#
+# See docs/slos.md for the SLO definitions and response playbooks.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: RiskUW-SLOs
+    folder: RiskUW
+    interval: 1m
+    rules:
+
+      # ── Availability: the API must be scrapable ──────────────────────────────
+      - uid: riskuw-api-down
+        title: "RiskUW API is down or not being scraped"
+        condition: A
+        for: 10m
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 360
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'up{job="riskuw-api"}'
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              datasource:
+                type: prometheus
+                uid: prometheus
+        conditions:
+          - evaluator:
+              type: eq
+              params: [0]
+            operator:
+              type: and
+            query:
+              params: [A]
+            reducer:
+              type: last
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: "RiskUW API unreachable"
+          description: "Prometheus cannot scrape riskuw-api (up == 0) for 10m. Check fastapi container + deployment."
+
+      # ── Error budget: 5xx rate must stay under 5% over 5m ───────────────────
+      - uid: riskuw-5xx-rate
+        title: "RiskUW API 5xx error rate > 5% (5m window)"
+        condition: A
+        for: 10m
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 360
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: |
+                sum(increase(http_requests_total{status=~"5.."}[5m]))
+                /
+                sum(increase(http_requests_total[5m]))
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              datasource:
+                type: prometheus
+                uid: prometheus
+        conditions:
+          - evaluator:
+              type: gt
+              params: [0.05]
+            operator:
+              type: and
+            query:
+              params: [A]
+            reducer:
+              type: last
+        labels:
+          severity: critical
+          slo: error-rate
+        annotations:
+          summary: "RiskUW API 5xx error rate > 5%"
+          description: "More than 5% of requests failed with a 5xx over 5m. Check Sentry + backend logs."
+
+      # ── Latency SLO: p99 under 2s over 5m ───────────────────────────────────
+      - uid: riskuw-p99-latency
+        title: "RiskUW API p99 latency > 2s (5m window)"
+        condition: A
+        for: 10m
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 360
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))'
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              datasource:
+                type: prometheus
+                uid: prometheus
+        conditions:
+          - evaluator:
+              type: gt
+              params: [2]
+            operator:
+              type: and
+            query:
+              params: [A]
+            reducer:
+              type: last
+        labels:
+          severity: warning
+          slo: latency
+        annotations:
+          summary: "RiskUW API p99 latency > 2s"
+          description: "p99 response time exceeded 2s over the last 5m. Investigate the DB pool, slow routes, or AI engine latency."
+
+      # ── Abuse / misconfiguration: burst of 429 rate-limit rejections ────────
+      - uid: riskuw-429-burst
+        title: "RiskUW API rate-limit rejections (429) burst"
+        condition: A
+        for: 5m
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 360
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum(increase(http_requests_total{status="429"}[5m]))'
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+              datasource:
+                type: prometheus
+                uid: prometheus
+        conditions:
+          - evaluator:
+              type: gt
+              params: [50]
+            operator:
+              type: and
+            query:
+              params: [A]
+            reducer:
+              type: last
+        labels:
+          severity: warning
+          slo: availability
+        annotations:
+          summary: "Rate limiting is rejecting requests"
+          description: "Over 50 requests were rejected with 429 in 5m. Could be a misconfigured client, a compromised token, or a quota that is too low."

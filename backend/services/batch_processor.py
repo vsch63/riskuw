@@ -24,7 +24,7 @@ logger = logging.getLogger("uw_platform")
 
 REQUIRED_COLUMNS = {
     "applicant_ref", "product_code", "age", "gender",
-    "face_amount", "state",
+    "state",
 }
 
 COLUMN_ALIASES = {
@@ -55,9 +55,11 @@ def _normalise_row(row: dict) -> dict:
 def _coerce(row: dict) -> dict:
     """Type-coerce string values from CSV into proper Python types."""
     int_fields  = {"age", "coverage_term_yrs", "height_inches", "weight_lbs",
-                   "systolic_bp", "diastolic_bp", "alcohol_drinks_week"}
-    float_fields = {"face_amount", "annual_income", "existing_coverage", "a1c",
-                   "tobacco_quit_years", "heart_event_years_ago"}
+                   "systolic_bp", "diastolic_bp", "alcohol_drinks_week",
+                   "scheme_member_count"}
+    float_fields = {"face_amount", "annual_income", "annual_salary", "existing_coverage", "a1c",
+                    "height_cm", "weight_kg", "bmi",
+                    "tobacco_quit_years", "heart_event_years_ago"}
     bool_fields  = {"hiv_positive", "cirrhosis", "stroke_history", "kidney_disease",
                    "depression_history", "dep_hosp", "epilepsy", "copd",
                    "hazardous_activity", "fh_cardio", "fh_stroke"}
@@ -84,10 +86,13 @@ def _coerce(row: dict) -> dict:
 
 
 def process_batch_job(job_id: str, file_bytes: bytes, filename: str,
-                      submitted_by: str, tenant_id: str) -> dict:
+                      submitted_by: str, tenant_id: str,
+                      ai_engine: str = "rules_only") -> dict:
     """
     Full batch processing pipeline.
-    Returns summary dict: {processed, approved, declined, referred, errored}
+    Returns summary dict: {processed, approved, declined, referred, errored}.
+    ``ai_engine`` is accepted as part of the queue contract; AI scoring remains
+    opt-in and must be explicitly integrated rather than silently falling back.
     """
     from database import get_conn, release_conn
     from services.uw_engine import run_evaluation
@@ -130,6 +135,11 @@ def process_batch_job(job_id: str, file_bytes: bytes, filename: str,
         for i, raw_row in enumerate(records, start=1):
             row = _coerce(_normalise_row(raw_row))
             row.setdefault("applicant_ref", f"BATCH-{job_id[:6]}-{i:04d}")
+            # A product-scoped BENEFIT formula may derive face_amount from
+            # annual_salary/member-count inputs. Preserve the optional column
+            # as zero so individual products still receive their normal
+            # product-eligibility response when it is omitted.
+            row.setdefault("face_amount", 0)
 
             t0 = time.monotonic()
             status = "OK"

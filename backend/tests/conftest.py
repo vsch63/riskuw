@@ -16,10 +16,6 @@ from fastapi.testclient import TestClient
 # test shell doesn't export them. Repo root is two levels up from this file.
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
-# The API refuses to boot without a configured JWT_SECRET (deps.py) — give
-# tests a deterministic key before anything imports the app.
-os.environ.setdefault("JWT_SECRET", "test-secret-change-me")
-
 # Point at a test DB before importing app. Override with TEST_DATABASE_URL.
 # Note: postgres listens on 5433 here (5432 belongs to the DNB stack).
 _default_test_url = (
@@ -30,6 +26,10 @@ _default_test_url = (
 # Hard override (not setdefault): .env loads a dev DATABASE_URL and the test
 # suite must never touch it. TEST_DATABASE_URL wins over the default.
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", _default_test_url)
+
+# The API refuses to boot without a configured JWT_SECRET (deps.py) — give
+# tests a deterministic key before anything imports the app.
+os.environ.setdefault("JWT_SECRET", "test-secret-change-me")
 os.environ["JWT_SECRET"] = os.environ.get("TEST_JWT_SECRET", "test-secret-do-not-use-in-production")
 os.environ["ENVIRONMENT"] = "test"
 

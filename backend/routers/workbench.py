@@ -24,7 +24,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from database import get_conn, release_conn
-from routers.auth import CurrentUser
+from deps import CurrentUser
+from services.case_access import require_case_access, require_assignee, require_underwriter
 from services.inapp_notify import emit, emit_to_case_owner
 
 logger = logging.getLogger("uw_platform")
@@ -38,6 +39,36 @@ def _get_db():
 
 def _row(r) -> dict:
     return dict(r) if hasattr(r, "keys") else dict(r)
+
+
+def _audit_workbench_event(
+    conn,
+    current: CurrentUser,
+    event_type: str,
+    entity_type: str,
+    entity_id: int | str,
+    after_state: dict,
+    *,
+    category: str = "WORKBENCH",
+) -> None:
+    """Record a workbench mutation without allowing audit failure to block it."""
+    try:
+        from services.audit import log_event
+        log_event(
+            conn,
+            event_category=category,
+            event_type=event_type,
+            actor_username=current.username,
+            actor_role=current.role,
+            entity_type=entity_type,
+            entity_id=str(entity_id),
+            entity_ref=str(entity_id),
+            after_state=after_state,
+            tenant_id=current.tenant_id,
+            source="API",
+        )
+    except Exception:
+        logger.warning("workbench audit event failed", exc_info=True)
 
 
 WORKBENCH_STATUSES = [
@@ -360,6 +391,90 @@ def get_case_detail(case_id: int, current: CurrentUser):
         release(conn)
 
 
+@router.get("/cases/{case_id}/assistant")
+def prepare_case_assistant_brief(case_id: int, current: CurrentUser):
+    """Prepare an explainable, human-review case brief.
+
+    This is the first controlled agent capability: it reads only the
+    tenant-scoped case, requirements and notes, and returns suggested next
+    actions. It never changes the decision, pricing or case status.
+    """
+    conn, release = _get_db()
+    try:
+        cur = conn.cursor()
+        require_case_access(cur, current, case_id)
+        cur.execute("""
+            SELECT applicant_ref, applicant_name, product_code, face_amount,
+                   age, gender, outcome, risk_class, net_debit_points, reason,
+                   status
+            FROM policy_admin_queue
+            WHERE id=%s AND tenant_id=%s
+        """, (case_id, current.tenant_id))
+        case = cur.fetchone()
+        if not case:
+            raise HTTPException(404, "Case not found")
+        case = _row(case)
+        cur.execute("""
+            SELECT requirement_type, description, status
+            FROM case_requirements
+            WHERE case_ref_id=%s AND status='REQUESTED'
+            ORDER BY requested_at
+        """, (case_id,))
+        pending = [_row(row) for row in cur.fetchall()]
+        cur.execute("""
+            SELECT note FROM case_notes
+            WHERE case_ref_id=%s ORDER BY created_at DESC LIMIT 5
+        """, (case_id,))
+        recent_notes = [_row(row).get("note", "") for row in cur.fetchall()]
+        cur.close()
+
+        risk_factors = []
+        if case.get("reason"):
+            risk_factors.append(case["reason"])
+        if case.get("net_debit_points") is not None:
+            risk_factors.append(f"Rules engine debit points: {case['net_debit_points']}")
+        if case.get("risk_class"):
+            risk_factors.append(f"Risk class: {case['risk_class']}")
+
+        next_actions = []
+        if pending:
+            next_actions.append("Review and resolve the outstanding evidence requirements")
+        assignment = None
+        cur = conn.cursor()
+        cur.execute("SELECT assigned_to, priority, workbench_status FROM case_assignments WHERE case_ref_id=%s", (case_id,))
+        assignment_row = cur.fetchone()
+        if assignment_row:
+            assignment = _row(assignment_row)
+        cur.close()
+        if not assignment or not assignment.get("assigned_to"):
+            next_actions.append("Assign the case to an authorised underwriter")
+        if not next_actions:
+            next_actions.append("Review the rule explanation and record an authorised final decision")
+
+        return {
+            "agent": "case_preparation",
+            "case_id": case_id,
+            "summary": (
+                f"{case.get('applicant_name') or case.get('applicant_ref')} is a "
+                f"{case.get('outcome', 'REFERRED').replace('_', ' ').lower()} "
+                f"{case.get('product_code') or 'underwriting'} case requiring human review."
+            ),
+            "risk_factors": risk_factors,
+            "missing_evidence": pending,
+            "recent_notes": recent_notes,
+            "next_actions": next_actions,
+            "assignment": assignment,
+            "guardrail": "Assistive brief only — it cannot approve, decline, price or alter this case.",
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("case assistant brief failed", exc_info=exc)
+        raise HTTPException(500, "Could not prepare case brief") from exc
+    finally:
+        release(conn)
+
+
 # ── Assign ────────────────────────────────────────────────────────────────────
 
 @router.post("/cases/{case_id}/assign")
@@ -367,6 +482,9 @@ def assign_case(case_id: int, body: AssignRequest, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        require_case_access(cur, current, case_id, write=True)
+        if body.assigned_to:
+            require_assignee(cur, current, body.assigned_to)
         _ensure_assignment(cur, case_id)
         cur.execute("""
             UPDATE case_assignments
@@ -384,9 +502,17 @@ def assign_case(case_id: int, body: AssignRequest, current: CurrentUser):
                  title=f"Case {case_id} assigned to you",
                  body=f"Case {case_id} was assigned by {current.username}.",
                  case_ref_id=case_id)
+        _audit_workbench_event(
+            conn, current, "CASE_ASSIGNED", "policy_admin_queue", case_id,
+            {"assigned_to": body.assigned_to, "assigned_by": current.username},
+            category="ASSIGNMENT",
+        )
         conn.commit()
         cur.close()
         return row
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception as e:
         conn.rollback()
         raise HTTPException(500, f"Assign failed: {e}")
@@ -401,6 +527,7 @@ def update_status(case_id: int, body: StatusUpdateRequest, current: CurrentUser)
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        require_case_access(cur, current, case_id, write=True)
         _ensure_assignment(cur, case_id)
 
         if body.workbench_status and body.workbench_status not in WORKBENCH_STATUSES:
@@ -428,6 +555,11 @@ def update_status(case_id: int, body: StatusUpdateRequest, current: CurrentUser)
             WHERE case_ref_id=%s RETURNING *
         """, params)
         row = _row(cur.fetchone())
+        _audit_workbench_event(
+            conn, current, "CASE_STATUS_CHANGED", "policy_admin_queue", case_id,
+            {"workbench_status": body.workbench_status, "priority": body.priority,
+             "sla_hours": body.sla_hours},
+        )
         conn.commit()
         cur.close()
         return row
@@ -447,6 +579,7 @@ def list_notes(case_id: int, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        require_case_access(cur, current, case_id)
         cur.execute("""
             SELECT id, author, note, created_at
             FROM case_notes WHERE case_ref_id=%s ORDER BY created_at DESC
@@ -465,6 +598,7 @@ def add_note(case_id: int, body: NoteRequest, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        require_case_access(cur, current, case_id, write=True)
         _ensure_assignment(cur, case_id)
         cur.execute("""
             INSERT INTO case_notes (case_ref_id, author, note)
@@ -481,6 +615,9 @@ def add_note(case_id: int, body: NoteRequest, current: CurrentUser):
         conn.commit()
         cur.close()
         return row
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception as e:
         conn.rollback()
         raise HTTPException(500, f"Add note failed: {e}")
@@ -497,6 +634,7 @@ def add_requirement(case_id: int, body: RequirementCreate, current: CurrentUser)
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        require_case_access(cur, current, case_id, write=True)
         _ensure_assignment(cur, case_id)
         cur.execute("""
             INSERT INTO case_requirements (case_ref_id, requirement_type, description, requested_by)
@@ -519,6 +657,11 @@ def add_requirement(case_id: int, body: RequirementCreate, current: CurrentUser)
                                 f"{(body.description or '').strip()[:160]}",
                            except_actor=current.username,
                            tenant_id=current.tenant_id)
+        _audit_workbench_event(
+            conn, current, "REQUIREMENT_REQUESTED", "case_requirement", row["id"],
+            {"case_id": case_id, "status": row.get("status"),
+             "requirement_type": body.requirement_type},
+        )
         conn.commit()
         cur.close()
         return row
@@ -533,6 +676,7 @@ def add_requirement(case_id: int, body: RequirementCreate, current: CurrentUser)
 
 @router.patch("/requirements/{req_id}")
 def update_requirement(req_id: int, body: RequirementUpdate, current: CurrentUser):
+    require_underwriter(current)
     if body.status not in REQUIREMENT_STATUSES:
         raise HTTPException(400, f"Invalid status. Must be one of {REQUIREMENT_STATUSES}")
     conn, release = _get_db()
@@ -542,10 +686,11 @@ def update_requirement(req_id: int, body: RequirementUpdate, current: CurrentUse
         cur.execute(f"""
             UPDATE case_requirements
             SET status=%s, notes=%s, received_at={received_at_sql}
-            WHERE id=%s
+            WHERE id=%s AND case_ref_id IN
+                (SELECT id FROM policy_admin_queue WHERE tenant_id=%s)
             RETURNING id, case_ref_id, requirement_type, description, status,
                       requested_by, requested_at, received_at, notes
-        """, (body.status, body.notes, req_id))
+        """, (body.status, body.notes, req_id, current.tenant_id))
         row = cur.fetchone()
         if not row:
             raise HTTPException(404, "Requirement not found")
@@ -573,9 +718,14 @@ def update_requirement(req_id: int, body: RequirementUpdate, current: CurrentUse
             emit(conn, tenant_id=current.tenant_id, recipient=row["requested_by"],
                  event_type="REQUIREMENT",
                  title=f"Requirement {body.status.lower()} — case {case_ref_id}",
-                 body=f"{row['requirement_type']} was marked {body.status} by {current.username}.",
-                 case_ref_id=case_ref_id)
+                  body=f"{row['requirement_type']} was marked {body.status} by {current.username}.",
+                  case_ref_id=case_ref_id)
 
+        _audit_workbench_event(
+            conn, current, "REQUIREMENT_UPDATED", "case_requirement", req_id,
+            {"case_id": case_ref_id, "status": body.status,
+             "requirement_type": row.get("requirement_type")},
+        )
         conn.commit()
         cur.close()
         return row
@@ -592,12 +742,15 @@ def update_requirement(req_id: int, body: RequirementUpdate, current: CurrentUse
 
 @router.post("/cases/{case_id}/decision")
 def record_decision(case_id: int, body: DecisionRequest, current: CurrentUser):
+    if body.final_outcome not in {"APPROVED", "APPROVED_RATED", "DECLINED", "POSTPONED"}:
+        raise HTTPException(400, "Invalid final outcome")
     if not body.final_reason.strip():
         raise HTTPException(400, "A reason is required for the final decision")
 
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        require_case_access(cur, current, case_id, write=True)
         _ensure_assignment(cur, case_id)
 
         new_wb_status = "APPROVED" if "APPROVED" in body.final_outcome.upper() else (
@@ -700,6 +853,11 @@ def record_decision(case_id: int, body: DecisionRequest, current: CurrentUser):
         except Exception as notif_err:
             logger.warning(f"Decision notification failed for case {case_id}: {notif_err}")
 
+        _audit_workbench_event(
+            conn, current, "CASE_DECISION_RECORDED", "policy_admin_queue", case_id,
+            {"outcome": body.final_outcome, "reason": body.final_reason.strip()},
+            category="DECISION",
+        )
         cur.close()
         return assignment
     except HTTPException:
@@ -724,9 +882,9 @@ def list_underwriters(current: CurrentUser):
             SELECT username, full_name, role
             FROM uw_user
             WHERE role IN ('underwriter','senior_underwriter','admin','super_admin')
-              AND is_active = true
+              AND is_active = true AND is_deleted = false AND tenant_id=%s
             ORDER BY role, username
-        """)
+        """, (current.tenant_id,))
         rows = [_row(r) for r in cur.fetchall()]
         cur.close()
         return rows

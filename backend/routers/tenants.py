@@ -103,7 +103,8 @@ def list_tenants(current: CurrentUser):
             " decisions_this_month, sso_enabled, api_enabled, timezone,"
             " date_format, notes, trial_ends_at, contract_start, contract_end,"
             " created_at, logo_url "
-            "FROM tenant ORDER BY tenant_name"
+            "FROM tenant WHERE (%s OR id=%s::uuid) ORDER BY tenant_name",
+            (current.role == "super_admin", current.tenant_id),
         )
         rows = cur.fetchall()
         cur.close()
@@ -114,6 +115,8 @@ def list_tenants(current: CurrentUser):
 
 @router.get("/{tid}")
 def get_tenant(tid: str, current: CurrentUser):
+    if current.role != "super_admin" and tid != current.tenant_id:
+        raise HTTPException(404, "Tenant not found")
     if current.role not in ("super_admin", "admin"):
         raise HTTPException(403, "Super admin only")
     conn, release = _get_db()
@@ -145,6 +148,8 @@ def get_country_config(tid: str, current: CurrentUser):
     currency. Single source of truth consumed by System Config (currency
     display) and Integrations (default verification country).
     """
+    if current.role != "super_admin" and tid != current.tenant_id:
+        raise HTTPException(404, "Tenant not found")
     from services.country_currency import currency_for_country, list_countries
     conn, release = _get_db()
     try:
@@ -230,8 +235,9 @@ def create_tenant(body: TenantCreate, current: CurrentUser):
 
 @router.patch("/{tid}")
 def update_tenant(tid: str, body: TenantUpdate, current: CurrentUser):
-    if current.role not in ("super_admin", "admin"):
-        raise HTTPException(403, "Admins only")
+    # Contains billing limits, API/SSO and global currency settings, not just a profile.
+    if current.role != "super_admin":
+        raise HTTPException(403, "Platform administrator required")
     updates = {k: v for k, v in body.model_dump().items() if v is not None}
     if not updates:
         raise HTTPException(400, "No fields to update")
@@ -312,6 +318,8 @@ def activate_tenant(tid: str, current: CurrentUser):
 
 @router.get("/{tid}/audit")
 def tenant_audit(tid: str, current: CurrentUser):
+    if current.role != "super_admin" and tid != current.tenant_id:
+        raise HTTPException(404, "Tenant not found")
     if current.role not in ("super_admin", "admin"):
         raise HTTPException(403, "Admins only")
     conn, release = _get_db()

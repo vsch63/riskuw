@@ -19,7 +19,7 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, model_validator
 
 from deps import CurrentUser
@@ -40,6 +40,9 @@ def _get_db():
 class BuildInfo(BaseModel):
     height_inches: float | None = None
     weight_lbs: float | None = None
+    height_cm: float | None = None
+    weight_kg: float | None = None
+    bmi: float | None = None
 
 class BloodPressure(BaseModel):
     systolic: int | None = None
@@ -78,8 +81,13 @@ class EvaluateRequest(BaseModel):
     state: str = "MH"
     product_type: str = "INDIVIDUAL_TERM"
     product_code: str
-    face_amount: float
+    face_amount: float = 0
     coverage_term_yrs: int = 20
+    # Explicit group-life inputs used by product-scoped BENEFIT formulas.
+    # Extra fields remain allowed for carrier-specific USER_LABEL inputs.
+    annual_salary: float | None = None
+    scheme_member_count: int | None = None
+    employer_code: str | None = None
     policy_effective_date: str | None = None
     policy_expire_date: str | None = None
     # Medical
@@ -113,6 +121,9 @@ class EvaluateRequest(BaseModel):
     # height/weight at top level (legacy format)
     height_inches: float | None = None
     weight_lbs: float | None = None
+    height_cm: float | None = None
+    weight_kg: float | None = None
+    bmi: float | None = None
     systolic_bp: int | None = None
     diastolic_bp: int | None = None
     annual_income: float | None = None
@@ -128,6 +139,14 @@ class EvaluateRequest(BaseModel):
     address_line1: str | None = None
     city:          str | None = None
     pincode:       str | None = None
+
+    # Agent / Broker details (for commission tracking, attribution, audit)
+    agent_id:      str | None = None
+    agent_name:    str | None = None
+    agent_code:    str | None = None
+    broker_id:     str | None = None
+    broker_name:   str | None = None
+    broker_code:   str | None = None
 
 
 # ── UW Scale evaluation helper ────────────────────────────────────────────────
@@ -301,7 +320,16 @@ def _evaluate_uw_scales(conn, product_code: str, applicant: dict) -> tuple[int, 
 
 def _calc_bmi(applicant: dict) -> float | None:
     """Calculate BMI from height/weight fields."""
+    if applicant.get("bmi") is not None:
+        try:
+            return round(float(applicant["bmi"]), 1)
+        except (TypeError, ValueError):
+            return None
     build = applicant.get("build") or {}
+    height_cm = applicant.get("height_cm") or build.get("height_cm")
+    weight_kg = applicant.get("weight_kg") or build.get("weight_kg")
+    if height_cm and weight_kg and float(height_cm) > 0 and float(weight_kg) > 0:
+        return round(float(weight_kg) / ((float(height_cm) / 100) ** 2), 1)
     h = applicant.get("height_inches") or build.get("height_inches")
     w = applicant.get("weight_lbs")    or build.get("weight_lbs")
     if h and w and float(h) > 0:
@@ -312,7 +340,11 @@ def _calc_bmi(applicant: dict) -> float | None:
 # ── Evaluate ──────────────────────────────────────────────────────────────────
 
 @router.post("/evaluate")
-def evaluate(body: EvaluateRequest, current: FlexibleAuth):
+def evaluate(
+    body: EvaluateRequest,
+    current: FlexibleAuth,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
     """
     Run the underwriting rules engine and persist the decision.
     Delegates to services.uw_engine.run_evaluation() if available,
@@ -323,8 +355,8 @@ def evaluate(body: EvaluateRequest, current: FlexibleAuth):
     try:
         from services.uw_engine import run_evaluation
         result = run_evaluation(body.model_dump(), current.username, current.tenant_id)
-    except ImportError:
-        result = _fallback_evaluate(body, current)
+    except ImportError as exc:
+        raise HTTPException(503, "Underwriting engine unavailable; no decision issued") from exc
 
     # Apply ICD-10 extra debit points
     extra_debits = getattr(body, 'extra_debit_points', 0) or 0
@@ -361,17 +393,35 @@ def evaluate(body: EvaluateRequest, current: FlexibleAuth):
             result["outcome"] = "APPROVED_RATED"
 
 
-    case_number = _persist_decision(body, result, current)
-    if case_number:
-        result["case_number"] = case_number
-
     # Echo request context so the letter/PDF generators can render it. The
     # engine already returns product_code/face_amount on the normal path; this
     # also covers hard-decline and fallback returns.
     result["product_code"] = body.product_code
-    result["face_amount"]  = body.face_amount
+    # BENEFIT formulas may derive the face amount before underwriting. Preserve
+    # that effective amount for the canonical case and response payload.
+    result["face_amount"]  = result.get("face_amount", body.face_amount)
+    if result.get("benefit_amount") is not None:
+        body.face_amount = float(result["benefit_amount"])
 
-    _persist_to_queue(body, result, current)
+    # One canonical transaction owns application → case → decision → queue.
+    # A failed commit must fail the request; returning a decision without a
+    # durable case creates an untraceable underwriting outcome.
+    try:
+        from services.canonical_case import persist_canonical_case
+        result = persist_canonical_case(
+            body, result, current,
+            idempotency_key=idempotency_key,
+            source="ONLINE",
+        )
+    except Exception as exc:
+        from services.canonical_case import IdempotencyConflict
+        if isinstance(exc, IdempotencyConflict):
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        logger.error("Canonical evaluation persistence failed", exc_info=exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Underwriting decision could not be committed. No case was issued.",
+        ) from exc
 
     # ── Send decision email if applicant email is available ───────────────────
     try:
@@ -449,6 +499,19 @@ def _persist_decision(body: "EvaluateRequest", result: dict, current) -> str | N
         case_number = f"CASE-{ts}"
 
         # ── 1. application ───────────────────────────────────────────────────────
+        # Determine agent/broker fields from request
+        import logging
+        logger = logging.getLogger(__name__)
+        agent_id_val   = getattr(body, 'agent_id', None)
+        agent_name_val = getattr(body, 'agent_name', None)
+        agent_code_val = getattr(body, 'agent_code', None)
+        broker_id_val  = getattr(body, 'broker_id', None)
+        broker_name_val = getattr(body, 'broker_name', None)
+        broker_code_val = getattr(body, 'broker_code', None)
+        logger.error(f"AGENT DEBUG: agent_id={agent_id_val}, agent_name={agent_name_val}, agent_code={agent_code_val}")
+        # submitted_by_agent: prefer agent_id, fallback to agent_code, else username
+        submitted_by_agent_val = agent_id_val or agent_code_val or username
+
         cur.execute(
             """
             INSERT INTO application (
@@ -456,12 +519,14 @@ def _persist_decision(body: "EvaluateRequest", result: dict, current) -> str | N
                 applicant_ref, age, gender, state, citizenship,
                 face_amount, coverage_term_yrs, is_replacement, status,
                 submitted_at, raw_payload,
+                agent_id, agent_name, submitted_by_agent,
                 created_by, updated_by, version, is_deleted, tenant_id
             ) VALUES (
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s,
                 %s, %s, %s, %s,
                 now(), %s,
+                %s, %s, %s,
                 %s, %s, 1, false, %s
             )
             """,
@@ -471,6 +536,7 @@ def _persist_decision(body: "EvaluateRequest", result: dict, current) -> str | N
                 body.face_amount, getattr(body, "coverage_term_yrs", None) or getattr(body, "term_yrs", None),
                 False, status,
                 __import__("json").dumps(body.model_dump(), default=str),
+                agent_id_val, agent_name_val, submitted_by_agent_val,
                 username, username, tenant_id,
             ),
         )
@@ -511,6 +577,9 @@ def _persist_decision(body: "EvaluateRequest", result: dict, current) -> str | N
             "raw_result": {k: v for k, v in result.items()
                             if k not in ("rules_fired", "error_codes")},
         }
+        approved_premium = result.get("approved_premium")
+        if approved_premium is None:
+            approved_premium = result.get("premium")
 
         cur.execute(
             """
@@ -543,7 +612,7 @@ def _persist_decision(body: "EvaluateRequest", result: dict, current) -> str | N
                 result.get("total_credit_points", 0) or 0,
                 result.get("net_debit_points", 0) or 0,
                 body.face_amount if status == "APPROVED" else None,
-                result.get("approved_premium") or result.get("premium"),
+                approved_premium,
                 result.get("decline_reason_code"),
                 result.get("adverse_action_text") or result.get("primary_reason"),
                 __import__("json").dumps(findings, default=str),
@@ -555,6 +624,10 @@ def _persist_decision(body: "EvaluateRequest", result: dict, current) -> str | N
 
         conn.commit()
         cur.close()
+        # Preserve canonical identity for queue → case → policy/letter lookup.
+        # Only publish the IDs after the canonical records have committed.
+        result["case_id"] = case_id
+        result["persisted_application_id"] = app_id
         return case_number
 
     except Exception as e:
@@ -784,7 +857,7 @@ def _fallback_evaluate(body: EvaluateRequest, current: CurrentUser) -> dict:
         if outcome in ("APPROVED_STP", "APPROVED_RATED"):
             try:
                 from services.premium_engine import PremiumEngine
-                engine    = PremiumEngine(conn)
+                engine    = PremiumEngine(conn, tenant_id=current.tenant_id)
                 prem      = engine.calculate(
                     product_code = body.product_code,
                     applicant    = body.model_dump(exclude_none=False),
@@ -859,8 +932,8 @@ def _persist_to_queue(body: EvaluateRequest, result: dict, current: CurrentUser)
             INSERT INTO policy_admin_queue
                 (applicant_ref, product_code, face_amount, age, gender, state,
                  outcome, risk_class, net_debit_points, approved_premium,
-                 premium_mode, decision_date, source, status, tenant_id)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), 'ONLINE', 'UNPROCESSED', %s)
+                 premium_mode, decision_date, source, status, tenant_id, case_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), 'ONLINE', 'UNPROCESSED', %s, %s)
             RETURNING id
             """,
             (
@@ -870,7 +943,7 @@ def _persist_to_queue(body: EvaluateRequest, result: dict, current: CurrentUser)
                 result.get("net_debit_points", 0),
                 result.get("approved_premium"),
                 getattr(body, "premium_mode", "ANNUAL") or "ANNUAL",
-                current.tenant_id,
+                current.tenant_id, result.get("case_id"),
             ),
         )
         row      = cur.fetchone()
@@ -1157,11 +1230,11 @@ class AIScoreRequest(BaseModel):
     def _drop_blank_form_fields(cls, data):
         """The Evaluate form posts blank numeric fields as empty strings, which
         pydantic rejects for int/float types -> 422 -> the frontend swallows the
-        error and the XGBoost decision is never shown. Drop empty-string values
-        so blank fields fall back to their schema defaults (height/weight -> None,
-        age -> 35, systolic -> 120, etc.)."""
+        error and the XGBoost decision is never shown. Drop empty-string and
+        whitespace-only values so blank fields fall back to their schema defaults
+        (height/weight -> None, age -> 35, systolic -> 120, etc.)."""
         if isinstance(data, dict):
-            return {k: v for k, v in data.items() if v != ""}
+            return {k: v for k, v in data.items() if not (isinstance(v, str) and v.strip() == "")}
         return data
 
 
@@ -1323,6 +1396,14 @@ class ProposalRequest(BaseModel):
     gender:        str
     state:         str = "MH"
     annual_income: float = 100000
+    existing_coverage: float | None = None
+    height_inches: float | None = None
+    weight_lbs: float | None = None
+    height_cm: float | None = None
+    weight_kg: float | None = None
+    bmi: float | None = None
+    systolic_bp: int | None = None
+    diastolic_bp: int | None = None
     # SAR / group-scheme context (optional)
     annual_salary:        float | None = None
     scheme_id:            str | None = None
@@ -1420,9 +1501,8 @@ def evaluate_proposal(body: ProposalRequest, current: FlexibleAuth):
             sar = run_sar(
                 conn, str(current.tenant_id), base.product_code,
                 applicant={
+                    **shared,
                     "applicant_ref": body.applicant_ref,
-                    "age":           body.age,
-                    "annual_salary": body.annual_salary,
                 },
                 benefits=sar_benefits,
                 scheme_id=body.scheme_id,
@@ -1584,15 +1664,15 @@ def evaluate_proposal(body: ProposalRequest, current: FlexibleAuth):
             try:
                 from services.uw_engine import run_evaluation
                 uw_result = run_evaluation(payload, current.username, current.tenant_id)
-            except ImportError:
-                uw_result = _fallback_evaluate(
-                    type("B", (), payload)(), current  # type: ignore
-                )
+            except ImportError as exc:
+                raise HTTPException(503, "Underwriting engine unavailable; no decision issued") from exc
 
             outcome          = uw_result.get("outcome", "ERROR")
             net_debits       = uw_result.get("net_debit_points", 0)
             _prem_detail     = uw_result.get("premium_detail") or {}
-            annual_premium   = uw_result.get("approved_premium") or _prem_detail.get("annual_premium")
+            annual_premium   = uw_result.get("approved_premium")
+            if annual_premium is None:
+                annual_premium = _prem_detail.get("annual_premium")
             processing_ms    = int((time.time() - t0) * 1000)
 
             # Track base outcome/debits for cross-benefit rules
@@ -1614,7 +1694,7 @@ def evaluate_proposal(body: ProposalRequest, current: FlexibleAuth):
                 annual_premium = round(effective_rate * benefit.face_amount / 1000, 2)
 
             # Accumulate premium only for approved benefits
-            if annual_premium and "APPROVED" in outcome:
+            if annual_premium is not None and "APPROVED" in outcome:
                 total_premium += float(annual_premium)
 
             # Build exclusions for CI rider if approved with medical conditions
@@ -1636,7 +1716,7 @@ def evaluate_proposal(body: ProposalRequest, current: FlexibleAuth):
                 "outcome":          outcome,
                 "risk_class":       uw_result.get("risk_class"),
                 "net_debit_points": net_debits,
-                "annual_premium":   round(float(annual_premium), 2) if annual_premium else None,
+                "annual_premium":   round(float(annual_premium), 2) if annual_premium is not None else None,
                 "rules_fired":      uw_result.get("rules_fired", [])[:5],  # trim for response size
                 "exclusions":       exclusions,
                 "linked_decline":   False,

@@ -127,6 +127,10 @@ def main():
 
     while True:
         try:
+            # A Redis-backed heartbeat lets orchestration distinguish a live
+            # consumer from the inherited FastAPI health check used by the
+            # backend image.
+            r.set("riskuw:worker:heartbeat", str(time.time()), ex=60)
             item = r.blpop("riskuw:jobs", timeout=10)
             if item:
                 _, raw = item

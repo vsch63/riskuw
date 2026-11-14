@@ -15,6 +15,9 @@ import {
   BellOutlined,
   SunOutlined,
   MoonOutlined,
+  SafetyOutlined,
+  FileTextOutlined,
+  AuditOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../context/authStore'
 import { useThemeMode } from '../context/ThemeModeProvider'
@@ -31,6 +34,7 @@ const NAV_MAIN = [
   { key: '/members',     icon: <UserOutlined />,          label: 'Members' },
   { key: '/batch',       icon: <UploadOutlined />,        label: 'Batch' },
   { key: '/reinsurance', icon: <SwapOutlined />,          label: 'Reinsurance' },
+  { key: '/claims/workspace', icon: <SafetyOutlined />,    label: 'Claims Workspace' },
 ]
 const NAV_CONFIG = [
   { key: '/users',          icon: <TeamOutlined />,        label: 'Users' },

@@ -51,10 +51,17 @@ def _product_owned(conn, code: str, tenant_id) -> bool:
     cur = conn.cursor()
     try:
         cur.execute(
-            "SELECT 1 FROM products WHERE product_code=%s AND tenant_id=%s::uuid",
-            (code, tenant_id),
+            "SELECT COUNT(*) AS total, BOOL_OR(tenant_id=%s::uuid) AS owned "
+            "FROM products WHERE product_code=%s",
+            (tenant_id, code),
         )
-        return cur.fetchone() is not None
+        row = cur.fetchone()
+        total, owned = (row[0], row[1]) if isinstance(row, tuple) else (row["total"], row["owned"])
+        if owned and total > 1:
+            # V048 permits duplicate parent codes, but legacy child tables do
+            # not yet contain tenant_id. Never share/overwrite another tenant's rules.
+            raise HTTPException(409, "Ambiguous product configuration: tenant-scoped child-table migration required")
+        return bool(owned)
     finally:
         cur.close()
 
@@ -146,9 +153,9 @@ class ThresholdUpdate(BaseModel):
 class RuleUpdate(BaseModel):
     is_enabled:                 bool
     debit_points_override:      Optional[int]   = None
-    debit_override_active:      bool = False
+    debit_override_active:      Optional[bool] = None
     flat_extra_override:        Optional[float] = None
-    flat_extra_override_active: bool = False
+    flat_extra_override_active: Optional[bool] = None
 
 
 class BuildBand(BaseModel):
@@ -162,6 +169,49 @@ class BuildBand(BaseModel):
 class DeleteBand(BaseModel):
     bmi_min: float
     bmi_max: float
+
+
+# ── Product formula attachment ────────────────────────────────────────────────
+
+@router.get("/{code}/benefit-formula")
+def get_product_benefit_formula(code: str, current: CurrentUser):
+    """Return the active BENEFIT formula attached to a product, if any.
+
+    Attachment is intentionally represented by the existing
+    ``uw_formula.product_code`` column. This endpoint gives product
+    configuration screens and integrations an explicit, stable way to inspect
+    that attachment without introducing a second formula relationship table.
+    """
+    conn, release = _get_db()
+    try:
+        if not _product_owned(conn, code.upper(), current.tenant_id):
+            raise HTTPException(404, f"Product '{code}' not found")
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT f.id::text, f.formula_name, f.description, f.formula_type,
+                   f.product_code, f.is_active, f.effective_date, f.expiry_date,
+                   COUNT(s.id) AS step_count
+            FROM uw_formula f
+            LEFT JOIN uw_formula_step s ON s.formula_id = f.id
+            WHERE f.tenant_id = %s::uuid
+              AND f.product_code = %s
+              AND f.formula_type = 'BENEFIT'
+              AND f.is_active = true
+              AND f.effective_date <= CURRENT_DATE
+              AND (f.expiry_date IS NULL OR f.expiry_date >= CURRENT_DATE)
+            GROUP BY f.id
+            ORDER BY f.effective_date DESC, f.version DESC
+            LIMIT 1
+        """, (current.tenant_id, code.upper()))
+        row = cur.fetchone()
+        cur.close()
+        if not row:
+            return {"product_code": code.upper(), "attached": False, "formula": None}
+        formula = dict(row)
+        formula["step_count"] = int(formula.get("step_count") or 0)
+        return {"product_code": code.upper(), "attached": True, "formula": formula}
+    finally:
+        release(conn)
 
 
 # ── Products ───────────────────────────────────────────────────────────────────
@@ -178,7 +228,7 @@ def list_products(current: CurrentUser):
                    stp_threshold, refer_threshold, decline_threshold,
                    available_terms, exam_required, non_medical_limit,
                    reinsurance_threshold, max_issue_age,
-                   effective_date, expire_date, description, created_at
+                   effective_date, expire_date, description, uw_notes, created_at
             FROM products
             WHERE tenant_id = %s::uuid
             ORDER BY product_code
@@ -283,7 +333,10 @@ def create_product(body: ProductCreate, current: CurrentUser):
 
 @router.get("/{code}/formula-labels")
 def get_product_formula_labels(code: str, current: CurrentUser):
-    """Return user label fields required by this product's active premium formula."""
+    """Return user label fields required by the product's active formula.
+
+    Both BASE_PREMIUM and BENEFIT formulas can reference USER_LABEL inputs.
+    """
     conn, release = _get_db()
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
@@ -301,7 +354,7 @@ def get_product_formula_labels(code: str, current: CurrentUser):
             JOIN uw_formula f ON f.id = s.formula_id
             LEFT JOIN system_user_label ul ON ul.label_key = s.user_label
             WHERE f.product_code = %s
-              AND f.formula_type = 'BASE_PREMIUM'
+              AND f.formula_type IN ('BASE_PREMIUM', 'BENEFIT')
               AND f.is_active = true
               AND f.effective_date <= CURRENT_DATE
               AND (f.expiry_date IS NULL OR f.expiry_date >= CURRENT_DATE)
@@ -431,6 +484,8 @@ def get_rules(code: str, current: CurrentUser):
 
 @router.put("/{code}/rules/{rule_id}")
 def update_rule(code: str, rule_id: str, body: RuleUpdate, current: CurrentUser):
+    """Update rule assignment — only modify fields that are explicitly provided.
+    This preserves existing debit/flat-extra overrides when only is_enabled is toggled."""
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(403, "Admins only")
     conn, release = _get_db()
@@ -438,25 +493,69 @@ def update_rule(code: str, rule_id: str, body: RuleUpdate, current: CurrentUser)
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
         cur = conn.cursor()
-        cur.execute("""
+
+        # Build dynamic SET clause — only update fields that are not None
+        updates = {"is_enabled": body.is_enabled}
+        if body.debit_points_override is not None:
+            updates["debit_points_override"] = body.debit_points_override
+        if body.debit_override_active is not None:
+            updates["debit_override_active"] = body.debit_override_active
+        if body.flat_extra_override is not None:
+            updates["flat_extra_override"] = body.flat_extra_override
+        if body.flat_extra_override_active is not None:
+            updates["flat_extra_override_active"] = body.flat_extra_override_active
+
+        set_clause = ", ".join(f"{k}=%s" for k in updates.keys())
+        insert_values = [
+            code.upper(), rule_id,
+            body.is_enabled,
+            body.debit_points_override,
+            body.debit_override_active,
+            body.flat_extra_override,
+            body.flat_extra_override_active,
+        ]
+
+        cur.execute(f"""
             INSERT INTO product_rules
                 (product_code, rule_id, is_enabled, debit_points_override,
                  debit_override_active, flat_extra_override, flat_extra_override_active)
             VALUES (%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT (product_code, rule_id) DO UPDATE SET
-                is_enabled                 = EXCLUDED.is_enabled,
-                debit_points_override      = EXCLUDED.debit_points_override,
-                debit_override_active      = EXCLUDED.debit_override_active,
-                flat_extra_override        = EXCLUDED.flat_extra_override,
-                flat_extra_override_active = EXCLUDED.flat_extra_override_active
-        """, (
-            code.upper(), rule_id,
-            body.is_enabled, body.debit_points_override, body.debit_override_active,
-            body.flat_extra_override, body.flat_extra_override_active,
-        ))
+                {set_clause}
+        """, (*insert_values, *updates.values()))
         conn.commit()
         cur.close()
         return {"status": "ok", "rule_id": rule_id}
+    finally:
+        release(conn)
+
+
+@router.delete("/{code}/rules/{rule_id}")
+def delete_rule_assignment(code: str, rule_id: str, current: CurrentUser):
+    """Remove a rule assignment from a product."""
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Admins only")
+    conn, release = _get_db()
+    try:
+        if not _product_owned(conn, code.upper(), current.tenant_id):
+            raise HTTPException(404, f"Product '{code}' not found")
+        cur = conn.cursor()
+        cur.execute(
+            "DELETE FROM product_rules WHERE product_code=%s AND rule_id=%s",
+            (code.upper(), rule_id),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(404, f"Rule '{rule_id}' not assigned to product '{code}'")
+        conn.commit()
+        cur.close()
+        _log(conn, current, "product_rules", f"{code.upper()}:{rule_id}", "product_rules.delete",
+             before={"product_code": code.upper(), "rule_id": rule_id})
+        return {"status": "deleted", "rule_id": rule_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(500, str(e))
     finally:
         release(conn)
 
@@ -631,6 +730,15 @@ def add_build_band(code: str, body: BuildBand, current: CurrentUser):
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
         cur = conn.cursor()
+        # Prevent overlapping BMI bands
+        cur.execute("""
+            SELECT 1 FROM product_build_table
+            WHERE product_code = %s
+              AND bmi_min < %s AND bmi_max > %s
+            LIMIT 1
+        """, (code.upper(), body.bmi_max, body.bmi_min))
+        if cur.fetchone():
+            raise HTTPException(400, "BMI band overlaps with an existing band for this product")
         cur.execute("""
             INSERT INTO product_build_table
                 (product_code, bmi_min, bmi_max, debit_points, is_decline, band_label)
@@ -665,3 +773,106 @@ def delete_build_band(code: str, body: DeleteBand, current: CurrentUser):
         return {"status": "deleted"}
     finally:
         release(conn)
+
+
+# ── Internal: Bulk Rule Assignment (used by bundles router) ─────────────────────
+
+class BulkRuleIn(BaseModel):
+    rule_id: str
+    source_type: str  # 'LIBRARY' or 'CUSTOM'
+    is_enabled: bool = True
+    debit_points_override: int | None = None
+    flat_extra_override: float | None = None
+
+
+def assign_bulk_rules_internal(
+    tenant_id: str,
+    product_code: str,
+    rules: list[BulkRuleIn],
+    replace_existing: bool,
+    username: str,
+) -> dict:
+    """
+    Internal function to assign multiple rules to a product.
+    Used by both the product rules bulk endpoint and bundle assignment.
+    """
+    from database import get_conn, release_conn
+    import psycopg2.extras
+
+    conn = get_conn()
+    conn.cursor_factory = psycopg2.extras.RealDictCursor
+    try:
+        # Verify product ownership
+        cur = conn.cursor()
+        if not _product_owned(conn, product_code.upper(), tenant_id):
+            raise HTTPException(404, f"Product '{product_code}' not found")
+
+        if replace_existing:
+            cur.execute(
+                "DELETE FROM product_rules WHERE product_code=%s",
+                (product_code.upper(),),
+            )
+
+        assigned = 0
+        for rule in rules:
+            cur.execute(
+                """
+                INSERT INTO product_rules
+                    (product_code, rule_id, is_enabled, debit_points_override,
+                     debit_override_active, flat_extra_override, flat_extra_override_active)
+                VALUES (%s,%s,%s,%s,
+                        %s,%s,%s)
+                ON CONFLICT (product_code, rule_id) DO UPDATE SET
+                    is_enabled = EXCLUDED.is_enabled,
+                    debit_points_override = EXCLUDED.debit_points_override,
+                    debit_override_active = EXCLUDED.debit_override_active,
+                    flat_extra_override = EXCLUDED.flat_extra_override,
+                    flat_extra_override_active = EXCLUDED.flat_extra_override_active
+                """,
+                (
+                    product_code.upper(),
+                    rule.rule_id,
+                    rule.is_enabled,
+                    rule.debit_points_override,
+                    rule.debit_points_override is not None,
+                    rule.flat_extra_override,
+                    rule.flat_extra_override is not None,
+                ),
+            )
+            assigned += 1
+
+        conn.commit()
+        cur.close()
+
+        # Audit log
+        try:
+            from services.audit import log_event
+            log_event(
+                conn,
+                event_category="CONFIG",
+                event_type="product_rules.bulk_assign",
+                actor_username=username,
+                actor_role="admin",
+                tenant_id=str(tenant_id),
+                entity_type="product_rules",
+                entity_id=f"{product_code.upper()}:bulk",
+                entity_ref=f"{product_code.upper()}:bulk",
+                after_state={
+                    "product_code": product_code.upper(),
+                    "replace_existing": replace_existing,
+                    "rules": [
+                        {
+                            "rule_id": r.rule_id,
+                            "source_type": r.source_type,
+                            "is_enabled": r.is_enabled,
+                        }
+                        for r in rules
+                    ],
+                },
+            )
+        except Exception:
+            pass
+
+        return {"status": "assigned", "product_code": product_code.upper(), "rules_assigned": assigned}
+    finally:
+        release_conn(conn)

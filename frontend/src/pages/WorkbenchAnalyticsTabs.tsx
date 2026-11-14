@@ -17,7 +17,7 @@
 import { useEffect, useState } from 'react'
 import { Button, Spin, Table } from 'antd'
 import { ReloadOutlined } from '@ant-design/icons'
-import { api } from '../api/client'
+import { api, apiErrorMessage } from '../api/client'
 import { Titled } from '../components/ColHint'
 import {
   PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer,
@@ -184,11 +184,13 @@ export function PlatformAnalyticsTab() {
   const [data, setData]       = useState<AnalyticsData|null>(null)
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded]   = useState(false)
+  const [error, setError]     = useState('')
 
   useEffect(() => { load() }, [])
 
   const load = async () => {
     setLoading(true)
+    setError('')
     try {
       const r = await api.get('/analytics/summary', {
         params: { date_from: dateFrom, date_to: dateTo }
@@ -202,8 +204,9 @@ export function PlatformAnalyticsTab() {
           params: { date_from: dateFrom, date_to: dateTo }
         })
         setData(r2.data)
-      } catch {
+      } catch (fallbackError) {
         setData(null)
+        setError(apiErrorMessage(fallbackError, apiErrorMessage(e, 'Analytics request failed')))
       }
     }
     finally { setLoading(false); setLoaded(true) }
@@ -249,7 +252,7 @@ export function PlatformAnalyticsTab() {
         </Button>
       </div>
 
-      {!loaded && !loading && (
+      {!loaded && !loading && !error && (
         <div style={{ color:'#6b7280', fontSize:13 }}>Click <strong style={{ color:'var(--slate-200)' }}>Load Analytics</strong> to fetch platform data.</div>
       )}
 
@@ -257,7 +260,7 @@ export function PlatformAnalyticsTab() {
 
       {loaded && !loading && !data && (
         <div style={{ color:'#f87171', fontSize:13 }}>
-          Could not load analytics — check that the <code style={{ fontFamily:'var(--font-mono,monospace)', color:'#fbbf24' }}>/analytics/summary</code> endpoint is available.
+          Could not load analytics: {error || 'the API returned no data'}
         </div>
       )}
 

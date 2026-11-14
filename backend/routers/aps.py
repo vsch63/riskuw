@@ -9,7 +9,7 @@ Tables: letter_templates · aps_letter_templates · physicians
 """
 from __future__ import annotations
 from fastapi import APIRouter, HTTPException
-from deps import CurrentUser
+from deps import CurrentUser, AdminOnly
 
 router = APIRouter(tags=["aps"])
 
@@ -134,7 +134,7 @@ def list_physicians(
         release(conn)
 
 @router.post("/physicians", status_code=201)
-def create_physician(body: PhysicianIn, current: CurrentUser):
+def create_physician(body: PhysicianIn, current: AdminOnly):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -159,7 +159,7 @@ def create_physician(body: PhysicianIn, current: CurrentUser):
         release(conn)
 
 @router.put("/physicians/{pid}")
-def update_physician(pid: int, body: PhysicianIn, current: CurrentUser):
+def update_physician(pid: int, body: PhysicianIn, current: AdminOnly):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -183,7 +183,7 @@ def update_physician(pid: int, body: PhysicianIn, current: CurrentUser):
         release(conn)
 
 @router.delete("/physicians/{pid}")
-def delete_physician(pid: int, current: CurrentUser):
+def delete_physician(pid: int, current: AdminOnly):
     conn, release = _get_db()
     try:
         cur = conn.cursor()

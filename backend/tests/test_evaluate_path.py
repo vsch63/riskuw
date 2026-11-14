@@ -58,6 +58,56 @@ def _cleanup_around():
     _cleanup()
 
 
+def _create_formula(client, headers):
+    """Create a minimal BASE_PREMIUM formula for the test product."""
+    # Create formula header
+    resp = _api(client, headers, "post", f"/premium-formula/{PRODUCT}", {
+        "formula_name": f"BASE_PREMIUM {PRODUCT}",
+        "formula_type": "BASE_PREMIUM",
+        "is_active": True,
+        "effective_date": "2026-01-01",
+    })
+    assert resp.status_code in (200, 201), f"create_formula failed: {resp.text}"
+    formula_id = resp.json()["formula_id"]
+
+    # Add steps (using valid operators: +, *, IF, ELSE, ENDIF)
+    steps = [
+        {
+            "seq_no": 1,
+            "description": "Start with 0",
+            "operator": "+",
+            "factor": 1.0,
+            "parameter_type": "USER_VALUE",
+            "user_value": 0.0,
+        },
+        {
+            "seq_no": 2,
+            "description": "Add face_amount/1000",
+            "operator": "+",
+            "factor": 0.001,
+            "parameter_type": "SUM_ASSURED",
+        },
+        {
+            "seq_no": 3,
+            "description": "Multiply by base rate per 1000",
+            "operator": "*",
+            "factor": 2.5,
+            "parameter_type": "USER_VALUE",
+            "user_value": 2.5,
+        },
+        {
+            "seq_no": 4,
+            "description": "END",
+            "operator": "*",
+            "factor": 1.0,
+            "parameter_type": "PREVIOUS_RESULT",
+        }
+    ]
+    for step in steps:
+        resp = _api(client, headers, "post", f"/premium-formula/{PRODUCT}/{formula_id}/steps", step)
+        assert resp.status_code in (200, 201), f"add_step failed: {resp.text}"
+
+
 def _create_product(client, headers, *, min_age=18, max_age=65, min_face=100000, max_face=10000000):
     resp = _api(client, headers, "post", "/products", {
         "product_code": PRODUCT,
@@ -73,6 +123,7 @@ def _create_product(client, headers, *, min_age=18, max_age=65, min_face=100000,
         "decline_threshold": 300,
     })
     assert resp.status_code in (200, 201), f"create_product failed: {resp.text}"
+    _create_formula(client, headers)
 
 
 def _evaluate(client, headers, *, age, ref_suffix, face_amount=6000000, salary=None,

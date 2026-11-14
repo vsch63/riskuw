@@ -11,7 +11,8 @@ APP_DIR  := backend
 
 .PHONY: help install dev test test-unit test-api lint fmt \
         migrate seed-demo create-tenant create-user \
-        build-frontend deploy backup db-shell
+        build-frontend deploy backup db-shell \
+        vault-bootstrap vault-rotate audit-verify restore-drill
 
 help:           ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | \
@@ -101,11 +102,69 @@ ci-test:        ## Fresh-DB CI run: migrate + seed + full suite (mirrors GitHub 
 	  $(shell [ -x venv/bin/pytest ] && echo venv/bin/pytest || echo "python3 -m pytest") \
 	  $(APP_DIR)/tests/ -q
 
+schema-drift-audit:  ## Audit dev DB schema vs canonical (migrations) schema
+	@$(shell [ -x venv/bin/python ] && echo venv/bin/python || echo python3) \
+	  scripts/ci/audit_schema_drift.py
+
 db-shell:       ## Open psql shell to the configured database
 	psql "$$DATABASE_URL"
 
 backup:         ## Backup database to backups/ directory
 	./scripts/db/backup.sh
+
+restore-drill:  ## DRY-RUN: newest backup → throwaway DB → verify → drop (no prod data touched)
+	@echo "== Restore drill =="
+	@rm -f /tmp/riskuw_drill.sql.gz
+	@NEWEST=$$(ls -1t backups/riskuw_*.sql.gz 2>/dev/null | head -1); \
+	if [ -n "$$NEWEST" ]; then \
+	  cp "$$NEWEST" /tmp/riskuw_drill.sql.gz; \
+	  echo "Using host backup: $$NEWEST"; \
+	else \
+	  echo "No host backups — pulling newest from riskuw_backups volume"; \
+	  docker compose exec -T backup-cron sh -c 'ls -1t /backups/riskuw_*.sql.gz 2>/dev/null | head -1' > /tmp/riskuw_drill_name.txt; \
+	  F=$$(cat /tmp/riskuw_drill_name.txt); \
+	  [ -n "$$F" ] || (echo "No backups found in the volume either — run 'make backup' first."; exit 1); \
+	  docker compose exec -T backup-cron sh -c "cat '$$F'" > /tmp/riskuw_drill.sql.gz; \
+	  echo "Using volume backup: $$F"; \
+	fi
+	@gzip -t /tmp/riskuw_drill.sql.gz && echo "  (integrity check passed)"
+	@echo "Creating throwaway database riskuw_restore_drill…"
+	docker exec riskuw_postgres psql -U $${DB_USER:-uw_user} -d postgres -c "DROP DATABASE IF EXISTS riskuw_restore_drill;" >/dev/null
+	docker exec riskuw_postgres psql -U $${DB_USER:-uw_user} -d postgres -c "CREATE DATABASE riskuw_restore_drill OWNER $${DB_USER:-uw_user};" >/dev/null
+	@echo "Restoring into riskuw_restore_drill (single transaction…)"
+	zcat /tmp/riskuw_drill.sql.gz | docker exec -i riskuw_postgres psql -U $${DB_USER:-uw_user} -d riskuw_restore_drill -v ON_ERROR_STOP=1 -q -1
+	@echo "Verifying restored database…"
+	@docker exec riskuw_postgres psql -U $${DB_USER:-uw_user} -d riskuw_restore_drill -t -c "SELECT count(*) AS public_tables FROM pg_tables WHERE schemaname='public';"
+	@docker exec riskuw_postgres psql -U $${DB_USER:-uw_user} -d riskuw_restore_drill -t -c "SELECT pg_size_pretty(pg_database_size('riskuw_restore_drill'));"
+	@docker exec riskuw_postgres psql -U $${DB_USER:-uw_user} -d postgres -c "DROP DATABASE IF EXISTS riskuw_restore_drill;" >/dev/null
+	@rm -f /tmp/riskuw_drill.sql.gz /tmp/riskuw_drill_name.txt
+	@echo "✅  Restore drill PASSED — newest backup restores cleanly."
+
+vault-bootstrap: ## Provision Vault (KV v2 + AppRole) — run after `docker compose up -d vault`
+	@echo "Booting Vault (first run auto-initializes + unseals)..."
+	docker compose up -d vault
+	@echo "Waiting for Vault healthcheck..."
+	@until docker compose exec vault vault status >/dev/null 2>&1; do sleep 2; done
+	@echo "Running one-shot provisioning..."
+	docker compose run --rm vault-init
+	@echo
+	@echo "✅  Vault provisioned. Copy VAULT_ROLE_ID / VAULT_SECRET_ID from:"
+	@echo "    docker compose exec vault cat /vault/file/approle.env"
+	@echo "    into /opt/riskuw/.env, then restart the stack (make deploy or compose restart)."
+
+vault-rotate:   ## Rotate the AppRole secret_id (run after bootstrap)
+	@echo "Rotating AppRole secret for role riskuw-app..."
+	docker compose exec -T vault /vault/scripts/rotate-approle.sh
+	@echo
+	@echo "✅  New secret written inside the vault container."
+	@echo "    Fetch it:  docker compose exec vault cat /vault/file/approle.env"
+	@echo "    Then update .env VAULT_SECRET_ID and restart (make deploy)."
+
+audit-verify:   ## Verify audit_trail hash-chain integrity
+	@echo "== Audit chain integrity check =="
+	@DATABASE_URL="$${DATABASE_URL}" \
+	  $(shell [ -x venv/bin/python ] && echo venv/bin/python || echo python3) \
+	  scripts/admin/verify_audit_chain.py
 
 # ── Bootstrap ─────────────────────────────────────────────────────────────────
 

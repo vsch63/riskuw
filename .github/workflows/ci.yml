@@ -1,20 +1,35 @@
-name: CI
+name: CI/CD
 
-# Enterprise reliability gate: every push/PR must apply the full migration
-# chain against a fresh database, seed the test tenant, and pass the whole
-# backend suite, plus a clean frontend typecheck and production build.
-# A red X here blocks merge — the guard against silent loader/engine wiring
-# breaks and against frontend type regressions.
 on:
   push:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.10"
+  NODE_VERSION: "20"
+
 jobs:
-  test:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install ruff
+      - run: ruff check backend/
+      - run: ruff format --check backend/
+
+  test-backend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-
     services:
       postgres:
         image: postgres:16
@@ -29,59 +44,156 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Apply migrations (in order)
+      - run: pip install -r requirements.txt
+      - name: Apply migrations
         run: |
           for f in $(ls migrations/*.sql | sort); do
             echo "-- $f"
             PGPASSWORD=uw_password psql -h localhost -p 5433 -U uw_user -d riskuw_test -f "$f" -v ON_ERROR_STOP=1
           done
-
-      - name: Seed test tenant + admin
+      - name: Seed test tenant
         env:
           DATABASE_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
         run: python3 scripts/ci/seed_test_db.py
-
-      - name: Run backend test suite
+      - name: Run tests
         env:
           TEST_DATABASE_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
           TEST_USERNAME: admin
           TEST_PASSWORD: TestPass123!
           JWT_SECRET: ci-test-secret-change-me
-        run: python3 -m pytest backend/tests/ -q
+          REDIS_URL: redis://localhost:6380/0
+          ENVIRONMENT: test
+        run: python3 -m pytest backend/tests/ -q --tb=short
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: backend/tests/
 
-  frontend:
+  test-frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
 
-      - name: Install dependencies
-        run: npm ci
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install pip-audit
+      - run: pip-audit -r requirements.txt
 
-      - name: Typecheck (tsc --noEmit)
-        run: npx tsc --noEmit
+  vulnerability-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Trivy vulnerability scanner (repo + IaC)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: 1
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-results.sarif
+      - name: Upload Trivy results to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-results.sarif
 
-      - name: Production build
-        run: npm run build
+  docker-build:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [lint, test-backend, test-frontend, security, vulnerability-scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile.backend
+          push: false
+          load: true
+          tags: riskuw-backend:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan backend image for vulnerabilities
+        uses: aquasecurity/trivy-action@0.28.0
+        if: always()
+        with:
+          image-ref: riskuw-backend:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          exit-code: 1
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-image.sarif
+      - name: Upload image scan results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-image.sarif
+      - uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile.frontend
+          push: false
+          load: true
+          tags: riskuw-frontend:${{ github.sha }}
+          build-args: VITE_API_BASE=/api
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [lint, test-backend, test-frontend, security, docker-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: deploy
+          key: ${{ secrets.DEPLOY_KEY }}
+          script: |
+            cd /opt/riskuw
+            git fetch --all
+            git pull origin main
+            make deploy

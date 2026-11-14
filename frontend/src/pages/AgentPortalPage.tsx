@@ -5,6 +5,8 @@ import { SendOutlined, FileTextOutlined, DashboardOutlined } from '@ant-design/i
 import { api } from '../api/client'
 import { useAuthStore } from '../context/authStore'
 import { Titled } from '../components/ColHint'
+import DocumentUploadPanel from './DocumentUploadPanel'
+import MedicalDocumentIntelligencePanel from './MedicalDocumentIntelligencePanel'
 
 const { Option } = Select
 
@@ -105,53 +107,15 @@ function SubmitProposalTab() {
     } finally { setSub(false) }
   }
 
-  const [extracting, setExtracting] = useState(false)
-
-  const handleDocUpload = async (file: File) => {
-    setExtracting(true)
-    try {
-      const fd = new FormData()
-      fd.append('file', file)
-      const r = await api.post('/underwriting/extract-document', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
-      const f = r.data.extracted || {}
-      const mapped: Record<string,any> = {}
-      if (f.age)              mapped.age = f.age
-      if (f.gender)           mapped.gender = f.gender
-      if (f.state)            mapped.state = f.state
-      if (f.face_amount)      mapped.face_amount = f.face_amount
-      if (f.coverage_term_yrs) mapped.coverage_term_yrs = f.coverage_term_yrs
-      if (f.tobacco_status)   mapped.tobacco_status = f.tobacco_status
-      if (f.height_inches)    mapped.height_inches = f.height_inches
-      if (f.weight_lbs)       mapped.weight_lbs = f.weight_lbs
-      if (f.systolic_bp)      mapped.systolic_bp = f.systolic_bp
-      if (f.diastolic_bp)     mapped.diastolic_bp = f.diastolic_bp
-      if (f.diabetes_type)    mapped.diabetes_type = f.diabetes_type
-      if (f.heart_condition)  mapped.heart_condition = f.heart_condition
-      if (f.annual_income)    mapped.annual_income = f.annual_income
-      if (f.applicant_ref)    mapped.applicant_ref = f.applicant_ref
-      if (f.product_code)     mapped.product_code = f.product_code
-      form.setFieldsValue(mapped)
-      message.success(r.data.uw_fields_found + ' fields extracted from document')
-    } catch (e: any) {
-      message.error(e?.response?.data?.detail || 'Extraction failed')
-    } finally { setExtracting(false) }
-    return false
-  }
-
   return (
     <div style={{ maxWidth: 800 }}>
-      {/* AI Document Upload */}
-      <div style={{ background: 'rgba(0,212,170,0.04)', border: '1px solid rgba(0,212,170,0.2)', borderRadius: 12, padding: '16px 20px', marginBottom: 20 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: '#00d4aa', marginBottom: 6 }}>📄 Auto-fill from Proposal Document</div>
-        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 10 }}>Upload a scanned proposal form PDF or image — Claude AI will extract and fill the fields below automatically.</div>
-        <input type="file" accept=".pdf,.jpg,.jpeg,.png" style={{ display: 'none' }} id="agent-doc-upload"
-          onChange={e => e.target.files?.[0] && handleDocUpload(e.target.files[0])}/>
-        <Button loading={extracting} onClick={() => document.getElementById('agent-doc-upload')?.click()}
-          style={{ borderColor: 'rgba(0,212,170,0.3)', color: '#00d4aa' }}>
-          {extracting ? 'Extracting fields...' : '📎 Upload Proposal PDF / Image'}
-        </Button>
-        {extracting && <span style={{ fontSize: 12, color: '#6b7280', marginLeft: 12 }}>Claude AI is reading your document...</span>}
-      </div>
+      <DocumentUploadPanel
+        onExtracted={(fields) => form.setFieldsValue(fields)}
+      />
+      <MedicalDocumentIntelligencePanel
+        applicantId={form.getFieldValue('applicant_ref') || 'AGENT-UNSPECIFIED'}
+        onVerified={(fields) => form.setFieldsValue(fields)}
+      />
 
       {result && (
         <>

@@ -1,0 +1,11 @@
+# Grafana notification policies — route all alerts to the ops webhook.
+# Policy tree is flat: every alert (by alertname) notifies ops-webhook.
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: ops-webhook
+    group_by: ["alertname", "grafana_folder"]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h

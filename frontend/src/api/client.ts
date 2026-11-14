@@ -20,11 +20,14 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-// On 401 → clear session and redirect to login
+// Authentication attempts display their own errors (e.g. an expired TOTP).
+// A rejected protected request still clears the session and redirects to login.
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    if (err.response?.status === 401) {
+    const authAttempt = /^\/auth\/(login|verify-mfa|mfa\/(setup|verify-setup)|verify-reset-mfa|reset-password-confirm)(?:$|\?)/
+      .test(err.config?.url ?? '')
+    if (err.response?.status === 401 && !authAttempt) {
       localStorage.removeItem('riskuw_token')
       localStorage.removeItem('riskuw_user')
       window.location.href = '/login'
@@ -32,6 +35,18 @@ api.interceptors.response.use(
     return Promise.reject(err)
   },
 )
+
+/** Render API validation failures without passing objects to message.error. */
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  if (!axios.isAxiosError(error)) return error instanceof Error ? error.message : fallback
+  const detail = error.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    const messages = detail.map(item => typeof item?.msg === 'string' ? item.msg : '').filter(Boolean)
+    if (messages.length) return messages.join(', ')
+  }
+  return fallback
+}
 
 // ─── Auth ────────────────────────────────────────────────────────
 export const authAPI = {
@@ -88,16 +103,60 @@ export const productsAPI = {
 
 // ─── Underwriting ────────────────────────────────────────────────
 export const uwAPI = {
-  evaluate: (payload: object) =>
-    api.post('/underwriting/evaluate', payload),
+  evaluate: (payload: object, idempotencyKey?: string) =>
+    api.post('/underwriting/evaluate', payload,
+      idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined),
   aiScore: (payload: object) =>
     api.post('/underwriting/ai-score', payload),
   getCases: (pageSize = 50) =>
     api.get(`/queue/?page_size=${pageSize}`),
-  getCase: (id: string) => api.get(`/queue/${id}`),
+  getCase: (id: string) => api.get(`/queue/${encodeURIComponent(id)}`),
+  underwriters: () => api.get('/queue/underwriters'),
+  decide: (payload: object) => api.post('/queue/decide', payload),
+  requestAPS: (payload: object) => api.post('/queue/aps/request', payload),
   // Multi-benefit proposal evaluation (SAR + FCL integrated)
   evaluateProposal: (payload: object) =>
     api.post('/underwriting/evaluate-proposal', payload),
+  evidence: (captureId: string) => api.get(`/underwriting/evidence/${encodeURIComponent(captureId)}`),
+  reviewEvidence: (captureId: string, payload: object) =>
+    api.post(`/underwriting/evidence/${encodeURIComponent(captureId)}/review`, payload),
+  linkEvidence: (captureId: string, caseId: string) =>
+    api.post(`/underwriting/evidence/${encodeURIComponent(captureId)}/link`, { case_id: caseId }),
+}
+
+// Keep the workbench's data-only interface, but use the same base URL, auth,
+// timeout and non-2xx rejection as all other API calls.
+export const workbenchAPI = {
+  get: (path: string) => api.get(path).then(r => r.data),
+  post: (path: string, body?: object) => api.post(path, body).then(r => r.data),
+  patch: (path: string, body?: object) => api.patch(path, body).then(r => r.data),
+}
+
+export const policyAPI = {
+  forQueueCase: async (queueId: string) => {
+    // Queue integer IDs are NOT policy.case_id (a uw_case UUID). Fetch the
+    // persisted link; never substitute applicant_ref, a queue ID or a first hit.
+    const { data: queueCase } = await uwAPI.getCase(queueId)
+    const caseId = queueCase.case_id
+    // Gracefully handle missing/empty case_id (older queue entries before case linking)
+    // Return null so the UI shows "No policy issued yet for this case" instead of an error.
+    if (!caseId || typeof caseId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(caseId)) {
+      return null
+    }
+    const { data } = await api.get('/policy/list', { params: { case_id: caseId } })
+    if (!Array.isArray(data.policies)) throw new Error('Invalid policy lookup response')
+    if (data.total === 0 && data.policies.length === 0) return null
+    if (data.total !== 1 || data.policies.length !== 1 ||
+        String(data.policies[0].case_id).toLowerCase() !== caseId.toLowerCase()) {
+      throw new Error('Policy lookup did not return a unique exact case match')
+    }
+    const { data: detail } = await api.get(`/policy/${encodeURIComponent(data.policies[0].id)}`)
+    if (String(detail.policy?.case_id).toLowerCase() !== caseId.toLowerCase()) {
+      throw new Error('Policy identity does not match the selected case')
+    }
+    return detail.policy
+  },
+  letter: (id: string) => api.get(`/policy/${encodeURIComponent(id)}/letter`, { responseType: 'blob' }),
 }
 
 // ─── Formula Engine (system-level, V025) ─────────────────────────
@@ -109,6 +168,9 @@ export const formulaAPI = {
   update: (id: string, payload: object) => api.put(`/formulas/${id}`, payload),
   remove: (id: string) => api.delete(`/formulas/${id}`),
   addStep: (id: string, payload: object) => api.post(`/formulas/${id}/steps`, payload),
+  parseExpression: (payload: object) => api.post('/formulas/parse', payload),
+  applyExpression: (id: string, payload: object) => api.post(`/formulas/${id}/expression`, payload),
+  metadata: () => api.get('/formulas/metadata'),
   removeStep: (formulaId: string, stepId: string) =>
     api.delete(`/formulas/${formulaId}/steps/${stepId}`),
   // User labels (formula builder dropdown)
@@ -163,4 +225,35 @@ export const medicalStandardsAPI = {
   upsert: (code: string, payload: object) => api.put(`/medical-standards/${code}`, payload),
   remove: (code: string, productCode?: string) =>
     api.delete(`/medical-standards/${code}`, { params: productCode ? { product_code: productCode } : {} }),
+}
+
+// ─── Rule Bundles (V047) ───────────────────────────────────────────
+export const bundlesAPI = {
+  list: () => api.get('/bundles'),
+  get: (id: string) => api.get(`/bundles/${id}`),
+  create: (payload: object) => api.post('/bundles', payload),
+  update: (id: string, payload: object) => api.put(`/bundles/${id}`, payload),
+  remove: (id: string) => api.delete(`/bundles/${id}`),
+  addRules: (id: string, rules: object[]) => api.post(`/bundles/${id}/rules`, { rules }),
+  removeRule: (id: string, ruleId: string, sourceType: string) =>
+    api.delete(`/bundles/${id}/rules/${ruleId}`, { params: { source_type: sourceType } }),
+  assign: (id: string, payload: object) => api.post(`/bundles/${id}/assign`, payload),
+}
+
+// ─── Claims Transparency ────────────────────────────────────────────
+export const claimsAPI = {
+  getFullTrace: (claimId: string) => api.get(`/claims/${claimId}/trace`),
+  getSnapshot: (claimId: string) => api.get(`/claims/${claimId}/snapshot`),
+  getDeclarations: (claimId: string) => api.get(`/claims/${claimId}/declarations`),
+  getRuleResults: (claimId: string) => api.get(`/claims/${claimId}/rule-results`),
+  getDocuments: (claimId: string) => api.get(`/claims/${claimId}/documents`),
+  getEvidence: (claimId: string) => api.get(`/claims/${claimId}/evidence`),
+  getComparisons: (claimId: string) => api.get(`/claims/${claimId}/comparisons`),
+  createComparison: (claimId: string, payload: object) => api.post(`/claims/${claimId}/comparisons`, payload),
+  getReviewCases: (claimId: string) => api.get(`/claims/${claimId}/review-cases`),
+  createReviewCase: (claimId: string, payload: object) => api.post(`/claims/${claimId}/review-cases`, payload),
+  updateReviewCase: (claimId: string, caseId: string, payload: object) => api.patch(`/claims/${claimId}/review-cases/${caseId}`, payload),
+  updateComparison: (claimId: string, compId: string, payload: object) => api.patch(`/claims/${claimId}/comparisons/${compId}`, payload),
+  getAuditTrail: (claimId: string, limit?: number) => api.get(`/claims/${claimId}/audit`, { params: limit ? { limit } : {} }),
+  getByPolicyNumber: (policyNumber: string) => api.get(`/claims/by-policy/${encodeURIComponent(policyNumber)}`),
 }

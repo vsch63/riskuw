@@ -5,7 +5,7 @@ POST /underwriting/evaluate-proposal
 from __future__ import annotations
 import json, logging, time, uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -40,10 +40,13 @@ class MedicalInfo(BaseModel):
 class BenefitLine(BaseModel):
     product_code:      str
     benefit_type:      str  = "BASE"
-    face_amount:       float
+    face_amount:       float = 0
     coverage_term_yrs: int  = 20
     is_base_plan:      bool = False
     benefit_label:     Optional[str] = None
+    # Group-life and carrier-specific inputs consumed by BENEFIT formulas,
+    # such as annual_salary, scheme_member_count or employer_code.
+    formula_inputs:    dict[str, Any] = Field(default_factory=dict)
 
 class ProposalEvaluateRequest(BaseModel):
     proposal_ref:        str
@@ -65,6 +68,7 @@ class BenefitDecisionOut(BaseModel):
     benefit_label:     str
     is_base_plan:      bool
     face_amount:       float
+    benefit_amount:    Optional[float] = None
     coverage_term_yrs: int
     outcome:           str
     risk_class:        Optional[str]
@@ -96,7 +100,7 @@ def _get_db():
 
 def _build_payload(body: ProposalEvaluateRequest, benefit: BenefitLine) -> dict:
     m = body.medical
-    return {
+    payload = {
         "applicant_ref": body.applicant_ref, "age": body.age,
         "gender": body.gender, "state": body.state,
         "annual_income": body.annual_income, "existing_coverage": body.existing_coverage,
@@ -114,13 +118,19 @@ def _build_payload(body: ProposalEvaluateRequest, benefit: BenefitLine) -> dict:
         "occupation_class": m.occupation_class, "occupation_title": m.occupation_title,
         "icd10_codes": m.icd10_codes, "extra_debit_points": m.extra_debit_points,
     }
+    # Do not let formula_inputs replace core underwriting identity fields.
+    protected = set(payload)
+    payload.update({k: v for k, v in benefit.formula_inputs.items() if k not in protected})
+    return payload
 
 def _run_eval(conn, payload: dict, tenant_id: str) -> dict:
     from routers.underwriting import EvaluateRequest, _fallback_evaluate
     class _FakeUser:
         username = "system"; role = "admin"; tenant_id = tenant_id
-    req = EvaluateRequest(**{k: v for k, v in payload.items()
-                             if k in EvaluateRequest.model_fields})
+    # EvaluateRequest allows extra fields specifically for formula USER_LABEL
+    # inputs. Preserve those fields so BENEFIT formulas can consume carrier or
+    # scheme-specific values without adding a new schema field for every one.
+    req = EvaluateRequest(**payload)
     try:
         from services.uw_engine import run_evaluation
         result = run_evaluation(req.model_dump(), "system", tenant_id)
@@ -255,6 +265,7 @@ def evaluate_proposal(body: ProposalEvaluateRequest, current: CurrentUser):
                     product_code=benefit.product_code, benefit_type=benefit.benefit_type,
                     benefit_label=label, is_base_plan=benefit.is_base_plan,
                     face_amount=benefit.face_amount, coverage_term_yrs=benefit.coverage_term_yrs,
+                    benefit_amount=None,
                     outcome="ERROR", risk_class=None, net_debit_points=0,
                     annual_premium=None, decline_reason=f"Product {benefit.product_code} not found",
                     processing_ms=0))
@@ -271,6 +282,7 @@ def evaluate_proposal(body: ProposalEvaluateRequest, current: CurrentUser):
                         product_code=benefit.product_code, benefit_type=benefit.benefit_type,
                         benefit_label=label, is_base_plan=False,
                         face_amount=benefit.face_amount, coverage_term_yrs=benefit.coverage_term_yrs,
+                        benefit_amount=None,
                         outcome="DECLINED", risk_class=None, net_debit_points=0,
                         annual_premium=None,
                         decline_reason=f"{benefit.product_code} not compatible with {base_code}",
@@ -284,6 +296,7 @@ def evaluate_proposal(body: ProposalEvaluateRequest, current: CurrentUser):
                     product_code=benefit.product_code, benefit_type=benefit.benefit_type,
                     benefit_label=label, is_base_plan=False,
                     face_amount=benefit.face_amount, coverage_term_yrs=benefit.coverage_term_yrs,
+                    benefit_amount=None,
                     outcome="DECLINED", risk_class=None, net_debit_points=0,
                     annual_premium=None, linked_decline=True,
                     decline_reason="Base plan declined — rider auto-declined",
@@ -297,7 +310,11 @@ def evaluate_proposal(body: ProposalEvaluateRequest, current: CurrentUser):
                 outcome   = result.get("outcome", "REFERRED")
                 risk_class= result.get("risk_class")
                 ndp       = result.get("net_debit_points", 0) or 0
-                premium   = result.get("approved_premium") or result.get("annual_premium")
+                effective_face = float(result.get("face_amount", benefit.face_amount) or 0)
+                calculated_benefit = result.get("benefit_amount")
+                premium   = result.get("approved_premium")
+                if premium is None:
+                    premium = result.get("annual_premium")
                 rules     = result.get("rules_fired", [])
 
                 # Calculate rider premium if not returned by engine
@@ -306,15 +323,17 @@ def evaluate_proposal(body: ProposalEvaluateRequest, current: CurrentUser):
                         premium = None  # base plan has no rate table fallback here
                     else:
                         premium = _rider_premium(
-                            conn, benefit.product_code, benefit.face_amount,
+                            conn, benefit.product_code, effective_face,
                             body.age, benefit.benefit_type)
 
                 d = BenefitDecisionOut(
                     product_code=benefit.product_code, benefit_type=benefit.benefit_type,
                     benefit_label=label, is_base_plan=benefit.is_base_plan,
-                    face_amount=benefit.face_amount, coverage_term_yrs=benefit.coverage_term_yrs,
+                    face_amount=effective_face, benefit_amount=(
+                        float(calculated_benefit) if calculated_benefit is not None else None
+                    ), coverage_term_yrs=benefit.coverage_term_yrs,
                     outcome=outcome, risk_class=risk_class, net_debit_points=ndp,
-                    annual_premium=float(premium) if premium else None,
+                    annual_premium=float(premium) if premium is not None else None,
                     rules_fired=[r if isinstance(r,dict) else {"rule":str(r)}
                                  for r in (rules or [])],
                     linked_decline=False,
@@ -322,7 +341,8 @@ def evaluate_proposal(body: ProposalEvaluateRequest, current: CurrentUser):
                 decisions.append(d)
                 if benefit.is_base_plan:
                     base_outcome = outcome
-                logger.info(f"Proposal {body.proposal_ref}: {benefit.product_code} → {outcome} premium={premium}")
+                logger.info(f"Proposal {body.proposal_ref}: {benefit.product_code} → {outcome} "
+                            f"benefit={effective_face} premium={premium}")
 
             except Exception as e:
                 logger.error(f"Proposal {body.proposal_ref} benefit {benefit.product_code}: {e}")
@@ -330,6 +350,7 @@ def evaluate_proposal(body: ProposalEvaluateRequest, current: CurrentUser):
                     product_code=benefit.product_code, benefit_type=benefit.benefit_type,
                     benefit_label=label, is_base_plan=benefit.is_base_plan,
                     face_amount=benefit.face_amount, coverage_term_yrs=benefit.coverage_term_yrs,
+                    benefit_amount=None,
                     outcome="ERROR", risk_class=None, net_debit_points=0,
                     annual_premium=None, decline_reason=str(e),
                     processing_ms=int((time.time()-t0)*1000)))
@@ -338,7 +359,7 @@ def evaluate_proposal(body: ProposalEvaluateRequest, current: CurrentUser):
 
         overall_status = _compute_status(decisions)
         total_premium  = sum(d.annual_premium for d in decisions
-                             if d.annual_premium and d.outcome in
+                             if d.annual_premium is not None and d.outcome in
                              ("APPROVED_STP","APPROVED_RATED","APPROVED_EXCLUDED"))
 
         # Persist

@@ -3,8 +3,9 @@
 //
 // The generalized formula engine: formulas live at tenant level
 // (product_code NULL = shared system formula, non-NULL = product override)
-// and are keyed by formula_type — PREMIUM / BASE_PREMIUM / SUBSTANDARD_LOADING /
-// FLAT_EXTRA / GST / FCL / SAR / MEDICAL / FINANCIAL / DECISION.
+// and are keyed by formula_type — PREMIUM / BASE_PREMIUM / BENEFIT /
+// SUBSTANDARD_LOADING / FLAT_EXTRA / GST / FCL / SAR / MEDICAL / FINANCIAL /
+// DECISION.
 //
 // FCL formulas (Free Cover Limits) use reference tables for BAND/EXACT
 // lookups (age scales, salary multiples, member-count scales, employer tables).
@@ -17,13 +18,17 @@ import {
 import { PlusOutlined, ReloadOutlined, DeleteOutlined } from '@ant-design/icons'
 import { formulaAPI } from '../api/client'
 import { Titled } from '../components/ColHint'
+import {
+  AUTO_PARAMETER_CODES,
+  CONTEXT_FIELDS,
+  FORMULA_TYPE_CODES,
+  FORMULA_PARAMETERS,
+  LOOKUP_FIELDS,
+} from '../utils/formulaRegistry'
 
 const { Option } = Select
 
-const FORMULA_TYPES = [
-  'BASE_PREMIUM', 'SUBSTANDARD_LOADING', 'FLAT_EXTRA', 'GST', 'PREMIUM',
-  'FCL', 'SAR', 'MEDICAL', 'FINANCIAL', 'DECISION',
-]
+const FORMULA_TYPES = FORMULA_TYPE_CODES
 const OPERATORS = [
   { value: '+', label: '+ Add' }, { value: '-', label: '− Subtract' },
   { value: '*', label: '× Times' }, { value: '/', label: '÷ Divide' },
@@ -62,22 +67,8 @@ const COMPARE_OPS = [
 ]
 // Condition clause builder constants
 const STRUCTURAL_OPS = new Set(['IF', 'ELSE', 'ENDIF'])
-const PARAMETER_TYPES = [
-  'USER_VALUE', 'USER_LABEL', 'SUM_ASSURED', 'FACE_AMOUNT', 'RATE_SCALE',
-  'REFERENCE_TABLE', 'DEBIT_POINTS', 'POLICY_TERM', 'ANNUAL_INCOME',
-  'ANNUAL_SALARY', 'SCHEME_MEMBER_COUNT', 'EMPLOYER_CODE',
-  'POLICY_RESERVE', 'FUND_VALUE', 'AGE', 'PREVIOUS_RESULT',
-]
-// Built-in parameters resolved automatically from the applicant/benefit — no
-// configuration needed, so the builder shows no extra field for these.
-const AUTO_PARAMS = new Set([
-  'SUM_ASSURED', 'FACE_AMOUNT', 'DEBIT_POINTS', 'POLICY_TERM', 'ANNUAL_INCOME',
-  'ANNUAL_SALARY', 'SCHEME_MEMBER_COUNT', 'POLICY_RESERVE', 'FUND_VALUE',
-  'AGE', 'PREVIOUS_RESULT',
-])
-// Applicant fields a reference table can be keyed on (lookup key options).
-const LOOKUP_FIELDS = ['age', 'annual_salary', 'scheme_member_count', 'employer_code',
-  'policy_term', 'sum_assured', 'fund_value']
+// Built-in parameters resolved automatically from the applicant/benefit.
+const AUTO_PARAMS = AUTO_PARAMETER_CODES
 
 const card = {
   background: 'var(--alpha-03)', border: '1px solid var(--alpha-08)',
@@ -86,7 +77,7 @@ const card = {
 const mono: React.CSSProperties = { fontFamily: 'var(--font-mono)', fontSize: 11 }
 const TYPE_COLOR: Record<string, string> = {
   BASE_PREMIUM: 'cyan', SUBSTANDARD_LOADING: 'gold', FLAT_EXTRA: 'orange',
-  GST: 'purple', PREMIUM: 'blue', FCL: 'green', SAR: 'geekblue',
+  GST: 'purple', PREMIUM: 'blue', BENEFIT: 'cyan', FCL: 'green', SAR: 'geekblue',
   MEDICAL: 'red', FINANCIAL: 'magenta', DECISION: 'volcano',
 }
 
@@ -185,6 +176,10 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
   const [userLabels, setUserLabels] = useState<any[]>([])
   const [scales, setScales] = useState<any[]>([])
   const [cond, setCond] = useState<any>(null)
+  const [expression, setExpression] = useState('')
+  const [expressionScaleId, setExpressionScaleId] = useState<string | undefined>()
+  const [expressionPreview, setExpressionPreview] = useState<any>(null)
+  const [expressionLoading, setExpressionLoading] = useState(false)
   const [stepForm] = Form.useForm()
   const structuralOp = Form.useWatch('operator', stepForm) || '+'
 
@@ -204,6 +199,10 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
     formulaAPI.listScales().then(({ data }: any) => setScales(data || [])).catch(() => {})
   }, [formula.id])
 
+  const nextSeq = (rows: any[]) =>
+    Math.max(0, ...rows.map(row => Number(row.seq_no) || 0)) + 10
+  const expressionUsesRateScale = /rate[\s_-]+scale/i.test(expression)
+
   const addStep = async () => {
     const v = await stepForm.validateFields()
     if (v.operator === 'IF') {
@@ -218,8 +217,10 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
       await formulaAPI.addStep(formula.id, v)
       message.success('Step added')
       const { data } = await formulaAPI.get(formula.id)
-      setSteps(data.steps || [])
+      const latestSteps = data.steps || []
+      setSteps(latestSteps)
       stepForm.resetFields()
+      stepForm.setFieldsValue({ seq_no: nextSeq(latestSteps) })
       setCond(null)
     } catch (e: any) { message.error(e.message) }
   }
@@ -227,8 +228,50 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
     try {
       await formulaAPI.removeStep(formula.id, stepId)
       const { data } = await formulaAPI.get(formula.id)
-      setSteps(data.steps || [])
+      const latestSteps = data.steps || []
+      setSteps(latestSteps)
+      stepForm.setFieldsValue({ seq_no: nextSeq(latestSteps) })
     } catch (e: any) { message.error(e.message) }
+  }
+
+  const previewExpression = async () => {
+    if (!expression.trim()) {
+      message.warning('Enter a formula first')
+      return
+    }
+    setExpressionLoading(true)
+    setExpressionPreview(null)
+    try {
+      const { data } = await formulaAPI.parseExpression({
+        expression,
+        formula_type: formula.formula_type,
+        scale_id: expressionScaleId,
+      })
+      setExpressionPreview(data)
+    } catch (e: any) {
+      message.error(e.response?.data?.detail || e.message || 'Formula could not be converted')
+    } finally { setExpressionLoading(false) }
+  }
+
+  const applyExpression = async () => {
+    if (!expression.trim()) {
+      message.warning('Enter a formula first')
+      return
+    }
+    setExpressionLoading(true)
+    try {
+      const { data } = await formulaAPI.applyExpression(formula.id, {
+        expression,
+        scale_id: expressionScaleId,
+      })
+      const generatedSteps = data.steps || []
+      setSteps(generatedSteps)
+      stepForm.setFieldsValue({ seq_no: nextSeq(generatedSteps) })
+      setExpressionPreview(data)
+      message.success('Formula converted to sentences and saved')
+    } catch (e: any) {
+      message.error(e.response?.data?.detail || e.message || 'Formula could not be saved')
+    } finally { setExpressionLoading(false) }
   }
 
   const structural = (r: any) => STRUCTURAL_OPS.has(r.operator)
@@ -245,7 +288,8 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
         {v === 'REFERENCE_TABLE' && r.reference_table_id
           ? <span style={mono}>→ {refTables.find((t: any) => t.id === r.reference_table_id)?.table_code || r.reference_table_id.slice(0, 8)}</span>
           : v === 'USER_VALUE' ? <span style={mono}>= {r.user_value}</span>
-            : r.user_label ? <span style={mono}>· {r.user_label}</span> : null}
+             : r.user_label ? <span style={mono}>· {r.user_label}</span>
+               : r.context_key ? <span style={mono}>· {r.context_key}</span> : null}
       </span> },
     { title: Titled('Condition', 'condition'), dataIndex: 'condition', render: (c: any, r: any) =>
       r.operator === 'IF' ? <span style={{ fontSize: 11, color: 'var(--teal-300)', fontFamily: 'var(--font-mono)' }}>{conditionText(c)}</span>
@@ -267,6 +311,58 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
           <span style={mono}>{steps.length} steps</span>
         </Space>
       </div>
+
+      <Card size="small" title="Optional: enter formula directly" style={{ marginBottom: 14 }}>
+        <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginBottom: 8 }}>
+          Use numbers, supported basis names, +, −, ×/x, ÷ and parentheses.
+          Example: <span style={mono}>.01 x sum assured</span>. The expression is
+          converted into the same typed sentences used by the formula engine.
+          Sequential products such as <span style={mono}>sum assured x rate scale - 5000</span>
+          are expanded into multiple steps; select the rate scale when prompted.
+          Numeric user labels can be entered by key, for example <span style={mono}>rider_sa x .01</span>.
+          Reference tables, employer-code lookups, and conditions remain in the manual builder.
+          The manual sentence builder below remains available; existing steps
+          change only when you explicitly apply this formula.
+        </Typography.Text>
+        <Input.TextArea value={expression} onChange={e => setExpression(e.target.value)}
+          rows={2} placeholder="e.g. .01 x sum assured + annual salary x .02" />
+        {userLabels.length > 0 && (
+          <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginTop: 6 }}>
+            Numeric user labels: {userLabels.map((label: any) => label.label_key).join(', ')}
+          </Typography.Text>
+        )}
+        {expressionUsesRateScale && (
+          <Select showSearch optionFilterProp="label" allowClear
+            value={expressionScaleId} onChange={setExpressionScaleId}
+            placeholder="Select the rate scale used by this formula"
+            style={{ width: '100%', marginTop: 8 }}>
+            {scales.map((scale: any) => (
+              <Option key={scale.id} value={scale.id} label={scale.name}>
+                {scale.name} <span style={{ color: 'var(--slate-400)', fontSize: 11 }}>· {scale.scale_type}</span>
+              </Option>
+            ))}
+          </Select>
+        )}
+        <Space style={{ marginTop: 8 }}>
+          <Button onClick={previewExpression} loading={expressionLoading}>Convert to sentences</Button>
+          <Button type="primary" onClick={applyExpression} loading={expressionLoading}
+            disabled={!expression.trim()}>Apply converted steps</Button>
+        </Space>
+        {expressionPreview && (
+          <div style={{ marginTop: 12 }}>
+            <Typography.Text code style={{ display: 'block', marginBottom: 8 }}>
+              {expressionPreview.sentence}
+            </Typography.Text>
+            <Table size="small" rowKey="seq_no" pagination={false}
+              dataSource={expressionPreview.steps || []}
+              columns={[
+                { title: 'Seq', dataIndex: 'seq_no', width: 55, render: (v: number) => <span style={mono}>{v}</span> },
+                { title: 'Generated sentence', dataIndex: 'description' },
+                { title: 'Parameter', dataIndex: 'parameter_type', width: 150, render: (v: string) => <Tag color="blue">{v}</Tag> },
+              ]} />
+          </div>
+        )}
+      </Card>
 
       <Table size="small" rowKey="id" dataSource={steps} columns={stepCols} pagination={false} style={{ marginBottom: 14 }} />
 
@@ -307,7 +403,11 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
           <>
         <Form.Item name="factor" label="Factor"><InputNumber style={{ width: 90 }} /></Form.Item>
         <Form.Item name="parameter_type" label="Parameter" rules={[{ required: true, message: 'Select a parameter' }]}>
-          <Select style={{ width: 200 }}>{PARAMETER_TYPES.map(t => <Option key={t} value={t}>{t}</Option>)}</Select>
+          <Select style={{ width: 230 }} showSearch optionFilterProp="label">
+            {FORMULA_PARAMETERS.map(parameter => <Option key={parameter.value} value={parameter.value} label={`${parameter.label} ${parameter.value}`}>
+              {parameter.label} <span style={{ color: 'var(--slate-400)', fontSize: 11 }}>· {parameter.value}</span>
+            </Option>)}
+          </Select>
         </Form.Item>
         <Form.Item noStyle shouldUpdate={(p, n) => p.parameter_type !== n.parameter_type}>
           {({ getFieldValue }) => {
@@ -364,6 +464,17 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
                   {scales.map((s: any) => (
                     <Option key={s.id} value={s.id} label={s.name}>
                       {s.name} <span style={{ color: 'var(--slate-400)', fontSize: 11 }}>· {s.scale_type}</span>
+                    </Option>
+                  ))}
+                </Select>
+              </Form.Item>
+            )
+            if (pt === 'CONTEXT_FIELD') return (
+              <Form.Item name="context_key" label="Context field" rules={[{ required: true, message: 'Select a context field' }]}>
+                <Select showSearch style={{ width: 260 }} placeholder="Select a typed field" optionFilterProp="label">
+                  {CONTEXT_FIELDS.map(field => (
+                    <Option key={field.key} value={field.key} label={`${field.label} ${field.key}`}>
+                      {field.label} <span style={{ color: 'var(--slate-400)', fontSize: 11 }}>· {field.unit}</span>
                     </Option>
                   ))}
                 </Select>
@@ -603,7 +714,7 @@ export default function FormulaEnginePage() {
           <div>
             <Typography.Title level={4} style={{ margin: 0, color: 'var(--teal-300)' }}>Formula Engine</Typography.Title>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              System-level Business Formula Engine · premium / FCL / SAR · reference tables
+              System-level Business Formula Engine · premium / benefit / FCL / SAR · reference tables
             </Typography.Text>
           </div>
           <Button icon={<ReloadOutlined />} onClick={() => setTick(t => t + 1)}>Refresh</Button>

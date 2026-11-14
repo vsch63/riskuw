@@ -17,6 +17,9 @@ from typing import Optional
 
 logger = logging.getLogger("uw_platform")
 
+# Import config singleton (must be after logger def to avoid circular import issues)
+from config import cfg  # noqa: E402
+
 # ── Notification error codes (error_codes table, 5001-5008) ──────────────────
 NOTIF_SMTP_NOT_CONFIGURED = "NOTIF_SMTP_NOT_CONFIGURED"   # 5001
 NOTIF_SMTP_AUTH_FAILED    = "NOTIF_SMTP_AUTH_FAILED"      # 5002
@@ -40,8 +43,8 @@ def _classify_smtp_error(exc: Exception) -> str:
 
 
 def _get_smtp_config(conn) -> dict:
-    """Load SMTP settings from DB smtp_config table, fall back to env vars."""
-    cfg: dict = {}
+    """Load SMTP settings from DB smtp_config table, fall back to Vault/env values."""
+    db_cfg: dict = {}
     try:
         cur = conn.cursor()
         cur.execute("SELECT key, value FROM smtp_config")
@@ -49,18 +52,18 @@ def _get_smtp_config(conn) -> dict:
         cur.close()
         for r in rows:
             k, v = (r[0], r[1]) if isinstance(r, tuple) else (r["key"], r["value"])
-            cfg[k] = v
+            db_cfg[k] = v
     except Exception as exc:
         logger.warning("Could not load smtp_config from DB", exc_info=exc)
 
-    # Fall back to env vars
+    # Fall back to Vault-resolved config (cfg.smtp_password already vault-aware)
     return {
-        "host":     cfg.get("smtp_host")     or os.environ.get("SMTP_HOST", "smtp.gmail.com"),
-        "port":     int(cfg.get("smtp_port") or os.environ.get("SMTP_PORT", "587")),
-        "user":     cfg.get("smtp_user")     or os.environ.get("SMTP_USER", ""),
-        "password": cfg.get("smtp_password") or os.environ.get("SMTP_PASSWORD", ""),
-        "from":     cfg.get("smtp_from")     or os.environ.get("SMTP_FROM", "noreply@riskuw.online"),
-        "tls":      str(cfg.get("smtp_tls", "true")).lower() == "true",
+        "host":     db_cfg.get("smtp_host")     or os.environ.get("SMTP_HOST", "smtp.gmail.com"),
+        "port":     int(db_cfg.get("smtp_port") or os.environ.get("SMTP_PORT", "587")),
+        "user":     db_cfg.get("smtp_user")     or os.environ.get("SMTP_USER", cfg.smtp_user),
+        "password": db_cfg.get("smtp_password") or cfg.smtp_password or os.environ.get("SMTP_PASSWORD", ""),
+        "from":     db_cfg.get("smtp_from")     or os.environ.get("SMTP_FROM", "noreply@riskuw.online"),
+        "tls":      str(db_cfg.get("smtp_tls", "true")).lower() == "true",
     }
 
 

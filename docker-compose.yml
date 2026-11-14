@@ -13,6 +13,33 @@
 
 services:
 
+  # ── HashiCorp Vault (port 8200) — production server mode ────────────────────
+  vault:
+    image: hashicorp/vault:1.17
+    container_name: riskuw_vault
+    restart: unless-stopped
+    entrypoint: ["/vault/entrypoint.sh"]
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+    ports:
+      - "8200:8200"
+      - "8201:8201"
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      - ./scripts/vault/vault-config.hcl:/vault/config.hcl:ro
+      - ./scripts/vault/entrypoint.sh:/vault/entrypoint.sh:ro
+      - riskuw_vault_data:/vault/file
+    healthcheck:
+      test: ["CMD", "vault", "status", "-address=http://127.0.0.1:8200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # entrypoint.sh may initialize and unseal Vault on first boot.
+      start_period: 60s
+    networks:
+      - riskuw-network
+
   # ── PostgreSQL (port 5433 — 5432 is DNB) ────────────────────────────────────
   postgres:
     image: postgres:16-alpine
@@ -71,8 +98,15 @@ services:
       DATABASE_URL: postgresql://${DB_USER:-uw_user}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-uw_platform}
       REDIS_URL:    redis://redis:6379/0
       OLLAMA_HOST:  "http://dnb_ollama:11434"
+      OLLAMA_MODEL: "qwen2.5:7b-instruct"
       ENVIRONMENT:  ${ENVIRONMENT:-production}
-      JWT_SECRET:   ${JWT_SECRET:-dev_only_change_me_9f2c1e7b4a8d}
+      # REQUIRED — generate: python3 -c "import secrets; print(secrets.token_hex(32))"
+      JWT_SECRET:   '${JWT_SECRET:?Missing JWT_SECRET - generate with: python3 -c "import secrets; print(secrets.token_hex(32))"}'
+      # Vault configuration (optional — falls back to env/.env if absent)
+      VAULT_ADDR:   ${VAULT_ADDR:-http://vault:8200}
+      VAULT_TOKEN: '${VAULT_TOKEN:?Missing VAULT_TOKEN — set in .env for production}'
+      VAULT_KV_MOUNT: ${VAULT_KV_MOUNT:-secret}
+      VAULT_KV_PATH_PREFIX: ${VAULT_KV_PATH_PREFIX:-riskuw}
       # MFA_ENFORCED=true → privileged roles must have TOTP set up to log in
       MFA_ENFORCED: ${MFA_ENFORCED:-false}
     depends_on:
@@ -80,10 +114,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      vault:
+        condition: service_healthy
     ports:
       - "8001:8000"
     volumes:
       - riskuw_fastapi_logs:/app/logs
+      - riskuw_medical_documents:/app/var/medical_documents
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
@@ -94,12 +131,31 @@ services:
       - riskuw-network
       - dnb_default
 
+  # ── Vault provisioning (one-shot) — run with: docker compose run --rm vault-init ──
+  vault-init:
+    image: hashicorp/vault:1.17
+    container_name: riskuw_vault_init
+    restart: "no"
+    environment:
+      VAULT_ADDR: http://vault:8200
+    entrypoint: ["/vault/scripts/bootstrap.sh"]
+    volumes:
+      - ./scripts/vault:/vault/scripts:ro
+      - riskuw_vault_data:/vault/file
+    depends_on:
+      vault:
+        condition: service_healthy
+    networks:
+      - riskuw-network
+
   # ── Worker (same image as fastapi — different command) ───────────────────────
   worker:
     build:
       context: .
       dockerfile: Dockerfile.backend
-    image: riskuw-backend-local
+    # The worker runs the same published backend image as FastAPI.
+    # Keeping a local-only tag here makes `docker compose pull` fail on servers.
+    image: vsch63/riskuw-backend:latest
     container_name: riskuw_worker
     command: python3 -m services.job_queue
     dns:
@@ -110,6 +166,14 @@ services:
     environment:
       DATABASE_URL: postgresql://${DB_USER:-uw_user}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-uw_platform}
       REDIS_URL:    redis://redis:6379/0
+      OLLAMA_HOST:  "http://dnb_ollama:11434"
+      OLLAMA_MODEL: "qwen2.5:7b-instruct"
+      ENVIRONMENT:  ${ENVIRONMENT:-production}
+      # Vault configuration (optional — falls back to env/.env if absent)
+      VAULT_ADDR:   ${VAULT_ADDR:-http://vault:8200}
+      VAULT_TOKEN: '${VAULT_TOKEN:?Missing VAULT_TOKEN — set in .env for production}'
+      VAULT_KV_MOUNT: ${VAULT_KV_MOUNT:-secret}
+      VAULT_KV_PATH_PREFIX: ${VAULT_KV_PATH_PREFIX:-riskuw}
     depends_on:
       postgres:
         condition: service_healthy
@@ -117,8 +181,19 @@ services:
         condition: service_healthy
       fastapi:
         condition: service_healthy
+      vault:
+        condition: service_healthy
     volumes:
       - riskuw_worker_logs:/app/logs
+    # The backend image's default health check probes FastAPI on :8000, but
+    # this service is a Redis consumer and intentionally has no HTTP listener.
+    # Probe the dependency instead of reporting a permanently unhealthy worker.
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import os, redis, time; r=redis.from_url(os.environ['REDIS_URL']); r.ping(); hb=r.get('riskuw:worker:heartbeat'); raise SystemExit(0 if hb and time.time()-float(hb) < 60 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     networks:
       - riskuw-network
 
@@ -144,6 +219,82 @@ services:
     networks:
       - riskuw-network
 
+  # ── Observability: Prometheus (9091 — DNB owns 9090) ────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: riskuw_prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - riskuw_prometheus_data:/prometheus
+    ports:
+      - "9091:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:9090/-/healthy || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - riskuw-network
+
+  # ── Observability: Grafana (3004 — DNB owns 3000/3001) ──────────────────────
+  grafana:
+    image: grafana/grafana:11.2.1
+    container_name: riskuw_grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      # REQUIRED for production — set GRAFANA_ADMIN_PASSWORD in .env
+      GF_SECURITY_ADMIN_PASSWORD: '${GRAFANA_ADMIN_PASSWORD:?Missing GRAFANA_ADMIN_PASSWORD - set in .env for production}'
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANONYMOUS_ENABLED: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3004}
+    volumes:
+      - riskuw_grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "3004:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    networks:
+      - riskuw-network
+
+  # ── Backup cron (daily pg_dump, 2 AM) ───────────────────────────────────────
+  backup-cron:
+    image: alpine:3.19
+    container_name: riskuw_backup_cron
+    restart: unless-stopped
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        apk add --no-cache bash postgresql16-client gzip coreutils
+        echo "$${BACKUP_SCHEDULE:-0 2 * * *} /scripts/backup.sh >> /var/log/backup.log 2>&1" > /etc/crontabs/root
+        crond -f -l 2
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-uw_user}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-uw_platform}
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: "${BACKUP_RETENTION_DAYS:-14}"
+    volumes:
+      - ./scripts/db:/scripts:ro
+      - riskuw_backups:/backups
+      - ./backups:/var/log
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - riskuw-network
+
 # ── Volumes — all prefixed riskuw_ to avoid DNB volume name conflicts ──────────
 volumes:
   riskuw_postgres_data:
@@ -154,6 +305,16 @@ volumes:
     name: riskuw_fastapi_logs
   riskuw_worker_logs:
     name: riskuw_worker_logs
+  riskuw_backups:
+    name: riskuw_backups
+  riskuw_vault_data:
+    name: riskuw_vault_data
+  riskuw_prometheus_data:
+    name: riskuw_prometheus_data
+  riskuw_grafana_data:
+    name: riskuw_grafana_data
+  riskuw_medical_documents:
+    name: riskuw_medical_documents
 
 # ── Separate network — zero overlap with DNB ───────────────────────────────────
 

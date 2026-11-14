@@ -70,6 +70,7 @@ def _cleanup():
         cur.execute("DELETE FROM applicant_master WHERE applicant_ref LIKE %s", (PREFIX + "%",))
         cur.execute("DELETE FROM policy_admin_queue WHERE applicant_ref LIKE %s", (PREFIX + "%",))
         cur.execute("DELETE FROM uw_user WHERE username = %s", (AGENT_USER,))
+        cur.execute("DELETE FROM uw_user WHERE username = %s", (OWNER,))
         cur.execute("DELETE FROM products WHERE product_code = %s", (PRODUCT,))
         conn.commit()
     finally:
@@ -95,6 +96,12 @@ def _create_product(client, headers):
         "stp_threshold": 75, "refer_threshold": 150, "decline_threshold": 300,
     })
     assert r.status_code in (200, 201), f"create product failed: {r.text}"
+    # Also create product_decision_thresholds entry
+    r = _api(client, headers, "put", f"/products/{PRODUCT}/thresholds", {
+        "stp_threshold": 75, "refer_threshold": 150, "decline_threshold": 300,
+        "max_table_rating": 16, "max_flat_extra": 10.0,
+    })
+    assert r.status_code in (200, 201), f"create thresholds failed: {r.text}"
 
 
 def _create_agent(client, headers):
@@ -106,6 +113,17 @@ def _create_agent(client, headers):
         "role": "agent",
     })
     assert r.status_code == 201, f"register agent failed: {r.text}"
+
+
+def _create_owner(client, headers):
+    r = _api(client, headers, "post", "/auth/register", {
+        "username": OWNER,
+        "email": f"{OWNER}@example.com",
+        "password": "OwnerPass123",
+        "full_name": "CI E2E Owner",
+        "role": "underwriter",
+    })
+    assert r.status_code == 201, f"register owner failed: {r.text}"
 
 
 def _agent_headers(client):
@@ -152,6 +170,7 @@ def _count_notifications(recipient: str, event_type: str) -> int:
 def test_agent_referred_case_full_workbench_and_notification_flow(client, auth_headers):
     _create_product(client, auth_headers)
     _create_agent(client, auth_headers)
+    _create_owner(client, auth_headers)
     agent = _agent_headers(client)
 
     # Age 60 (25) + current smoker (75) + BMI ~38.7 (75) ⇒ net 175 → REFERRED

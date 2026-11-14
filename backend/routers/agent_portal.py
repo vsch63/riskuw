@@ -8,7 +8,7 @@ GET  /agent/submissions/{ref}  — get submission status
 GET  /agent/products           — list available products (limited info)
 """
 from __future__ import annotations
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional
 from deps import CurrentUser
@@ -156,12 +156,16 @@ class AgentSubmission(BaseModel):
     tobacco_status:   str = "NON_TOBACCO"
     height_inches:    Optional[float] = None
     weight_lbs:       Optional[float] = None
+    height_cm:        Optional[float] = None
+    weight_kg:        Optional[float] = None
+    bmi:              Optional[float] = None
     systolic_bp:      Optional[int] = None
     diastolic_bp:     Optional[int] = None
     diabetes_type:    str = "NONE"
     heart_condition:  str = "NONE"
     annual_income:    Optional[float] = None
     existing_coverage: float = 0
+    a1c:              Optional[float] = None
     applicant_name:   Optional[str] = None
     applicant_email:  Optional[str] = None
     applicant_phone:  Optional[str] = None
@@ -169,7 +173,11 @@ class AgentSubmission(BaseModel):
 
 
 @router.post("/submit")
-def agent_submit(body: AgentSubmission, current: CurrentUser):
+def agent_submit(
+    body: AgentSubmission,
+    current: CurrentUser,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+):
     """Agent submits a proposal — runs UW evaluation and persists."""
     if current.role not in AGENT_ROLES:
         raise HTTPException(403, "Agent/Broker access only")
@@ -186,8 +194,12 @@ def agent_submit(body: AgentSubmission, current: CurrentUser):
         "tobacco_status":   body.tobacco_status,
         "height_inches":    body.height_inches or 68,
         "weight_lbs":       body.weight_lbs or 170,
+        "height_cm":        body.height_cm,
+        "weight_kg":        body.weight_kg,
+        "bmi":              body.bmi,
         "systolic_bp":      body.systolic_bp or 120,
         "diastolic_bp":     body.diastolic_bp or 80,
+        "a1c":              body.a1c,
         "diabetes_type":    body.diabetes_type,
         "heart_condition":  body.heart_condition,
         "annual_income":    body.annual_income or 0,
@@ -209,8 +221,7 @@ def agent_submit(body: AgentSubmission, current: CurrentUser):
             sar = run_sar(
                 _conn, current.tenant_id, body.product_code,
                 applicant={
-                    "applicant_ref": body.applicant_ref,
-                    "age":           body.age,
+                    **payload,
                     "annual_salary": body.annual_income,
                 },
                 benefits=[{
@@ -268,36 +279,32 @@ def agent_submit(body: AgentSubmission, current: CurrentUser):
         if sar:
             result["sar"] = sar
 
-    # Persist decision
-    from routers.underwriting import _persist_decision, _persist_to_queue
+    # Persist application → case → decision → queue as one canonical
+    # transaction. Agent retries are safe when the portal sends the same
+    # Idempotency-Key.
+    from services.canonical_case import IdempotencyConflict, persist_canonical_case
     import types
     body_obj = types.SimpleNamespace(**payload)
-    body_obj.model_dump = lambda: payload
-
-    case_number = _persist_decision(body_obj, result, current)
-    if case_number:
-        result["case_number"] = case_number
-
-    # Upsert applicant contact/demographic data
+    body_obj.model_dump = lambda mode=None, **kwargs: payload
     try:
-        conn4, release4 = _get_db()
-        try:
-            cur4 = conn4.cursor()
-            _upsert_applicant_master(cur4, body.applicant_ref, body.model_dump(), "AGENT", current.username, current.tenant_id)
-            conn4.commit()
-            cur4.close()
-        finally:
-            release4(conn4)
-    except Exception as e:
+        result = persist_canonical_case(
+            body_obj, result, current,
+            idempotency_key=idempotency_key,
+            source="AGENT",
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
         import logging
-        logging.getLogger("uw_platform").warning(f"applicant_master upsert failed: {e}")
+        logging.getLogger("uw_platform").error(
+            "Agent canonical case persistence failed", exc_info=exc
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Proposal could not be committed. No case was issued.",
+        ) from exc
 
-    # Push REFERRED cases to the UW Workbench queue
-    try:
-        _persist_to_queue(body_obj, result, current)
-    except Exception as e:
-        import logging
-        logging.getLogger("uw_platform").warning(f"agent _persist_to_queue failed: {e}")
+    case_number = result.get("case_number")
 
     # Update application with agent info
     if case_number:
@@ -310,10 +317,10 @@ def agent_submit(body: AgentSubmission, current: CurrentUser):
                     agent_name = %s,
                     agent_id = %s,
                     applicant_name = %s
-                WHERE applicant_ref = %s AND tenant_id = %s
+                WHERE id = %s::uuid AND tenant_id = %s::uuid
             """, (current.username, current.username,
                   current.username, body.applicant_name,
-                  body.applicant_ref, current.tenant_id))
+                  result.get("persisted_application_id"), current.tenant_id))
             conn.commit()
             cur.close()
         finally:

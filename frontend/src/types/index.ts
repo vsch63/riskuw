@@ -8,6 +8,7 @@ export interface LoginResponse {
   access_token: string;
   token_type: string;
   mfa_required?: boolean;
+  mfa_enrollment_required?: boolean;
   mfa_session_token?: string;
   username?: string;
   role?: string;
@@ -43,6 +44,7 @@ export interface Product {
   max_face?: number;
   min_face_amount?: number;
   max_face_amount?: number;
+  available_terms?: number[] | string | null;
   terms?: number[];
   uw_method?: string;
   exam_note?: string;
@@ -175,6 +177,9 @@ export interface UWDecision {
   case_number?: string;
   product_code?: string;
   face_amount?: number;
+  submitted_face_amount?: number;
+  benefit_amount?: number;
+  benefit_detail?: { formula_name?: string; benefit_amount?: number; error?: string } | null;
   policy_effective_date?: string;
   policy_expire_date?: string;
   error_codes?: string[];
@@ -195,4 +200,200 @@ export interface QueueCase {
   status?: string;
   created_at?: string;
   assigned_to?: string;
+}
+
+// ─── Claims Transparency ──────────────────────────────────────────
+export interface UnderwritingSnapshot {
+  id: string;
+  tenant_id: string;
+  policy_id: string;
+  application_id: string;
+  uw_case_id?: string;
+  uw_decision_id?: string;
+  product_code: string;
+  product_version?: string;
+  rule_bundle_id?: string;
+  rule_bundle_version?: string;
+  outcome: string;
+  risk_class?: string;
+  premium_loading_pct?: number;
+  exclusions: any[];
+  conditions: any[];
+  input_hash: string;
+  issue_date: string;
+  created_at: string;
+  created_by: string;
+  is_immutable: boolean;
+  corrected_at?: string;
+  corrected_by?: string;
+  correction_reason?: string;
+}
+
+export interface PolicyDeclaration {
+  id: string;
+  snapshot_id: string;
+  question_id: string;
+  question_text: string;
+  question_version: string;
+  question_category?: string;
+  response_value: any;
+  response_display?: string;
+  captured_at: string;
+  capture_channel?: string;
+  confirmation_ref?: string;
+  source_document_id?: string;
+  source_page_ref?: string;
+  source_excerpt?: string;
+}
+
+export interface RuleResult {
+  id: string;
+  snapshot_id: string;
+  rule_id: string;
+  rule_version: string;
+  rule_bundle_id?: string;
+  rule_category?: string;
+  inputs_json: any;
+  result_json: any;
+  rationale?: string;
+  evaluated_at: string;
+  evaluated_by?: string;
+  is_override: boolean;
+  override_reason?: string;
+  override_by?: string;
+  override_at?: string;
+}
+
+export interface ClaimDocument {
+  id: string;
+  claim_id: string;
+  policy_id: string;
+  document_type: string;
+  document_subtype?: string;
+  original_filename?: string;
+  mime_type?: string;
+  file_size_bytes?: number;
+  storage_bucket: string;
+  storage_key: string;
+  storage_region?: string;
+  received_at: string;
+  received_from?: string;
+  uploaded_by: string;
+  processing_status: string;
+  processing_error?: string;
+  processed_at?: string;
+  sensitivity_level: string;
+  allowed_roles: string[];
+}
+
+export interface ClaimEvidence {
+  id: string;
+  claim_id: string;
+  document_id: string;
+  fact_type: string;
+  fact_subtype?: string;
+  fact_value: any;
+  fact_display?: string;
+  page_number?: number;
+  section_reference?: string;
+  excerpt_text?: string;
+  extraction_method: string;
+  extraction_model?: string;
+  confidence_score?: number;
+  is_verified: boolean;
+  verified_by?: string;
+  verified_at?: string;
+  document_date?: string;
+  date_confidence?: string;
+  sensitivity_level: string;
+}
+
+export interface EvidenceComparison {
+  id: string;
+  claim_id: string;
+  snapshot_id: string;
+  declaration_id: string;
+  evidence_id: string;
+  comparison_result: 'MATCH' | 'NEEDS_REVIEW' | 'CONFIRMED_DISCREPANCY' | 'NOT_MATERIAL';
+  confidence_score?: number;
+  timing_category?: 'BEFORE_APPLICATION' | 'AT_APPLICATION' | 'AFTER_ISSUE' | 'UNKNOWN_TIMING';
+  timing_rationale?: string;
+  evidence_reliability?: 'HIGH' | 'MEDIUM' | 'LOW' | 'UNVERIFIED';
+  question_relevance?: boolean;
+  underwriting_impact?: 'WOULD_CHANGE_TERMS' | 'NO_CHANGE' | 'UNKNOWN';
+  impact_details?: any;
+  reviewer_status?: 'PENDING' | 'CONFIRMED' | 'DISMISSED' | 'ESCALATED';
+  reviewer_rationale?: string;
+  reviewed_by?: string;
+  reviewed_at?: string;
+}
+
+export interface ClaimReviewCase {
+  id: string;
+  claim_id: string;
+  policy_id: string;
+  case_number: string;
+  title: string;
+  description?: string;
+  status: 'OPEN' | 'IN_REVIEW' | 'PENDING_APPROVAL' | 'APPROVED' | 'RETURNED' | 'CLOSED';
+  priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+  assigned_to?: string;
+  assigned_at?: string;
+  specialist_reviewers: string[];
+  materiality_factors: any;
+  materiality_conclusion?: 'MATERIAL' | 'NOT_MATERIAL' | 'INCONCLUSIVE';
+  materiality_rationale?: string;
+  recommendation?: 'PAY' | 'INVESTIGATE_FURTHER' | 'APPLY_REMEDY' | 'DECLINE';
+  recommendation_rationale?: string;
+  recommended_by?: string;
+  recommended_at?: string;
+  approval_required: boolean;
+  approval_threshold?: string;
+  approved_by?: string;
+  approved_at?: string;
+  approval_rationale?: string;
+  approval_decision?: 'APPROVED_RECOMMENDATION' | 'RETURNED' | 'INVESTIGATE_MORE';
+  final_outcome?: 'PAID' | 'DENIED' | 'WITHDRAWN' | 'SETTLED';
+  outcome_rationale?: string;
+  outcome_by?: string;
+  outcome_at?: string;
+  contestability_months?: number;
+  is_within_contestability?: boolean;
+  created_at: string;
+  updated_at: string;
+  closed_at?: string;
+}
+
+export interface AuditEvent {
+  id: number;
+  claim_id: string;
+  actor_id: string;
+  actor_role?: string;
+  actor_ip?: string;
+  action: string;
+  object_type: string;
+  object_id: string;
+  before_hash?: string;
+  after_hash?: string;
+  change_summary?: string;
+  reason?: string;
+  correlation_id?: string;
+  occurred_at: string;
+}
+
+export interface FullTraceResponse {
+  snapshot?: UnderwritingSnapshot;
+  declarations: PolicyDeclaration[];
+  rule_results: RuleResult[];
+  documents: ClaimDocument[];
+  evidence: ClaimEvidence[];
+  comparisons: EvidenceComparison[];
+  review_cases: ClaimReviewCase[];
+}
+
+export interface PolicyNumberLookupResponse {
+  policy_id: string;
+  policy_number: string;
+  claim_id: string | null;
+  documents: Array<{ claim_id: string; document_type: string; original_filename: string | null; received_at: string }>;
 }

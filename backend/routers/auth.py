@@ -45,6 +45,27 @@ def _get_db():
     from database import get_conn, release_conn
     return get_conn(), release_conn
 
+def _assert_admin_target(cur, current: TokenData, username: str, new_role: str | None = None) -> dict:
+    """Resolve an administrative target and enforce tenant/role boundaries."""
+    cur.execute(
+        "SELECT username, role, tenant_id::text FROM uw_user WHERE username=%s AND is_deleted=false",
+        (username,),
+    )
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="User not found")
+    target = dict(row) if hasattr(row, "keys") else dict(zip(["username", "role", "tenant_id"], row))
+
+    if current.role == "admin":
+        if target.get("tenant_id") != current.tenant_id:
+            raise HTTPException(status_code=403, detail="Administrators can only manage users in their tenant")
+        if target.get("role") in {"super_admin", "admin"} or new_role in {"super_admin", "admin"}:
+            raise HTTPException(status_code=403, detail="Tenant administrators cannot manage platform or administrator roles")
+    elif current.role != "super_admin":
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return target
+
+
 def _hash(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
 
@@ -66,11 +87,23 @@ def _verify(password: str, hashed: str) -> bool:
     except Exception:
         return False
 
-def _make_token(username: str, role: str, tenant_id: str | None, expires_minutes: int = 480) -> str:
+def _make_token(
+    username: str,
+    role: str,
+    tenant_id: str | None,
+    expires_minutes: int = 480,
+    token_kind: str = "access",
+    conn=None,
+) -> str:
+    from deps import load_active_identity
+    identity = load_active_identity(username, conn)
     payload = {
         "sub": username,
-        "role": role,
-        "tenant_id": tenant_id,
+        "role": identity["role"],
+        "tenant_id": identity["tenant_id"],
+        "session_version": identity["version"],
+        "token_kind": token_kind,
+        "iat": datetime.now(timezone.utc),
         "exp": datetime.now(timezone.utc) + timedelta(minutes=expires_minutes),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
@@ -161,7 +194,7 @@ async def login(body: LoginRequest, request: Request):
             user = cur.fetchone()
         user_dict: dict[str, Any] = (
             dict(user) if hasattr(user, "keys") else
-            dict(zip(["username", "hashed_password", "role", "is_active", "tenant_id", "tenant_name", "must_change_password"], user))
+            dict(zip(["username", "hashed_password", "role", "is_active", "full_name", "tenant_id", "tenant_name", "must_change_password"], user))
         ) if user else {}
 
         if not user or not user_dict.get("is_active"):
@@ -171,6 +204,11 @@ async def login(body: LoginRequest, request: Request):
         if not _verify(body.password, user_dict["hashed_password"] or ""):
             _record_failed(conn, body.username, ip)
             raise HTTPException(status_code=401, detail="Invalid username or password")
+
+        # Email login must resolve to the canonical username before MFA lookup.
+        body.username = user_dict["username"]
+        from deps import load_active_identity
+        load_active_identity(body.username, conn)
 
         # Clear failed attempts on success
         cur.execute(
@@ -203,6 +241,7 @@ async def login(body: LoginRequest, request: Request):
             session_tok = _make_token(
                 body.username, user_dict["role"], user_dict["tenant_id"],
                 expires_minutes=5,
+                token_kind="mfa_challenge",
             )
             _audit(conn, "MFA_CHALLENGE", body.username, body.username, {"ip": ip}, ip,
                    tenant_id=user_dict.get("tenant_id"))
@@ -281,20 +320,20 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request):
     ip = request.client.host if request.client else None
 
     # Decode the short-lived session token
-    from deps import decode_token
+    from deps import authenticate_token
     try:
-        token_data = decode_token(body.session_token or "")
+        token_data = authenticate_token(body.session_token or "", allow_mfa_challenge=True)
     except HTTPException:
         raise HTTPException(status_code=401, detail="MFA session expired or invalid")
 
-    if token_data.username != body.username:
-        raise HTTPException(status_code=401, detail="Username mismatch")
+    if token_data.username != body.username or token_data.token_kind != "mfa_challenge":
+        raise HTTPException(status_code=401, detail="Invalid MFA challenge")
 
     conn, release = _get_db()
     try:
         cur = conn.cursor()
         cur.execute(
-            "SELECT totp_secret FROM mfa_config WHERE username = %s AND is_enabled = true",
+            "SELECT totp_secret FROM mfa_config WHERE username = %s AND is_enabled = true AND is_verified = true",
             (body.username,),
         )
         row = cur.fetchone()
@@ -339,21 +378,26 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request):
 # verify → confirm a code, flip is_enabled=true, issue full token
 # disable → flip is_enabled=false (ops/user can turn off; lets them re-enroll)
 
-def _resolve_auth_identity(body_session_token: str | None, request: Request) -> TokenData:
-    """Resolve identity from either the MFA session token or the Bearer header.
-    Keeps the three MFA endpoints DRY."""
-    from deps import decode_token
+def _resolve_auth_identity(
+    body_session_token: str | None,
+    request: Request,
+    *,
+    allow_mfa_challenge: bool = False,
+) -> TokenData:
+    """Resolve a completed access token, or a short-lived MFA challenge only
+    for enrollment endpoints that explicitly opt in."""
+    from deps import authenticate_token
     if body_session_token:
-        return decode_token(body_session_token)
+        return authenticate_token(body_session_token, allow_mfa_challenge=allow_mfa_challenge)
     auth = request.headers.get("authorization", "")
     if auth.startswith("Bearer "):
-        return decode_token(auth[7:])
+        return authenticate_token(auth[7:], allow_mfa_challenge=allow_mfa_challenge)
     raise HTTPException(status_code=401, detail="Authentication required")
 
 
 @router.post("/mfa/setup")
 async def mfa_setup(body: MFASetupRequest, request: Request):
-    token_data = _resolve_auth_identity(body.session_token, request)
+    token_data = _resolve_auth_identity(body.session_token, request, allow_mfa_challenge=True)
     if token_data.username != body.username:
         raise HTTPException(status_code=401, detail="Username mismatch")
 
@@ -371,9 +415,13 @@ async def mfa_setup(body: MFASetupRequest, request: Request):
             ON CONFLICT (username)
             DO UPDATE SET totp_secret = EXCLUDED.totp_secret,
                           is_enabled = false, is_verified = false, last_used_at = NULL
+            WHERE NOT mfa_config.is_enabled AND NOT mfa_config.is_verified
+            RETURNING username
             """,
             (body.username, secret),
         )
+        if not cur.fetchone():
+            raise HTTPException(409, "MFA is already enrolled; disable it using a completed session first")
         conn.commit()
         _audit(conn, "MFA_SETUP_INITIATED", body.username, body.username, {"ip": request.client.host},
                tenant_id=token_data.tenant_id)
@@ -385,7 +433,7 @@ async def mfa_setup(body: MFASetupRequest, request: Request):
 
 @router.post("/mfa/verify-setup")
 async def mfa_verify_setup(body: MFAVerifySetupRequest, request: Request):
-    token_data = _resolve_auth_identity(body.session_token, request)
+    token_data = _resolve_auth_identity(body.session_token, request, allow_mfa_challenge=True)
     if token_data.username != body.username:
         raise HTTPException(status_code=401, detail="Username mismatch")
 
@@ -421,7 +469,8 @@ async def mfa_verify_setup(body: MFAVerifySetupRequest, request: Request):
         tenant_id = (u[1] if isinstance(u, tuple) else u.get("tenant_id")) if u else None
 
         cur.execute("UPDATE mfa_config SET last_used_at = now() WHERE username=%s", (body.username,))
-        token = _make_token(body.username, role, tenant_id)
+        cur.execute("UPDATE uw_user SET version=version+1 WHERE username=%s", (body.username,))
+        token = _make_token(body.username, role, tenant_id, conn=conn)
         _update_last_login(conn, body.username)
         _audit(conn, "MFA_ENROLLMENT_COMPLETED", body.username, body.username, {"ip": request.client.host},
                tenant_id=token_data.tenant_id)
@@ -434,8 +483,8 @@ async def mfa_verify_setup(body: MFAVerifySetupRequest, request: Request):
 
 @router.post("/mfa/disable")
 async def mfa_disable(body: MFASetupRequest, request: Request):
-    """Turn off MFA for the caller's own account. Requires current session."""
-    token_data = _resolve_auth_identity(body.session_token, request)
+    """Turn off MFA for the caller's own account. A completed access token is required."""
+    token_data = _resolve_auth_identity(body.session_token, request, allow_mfa_challenge=False)
     if token_data.username != body.username:
         raise HTTPException(status_code=401, detail="Username mismatch")
 
@@ -446,6 +495,7 @@ async def mfa_disable(body: MFASetupRequest, request: Request):
             "UPDATE mfa_config SET is_enabled=false, is_verified=false WHERE username=%s",
             (body.username,),
         )
+        cur.execute("UPDATE uw_user SET version=version+1 WHERE username=%s", (body.username,))
         _audit(conn, "MFA_DISABLED", body.username, body.username, {"ip": request.client.host},
                tenant_id=token_data.tenant_id)
         conn.commit()
@@ -505,6 +555,8 @@ async def list_users(current: CurrentUser):
 
 @router.get("/users/{username}", response_model=UserOut)
 async def get_user(username: str, current: CurrentUser):
+    if current.username != username and current.role not in {"admin", "super_admin"}:
+        raise HTTPException(403, "Forbidden")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -518,6 +570,8 @@ async def get_user(username: str, current: CurrentUser):
         if not row:
             raise HTTPException(status_code=404, detail="User not found")
         row_dict = dict(row) if hasattr(row, "keys") else dict(zip(["username", "email", "full_name", "role", "is_active", "tenant_id"], row))
+        if current.role != "super_admin" and row_dict.get("tenant_id") != current.tenant_id:
+            raise HTTPException(404, "User not found")
         row_dict["is_active"] = bool(row_dict.get("is_active", False))
         return UserOut(**{k: v for k, v in row_dict.items() if k in UserOut.model_fields})
     finally:
@@ -537,7 +591,9 @@ async def register_user(body: UserCreate, current: CurrentUser):
         if not tenant_id:
             raise HTTPException(status_code=400, detail="tenant_id is required for super_admin user creation")
     else:
-        # Admin can only create users within their own tenant
+        # Admin can only create non-administrative users within their own tenant.
+        if body.role in {"admin", "super_admin"}:
+            raise HTTPException(status_code=403, detail="Tenant administrators cannot create administrator accounts")
         tenant_id = current.tenant_id
         if body.tenant_id and body.tenant_id != tenant_id:
             raise HTTPException(status_code=403, detail="Admins can only create users in their own tenant")
@@ -589,6 +645,8 @@ async def update_user(username: str, updates: dict, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        if current.username != username:
+            _assert_admin_target(cur, current, username)
         sets = ", ".join(f"{k} = %s" for k in safe)
         cur.execute(
             f"UPDATE uw_user SET {sets}, updated_at=now(), updated_by=%s "
@@ -615,8 +673,9 @@ async def deactivate_user(username: str, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        _assert_admin_target(cur, current, username)
         cur.execute(
-            "UPDATE uw_user SET is_active=false, updated_at=now(), updated_by=%s "
+            "UPDATE uw_user SET is_active=false, version=version+1, updated_at=now(), updated_by=%s "
             "WHERE username=%s AND is_deleted=false",
             (current.username, username),
         )
@@ -634,6 +693,7 @@ async def activate_user(username: str, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        _assert_admin_target(cur, current, username)
         cur.execute(
             "UPDATE uw_user SET is_active=true, updated_at=now(), updated_by=%s "
             "WHERE username=%s AND is_deleted=false",
@@ -656,13 +716,13 @@ async def unlock_user(username: str, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        _assert_admin_target(cur, current, username)
         # Clear login_attempts lockout
         cur.execute(
             "UPDATE login_attempts SET failed_count=0, locked_until=NULL, updated_at=now() "
             "WHERE username=%s",
             (username,),
         )
-        conn.commit()
         _audit(conn, "USER_UNLOCKED", current.username, username, {"unlocked_by": current.username},
                tenant_id=current.tenant_id)
         conn.commit()
@@ -674,16 +734,15 @@ async def unlock_user(username: str, current: CurrentUser):
 
 @router.post("/users/{username}/change-role")
 async def change_role(username: str, body: dict, current: CurrentUser):
-    if current.role not in ("admin", "super_admin"):
-        raise HTTPException(status_code=403, detail="Forbidden")
     new_role = body.get("role")
-    if not new_role:
-        raise HTTPException(status_code=400, detail="role is required")
+    if new_role not in {"super_admin", "admin", "senior_underwriter", "underwriter", "api_client", "readonly", "viewer", "agent", "broker"}:
+        raise HTTPException(status_code=400, detail="Invalid role")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        _assert_admin_target(cur, current, username, new_role)
         cur.execute(
-            "UPDATE uw_user SET role=%s, updated_at=now(), updated_by=%s "
+            "UPDATE uw_user SET role=%s, version=version+1, updated_at=now(), updated_by=%s "
             "WHERE username=%s AND is_deleted=false",
             (new_role, current.username, username),
         )
@@ -696,15 +755,14 @@ async def change_role(username: str, body: dict, current: CurrentUser):
 
 @router.post("/users/{username}/reset-password")
 async def reset_password(username: str, body: PasswordReset, current: CurrentUser):
-    if current.role not in ("admin", "super_admin"):
-        raise HTTPException(status_code=403, detail="Forbidden")
     _validate_password_strength(body.new_password)
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        _assert_admin_target(cur, current, username)
         cur.execute(
             "UPDATE uw_user SET hashed_password=%s, must_change_password=false, "
-            "updated_at=now(), updated_by=%s "
+            "version=version+1, updated_at=now(), updated_by=%s "
             "WHERE username=%s AND is_deleted=false",
             (_hash(body.new_password), current.username, username),
         )
@@ -978,7 +1036,7 @@ async def reset_password_confirm(body: dict):
         # Update password and mark token used
         cur.execute(
             "UPDATE uw_user SET hashed_password=%s, must_change_password=false, "
-            "updated_at=now(), updated_by='self_reset' "
+            "version=version+1, updated_at=now(), updated_by='self_reset' "
             "WHERE username=%s AND is_deleted=false",
             (_hash(new_password), t["username"]),
         )
@@ -1008,7 +1066,9 @@ async def reset_password_confirm(body: dict):
 
 @router.get("/mfa/setup/{username}")
 def get_mfa_setup(username: str, current: CurrentUser):
-    """Generate (or retrieve) TOTP secret and return provisioning URI + QR data."""
+    """Start self-service TOTP enrollment without exposing an enrolled secret."""
+    if current.username != username:
+        raise HTTPException(status_code=403, detail="MFA setup is only available for your own account")
     import pyotp, base64, io
     conn, release = _get_db()
     try:
@@ -1022,7 +1082,10 @@ def get_mfa_setup(username: str, current: CurrentUser):
             dict(zip(["totp_secret","is_enabled","is_verified"], row)) if row else {}
         )
 
-        # Generate new secret if none exists
+        if row_dict.get("is_enabled") or row_dict.get("is_verified"):
+            raise HTTPException(status_code=409, detail="MFA is already enrolled; the existing secret cannot be retrieved")
+
+        # Generate a pending secret for self-enrollment.
         if not row_dict.get("totp_secret"):
             secret = pyotp.random_base32()
             cur.execute(
@@ -1073,7 +1136,9 @@ def get_mfa_setup(username: str, current: CurrentUser):
 
 @router.post("/mfa/enable/{username}")
 def enable_mfa(username: str, body: dict, current: CurrentUser):
-    """Verify a TOTP code and mark MFA as enabled+verified."""
+    """Verify a caller's own pending TOTP enrollment."""
+    if current.username != username:
+        raise HTTPException(status_code=403, detail="MFA setup is only available for your own account")
     import pyotp
     totp_code = body.get("totp_code", "").strip()
     conn, release = _get_db()
@@ -1091,6 +1156,8 @@ def enable_mfa(username: str, body: dict, current: CurrentUser):
             "UPDATE mfa_config SET is_enabled=true, is_verified=true, enabled_at=now() WHERE username=%s",
             (username,),
         )
+        # Revoke pre-enrollment sessions atomically with enabling MFA.
+        cur.execute("UPDATE uw_user SET version=version+1 WHERE username=%s", (username,))
         conn.commit()
         cur.close()
         return {"status": "enabled", "username": username}
@@ -1100,8 +1167,8 @@ def enable_mfa(username: str, body: dict, current: CurrentUser):
 
 @router.post("/mfa/disable/{username}")
 def disable_mfa(username: str, current: CurrentUser):
-    if current.role not in ("admin", "super_admin") and current.username != username:
-        raise HTTPException(403, "Forbidden")
+    if current.username != username:
+        raise HTTPException(403, "MFA changes are only available for your own account")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -1109,6 +1176,7 @@ def disable_mfa(username: str, current: CurrentUser):
             "UPDATE mfa_config SET is_enabled=false, is_verified=false WHERE username=%s",
             (username,),
         )
+        cur.execute("UPDATE uw_user SET version=version+1 WHERE username=%s", (username,))
         conn.commit()
         cur.close()
         return {"status": "disabled", "username": username}

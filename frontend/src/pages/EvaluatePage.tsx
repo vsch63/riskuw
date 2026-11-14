@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
+import { serializeApplicant } from '../utils/serializeApplicant'
 import DocumentUploadPanel from './DocumentUploadPanel'
+import MedicalDocumentIntelligencePanel from './MedicalDocumentIntelligencePanel'
 import Icd10Lookup from './Icd10Lookup'
 import {
   Form, Input, InputNumber, Select, DatePicker,
@@ -8,10 +10,10 @@ import {
 import {
   ThunderboltOutlined, InfoCircleOutlined, DownloadOutlined,
   ReloadOutlined, CheckCircleFilled, CloseCircleFilled,
-  PauseCircleFilled, SwapOutlined, WarningFilled,
+  PauseCircleFilled, SwapOutlined, WarningFilled, PlusOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { api, productsAPI, uwAPI } from '../api/client'
+import { api, apiErrorMessage, productsAPI, uwAPI } from '../api/client'
 
 // INR formatter for SAR breakdown (backend returns SAR values as strings).
 const inr = (v: any) =>
@@ -25,6 +27,25 @@ const { Panel } = Collapse
 // ─── Helpers ────────────────────────────────────────────────────
 const fmt = (n: number) => new Intl.NumberFormat('en-IN').format(n)
 const fmtCurr = (n: number) => `₹${fmt(Math.round(n))}`
+
+function productTerms(value: unknown): number[] {
+  if (Array.isArray(value)) {
+    return value.map(Number).filter(Number.isFinite)
+  }
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (text.startsWith('{') && text.endsWith('}')) {
+      const inner = text.slice(1, -1).trim()
+      return inner ? inner.split(',').map(v => Number(v.replace(/^"|"$/g, '').trim())).filter(Number.isFinite) : []
+    }
+    try {
+      const parsed = JSON.parse(text)
+      if (Array.isArray(parsed)) return parsed.map(Number).filter(Number.isFinite)
+    } catch { /* legacy comma-separated text */ }
+    return text.split(',').map(v => Number(v.trim())).filter(Number.isFinite)
+  }
+  return []
+}
 
 function bmi(h: number, w: number) {
   return ((w / (h * h)) * 703).toFixed(1)
@@ -77,15 +98,71 @@ function outcomeKey(outcome: string): keyof typeof OUTCOME_CONFIG {
 
 // ─── Sub-components ──────────────────────────────────────────────
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
+function SectionLabel({ children, id }: { children: React.ReactNode; id?: string }) {
   return (
-    <div style={{
+    <div id={id} style={{
       fontSize: 10, fontWeight: 700, letterSpacing: '0.1em',
       color: 'var(--slate-500)', textTransform: 'uppercase',
       margin: '12px 0 8px', paddingBottom: 6,
       borderBottom: '1px solid var(--alpha-06)',
+      scrollMarginTop: 72,
     }}>
       {children}
+    </div>
+  )
+}
+
+function GuidedIntakeBar({
+  completed, draftSavedAt, hasDraft, onSave, onRestore, onClear,
+}: {
+  completed: { applicant: boolean; coverage: boolean; health: boolean; evidence: boolean }
+  draftSavedAt: string | null
+  hasDraft: boolean
+  onSave: () => void
+  onRestore: () => void
+  onClear: () => void
+}) {
+  const steps = [
+    { key: 'applicant', label: 'Applicant', target: 'applicant-section' },
+    { key: 'coverage', label: 'Coverage', target: 'coverage-section' },
+    { key: 'health', label: 'Health & risk', target: 'health-section' },
+    { key: 'evidence', label: 'Evidence', target: 'evidence-section' },
+  ] as const
+  const count = Object.values(completed).filter(Boolean).length
+  return (
+    <div style={{
+      position: 'sticky', top: 0, zIndex: 4, margin: '-20px -24px 18px',
+      padding: '10px 24px', background: 'color-mix(in srgb, var(--navy-900) 94%, transparent)',
+      backdropFilter: 'blur(10px)', borderBottom: '1px solid var(--alpha-08)',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 10, color: 'var(--slate-500)', textTransform: 'uppercase',
+          letterSpacing: '0.08em', marginRight: 4 }}>Application progress</span>
+        {steps.map((step, index) => {
+          const done = completed[step.key]
+          return (
+            <button key={step.key} type="button" onClick={() =>
+              document.getElementById(step.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            } style={{
+              border: `1px solid ${done ? 'rgba(34,197,94,0.35)' : 'var(--alpha-12)'}`,
+              background: done ? 'rgba(34,197,94,0.09)' : 'var(--alpha-04)',
+              color: done ? '#86efac' : 'var(--slate-300)', borderRadius: 999,
+              padding: '5px 9px', cursor: 'pointer', fontSize: 11,
+            }}>
+              {done ? '✓ ' : `${index + 1} `}{step.label}
+            </button>
+          )
+        })}
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--teal-400)', marginLeft: 'auto' }}>
+          {count}/4 ready
+        </span>
+        <Button size="small" onClick={onSave}>Save draft</Button>
+        {hasDraft && <Button size="small" onClick={onRestore}>Restore</Button>}
+        {hasDraft && <Button size="small" danger onClick={onClear}>Clear</Button>}
+      </div>
+      {draftSavedAt && <div style={{ marginTop: 5, fontSize: 10, color: 'var(--slate-600)' }}>
+        Draft saved {draftSavedAt}
+      </div>}
     </div>
   )
 }
@@ -125,6 +202,7 @@ function AIAssessmentPanel({ aiScore, loading }: { aiScore: any; loading: boolea
     APPROVE: '#22c55e', RATE: '#f59e0b', REFER: '#f59e0b',
     DECLINE: '#ef4444', DECLINED: '#ef4444',
   }
+  const rulesConflict = aiScore?.rules_alignment === 'CONFLICT'
 
   return (
     <div style={{
@@ -254,8 +332,19 @@ function AIAssessmentPanel({ aiScore, loading }: { aiScore: any; loading: boolea
           )}
 
           {/* Audit note */}
+          {aiScore.rules_outcome && (
+            <div style={{
+              marginTop: 10, padding: '8px 10px', borderRadius: 7,
+              background: rulesConflict ? 'rgba(239,68,68,0.09)' : 'rgba(34,197,94,0.07)',
+              border: `1px solid ${rulesConflict ? 'rgba(239,68,68,0.3)' : 'rgba(34,197,94,0.2)'}`,
+              fontSize: 11, color: rulesConflict ? '#fca5a5' : '#86efac', lineHeight: 1.6,
+            }}>
+              <strong>{rulesConflict ? '⚠ Rules/ML conflict:' : '✓ Rules engine outcome:'}</strong>{' '}
+              {aiScore.rules_conflict_reason || `${aiScore.rules_outcome} is authoritative for this application.`}
+            </div>
+          )}
           <div style={{ marginTop: 10, fontSize: 10, color: '#374151', textAlign: 'right' }}>
-            AI assessment logged to audit trail · Human decision takes precedence
+            Advisory model output · Rules, premium configuration, and authorized human review control the decision
           </div>
         </>
       )}
@@ -354,12 +443,20 @@ function DecisionCard({ result, loading, appRef }: {
             ⚡ STP — STRAIGHT THROUGH
           </Tag>
         )}
-        {!result.is_stp && (
+        {!result.is_stp && ok === 'REFERRED' && (
           <Tag color="gold" style={{
             fontFamily: 'var(--font-mono)', fontSize: 10,
             letterSpacing: '0.1em', padding: '2px 10px',
           }}>
             👤 REFERRED TO UW
+          </Tag>
+        )}
+        {!result.is_stp && ok === 'DECLINED' && (
+          <Tag color="red" style={{
+            fontFamily: 'var(--font-mono)', fontSize: 10,
+            letterSpacing: '0.1em', padding: '2px 10px',
+          }}>
+            CASE RECORDED — DECLINED
           </Tag>
         )}
 
@@ -415,7 +512,7 @@ function DecisionCard({ result, loading, appRef }: {
       </div>
 
       {/* ── Premium Breakdown ── */}
-      {(result.approved_premium != null && result.approved_premium > 0) && (() => {
+      {result.approved_premium != null && (() => {
         const pd = (result as any).premium_detail
         const annual     = pd?.annual_premium     ?? result.approved_premium
         const monthly    = pd?.monthly_premium
@@ -577,7 +674,7 @@ function DecisionCard({ result, loading, appRef }: {
       })()}
 
       {/* Premium note — shown when premium couldn't be calculated */}
-      {(result as any).premium_note && !(result.approved_premium != null && result.approved_premium > 0) && (
+      {((result as any).premium_note || (result as any).premium_detail?.error) && result.approved_premium == null && (
         <div style={{
           background: 'rgba(251,191,36,0.07)',
           border: '1px solid rgba(251,191,36,0.25)',
@@ -591,7 +688,10 @@ function DecisionCard({ result, loading, appRef }: {
               Premium Not Calculated
             </div>
             <div style={{ fontSize: 12, color: 'var(--slate-300)', lineHeight: 1.6 }}>
-              {(result as any).premium_note}
+              {(result as any).premium_note || (result as any).premium_detail?.error}
+            </div>
+            <div style={{ fontSize: 11, color: '#fcd34d', lineHeight: 1.6, marginTop: 6 }}>
+              The rules result remains in human review until a valid premium is calculated. The ML/LLM recommendation is advisory and cannot approve or override the configured underwriting workflow.
             </div>
           </div>
         </div>
@@ -600,6 +700,15 @@ function DecisionCard({ result, loading, appRef }: {
         borderRadius: 12, padding: '0 16px', marginBottom: 14, flexShrink: 0 }}>
         <SectionLabel>Reference</SectionLabel>
         {result.application_id && <DataRow label="Application ID" value={result.application_id} mono />}
+        {result.submitted_face_amount != null && (
+          <DataRow label="Submitted Face Amount" value={fmtCurr(result.submitted_face_amount)} mono />
+        )}
+        {result.face_amount != null && (
+          <DataRow label="Effective Face Amount" value={fmtCurr(result.face_amount)} mono highlight />
+        )}
+        {result.benefit_detail?.formula_name && (
+          <DataRow label="Benefit Formula" value={result.benefit_detail.formula_name} />
+        )}
         {result.case_number && <DataRow label="Case Number" value={result.case_number} mono />}
         {result.case_id && <DataRow label="Case ID" value={result.case_id} mono />}
         {result.decision_id && <DataRow label="Decision ID" value={result.decision_id} mono />}
@@ -628,6 +737,13 @@ function DecisionCard({ result, loading, appRef }: {
           <div style={{ fontSize: 12, color: 'var(--slate-300)', lineHeight: 1.7 }}>
             {result.adverse_action_text}
           </div>
+          {result.submitted_face_amount != null && result.face_amount != null &&
+            result.submitted_face_amount !== result.face_amount && (
+            <div style={{ marginTop: 8, fontSize: 11, color: '#fcd34d', lineHeight: 1.6 }}>
+              Submitted face amount {fmtCurr(result.submitted_face_amount)} was changed to effective face amount {fmtCurr(result.face_amount)}
+              {result.benefit_detail?.formula_name ? ` by benefit formula “${result.benefit_detail.formula_name}”.` : '.'}
+            </div>
+          )}
         </div>
       )}
 
@@ -754,13 +870,12 @@ function DecisionCard({ result, loading, appRef }: {
                 outcome:        outcome,
                 case_number:    result.case_number || '',
               })
-              const token = localStorage.getItem('riskuw_token')
-              fetch(`/system/letter-templates/${tplId}/generate?${params}`, {
-                headers: { Authorization: `Bearer ${token}` }
-              }).then(r => r.blob()).then(blob => {
+              api.get(`/system/letter-templates/${tplId}/generate?${params}`, {
+                responseType: 'blob',
+              }).then(({ data: blob }) => {
                 const url = URL.createObjectURL(blob)
                 window.open(url, '_blank')
-              })
+              }).catch(error => message.error(apiErrorMessage(error, 'Decision letter generation failed')))
             }}
             style={{
               width: '100%', marginBottom: 8,
@@ -789,23 +904,41 @@ const HAZARD_TYPES = [
   'MOTORCYCLES', 'MOUNTAINEERING', 'HANG_GLIDING', 'PRIVATE_PILOT',
 ]
 
+const EMPTY_EVALUATION_VALUES: Record<string, any> = {
+  applicant_ref: '', age: null, gender: null, state: null,
+  first_name: '', middle_name: '', last_name: '', email: '', mobile: '',
+  pincode: '', address_line1: '', city: '', premium_mode: null, policy_eff: null,
+  agent_id: '', agent_name: '', agent_code: '',
+  broker_id: '', broker_name: '', broker_code: '',
+  use_build: false, height_inches: null, weight_lbs: null,
+  tobacco_status: null, tobacco_quit: null,
+  use_bp: false, systolic: null, diastolic: null, bp_on_med: false, bp_med_cnt: null,
+  diabetes_type: null, diabetes_dx_age: null, a1c: null,
+  heart_condition: null, heart_yrs: null,
+  hiv_positive: false, cirrhosis: false, stroke_history: false, kidney_disease: false,
+  depression_history: false, dep_hosp: false, epilepsy: false, copd: false,
+  occ_class: null, occ_title: '', dui_count: null, major_vio: null,
+  alcohol_drinks_week: null, hazardous_activity: false, hazard_types: [],
+  use_labs: false, total_chol: null, hdl: null, ldl: null, egfr: null,
+  fh_cardio: false, fh_stroke: false, annual_income: null, existing_coverage: null,
+}
+
 // ─── Main page ───────────────────────────────────────────────────
 export default function EvaluatePage() {
+  const DRAFT_KEY = 'riskuw_evaluate_draft_v1'
   const [form] = Form.useForm()
   const [products, setProducts] = useState<Record<string, Product>>({})
   const [productList, setProductList] = useState<Product[]>([])
-  const [selectedCode, setSelectedCode] = useState<string>('')
-  const [selectedProd, setSelectedProd] = useState<Product | null>(null)
   const [loading, setLoading] = useState(false)
   const [prodLoading, setProdLoading] = useState(true)
   const [result, setResult] = useState<UWDecision | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [evalMode, setEvalMode] = useState<'single'|'multi'>('single')
   // Multi-benefit proposal state
   const [proposalResult, setProposalResult] = useState<any>(null)
+  // Primary benefit — always present; riders are optional add-ons.
   const [multiBaseCode, setMultiBaseCode] = useState<string>('')
-  const [multiFaceAmount, setMultiFaceAmount] = useState<number>(1000000)
-  const [multiTermYrs, setMultiTermYrs] = useState<number>(20)
+  const [multiFaceAmount, setMultiFaceAmount] = useState<number | undefined>(1000000)
+  const [multiTermYrs, setMultiTermYrs] = useState<number | undefined>(20)
   const [riderLines, setRiderLines] = useState<any[]>([])
   const [appRef, setAppRef] = useState('APP-001')
   const [sessionCases, setSessionCases] = useState<any[]>([])
@@ -816,17 +949,18 @@ export default function EvaluatePage() {
   }[]>([])
 
   // AI Assist state
-  const [aiEngine, setAiEngine]     = useState('claude')
-  const [aiResult, setAiResult]     = useState<any>(null)
-  const [aiLoading, setAiLoading]   = useState(false)
+  const [aiEngine, setAiEngine]       = useState('claude')
+  const [aiResult, setAiResult]       = useState<any>(null)       // on-demand: claude/ollama
+  const [xgboostResult, setXgboostResult] = useState<any>(null)   // auto-fetched: xgboost
+  const [aiLoading, setAiLoading]     = useState(false)
   const [lastPayload, setLastPayload] = useState<any>(null)
+  const [evidenceCaptureId, setEvidenceCaptureId] = useState<string | null>(null)
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null)
+  const [hasDraft, setHasDraft] = useState(false)
 
   // Load active user labels for premium formula inputs
   useEffect(() => {
-    const token = localStorage.getItem('riskuw_token')
-    fetch('/system/user-labels/keys', {
-      headers: { 'Authorization': `Bearer ${token}` }
-    }).then(r => r.json()).then(data => {
+    api.get('/system/user-labels/keys').then(({ data }) => {
       setUserLabels(Array.isArray(data) ? data : [])
     }).catch(() => {})
   }, [])
@@ -844,6 +978,76 @@ export default function EvaluatePage() {
   const isHazard   = Form.useWatch('hazardous_activity', form) ?? false
   const heightVal  = Form.useWatch('height_inches', form) ?? 70
   const weightVal  = Form.useWatch('weight_lbs', form) ?? 175
+  const systolicVal = Form.useWatch('systolic', form)
+  const diastolicVal = Form.useWatch('diastolic', form)
+  const applicantAge = Form.useWatch('age', form)
+  const applicantGender = Form.useWatch('gender', form)
+  const applicantState = Form.useWatch('state', form)
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY)
+      if (raw) {
+        const draft = JSON.parse(raw)
+        setHasDraft(true)
+        setDraftSavedAt(draft.savedAt || null)
+      }
+    } catch { /* ignore an invalid local draft */ }
+  }, [])
+
+  const saveDraft = () => {
+    const savedAt = new Date().toLocaleString()
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({
+      values: form.getFieldsValue(true), multiBaseCode, multiFaceAmount,
+      multiTermYrs, riderLines, savedAt,
+    }))
+    setHasDraft(true)
+    setDraftSavedAt(savedAt)
+    message.success('Application draft saved locally')
+  }
+
+  const restoreDraft = () => {
+    try {
+      const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}')
+      if (draft.values) form.setFieldsValue(draft.values)
+      if (draft.multiBaseCode) setMultiBaseCode(draft.multiBaseCode)
+      if (draft.multiFaceAmount) setMultiFaceAmount(draft.multiFaceAmount)
+      if (draft.multiTermYrs) setMultiTermYrs(draft.multiTermYrs)
+      if (Array.isArray(draft.riderLines)) setRiderLines(draft.riderLines)
+      message.success('Draft restored — review all fields before submitting')
+    } catch {
+      message.error('Could not restore this draft')
+    }
+  }
+
+  const clearDraft = () => {
+    try { localStorage.removeItem(DRAFT_KEY) } catch { /* browser storage unavailable in isolated renderers */ }
+    setHasDraft(false)
+    setDraftSavedAt(null)
+    message.success('Saved draft cleared')
+  }
+
+  const startNewCase = () => {
+    form.resetFields()
+    form.setFieldsValue(EMPTY_EVALUATION_VALUES)
+    setMultiBaseCode('')
+    setMultiFaceAmount(undefined)
+    setMultiTermYrs(undefined)
+    setRiderLines([])
+    setResult(null)
+    setProposalResult(null)
+    setAiResult(null)
+    setAiLoading(false)
+    setLastPayload(null)
+    setEvidenceCaptureId(null)
+    setIcd10Codes([])
+    setIcd10Debits(0)
+    setAppRef('')
+    try { localStorage.removeItem(DRAFT_KEY) } catch { /* browser storage unavailable in isolated renderers */ }
+    setHasDraft(false)
+    setDraftSavedAt(null)
+    message.success('New case started — enter the applicant details')
+  }
 
   // Load products
   const loadProducts = useCallback(async () => {
@@ -862,7 +1066,7 @@ export default function EvaluatePage() {
           name: p.product_name ?? p.name ?? code,
           min_face: p.min_face_amount ?? p.min_face ?? 100_000,
           max_face: p.max_face_amount ?? p.max_face ?? 5_000_000,
-          terms: p.terms ?? [],
+           terms: productTerms(p.terms ?? p.available_terms),
           is_gi: p.is_gi ?? false,
         }
         map[code] = prod
@@ -872,9 +1076,9 @@ export default function EvaluatePage() {
       setProductList(list)
       if (list.length > 0) {
         const first = list[0].product_code
-        setSelectedCode(first)
-        setSelectedProd(list[0])
-        form.setFieldValue('product_code', first)
+        setMultiBaseCode(first)
+        setMultiFaceAmount(list[0].min_face ?? list[0].min_face_amount ?? 500000)
+        setMultiTermYrs(list[0].terms?.[0] ?? 20)
       }
     } catch {
       message.error('Could not load products — check API connection')
@@ -885,10 +1089,10 @@ export default function EvaluatePage() {
 
   useEffect(() => { loadProducts() }, [loadProducts])
 
-  const handleProductChange = (code: string) => {
-    setSelectedCode(code)
-    setSelectedProd(products[code] ?? null)
+  const invalidateEvaluation = () => {
     setResult(null)
+    setAiResult(null)
+    setLastPayload(null)
   }
 
   const handleSubmit = async () => {
@@ -900,106 +1104,46 @@ export default function EvaluatePage() {
     }
 
     const v = form.getFieldsValue(true)
-    const prod = selectedProd
-
+    const selectedProduct = products[multiBaseCode]
+    const configuredMin = Number(selectedProduct?.min_face ?? selectedProduct?.min_face_amount ?? 0)
+    const configuredMax = Number(selectedProduct?.max_face ?? selectedProduct?.max_face_amount ?? 0)
+    const allowedTerms = productTerms(selectedProduct?.terms ?? selectedProduct?.available_terms)
+    if (!multiBaseCode) {
+      message.warning('Select a primary benefit first')
+      return
+    }
+    if (multiFaceAmount == null || !Number.isFinite(multiFaceAmount) || (configuredMin > 0 && multiFaceAmount < configuredMin)) {
+      message.error(`Sum assured must be at least ₹${fmt(configuredMin)} for ${multiBaseCode}`)
+      return
+    }
+    if (configuredMax > 0 && (multiFaceAmount ?? 0) > configuredMax) {
+      message.error(`Sum assured cannot exceed ₹${fmt(configuredMax)} for ${multiBaseCode}`)
+      return
+    }
+    if (allowedTerms.length && !allowedTerms.includes(Number(multiTermYrs))) {
+      message.error(`Coverage term must be one of: ${allowedTerms.join(', ')} years for ${multiBaseCode}`)
+      return
+    }
     const payload: EvaluatePayload = {
-      applicant_ref:    v.applicant_ref ?? 'APP-001',
-      premium_mode:     v.premium_mode ?? 'ANNUAL',
-      first_name:       v.first_name ?? '',
-      middle_name:      v.middle_name ?? '',
-      last_name:        v.last_name ?? '',
-      email:            v.email ?? '',
-      mobile:           v.mobile ?? '',
-      address_line1:    v.address_line1 ?? '',
-      city:             v.city ?? '',
-      pincode:          v.pincode ?? '',
-      age:              v.age,
-      gender:           v.gender,
-      state:            v.state,
-      product_type:     'INDIVIDUAL_TERM',
-      product_code:     selectedCode,
-      face_amount:      v.face_amount,
-      coverage_term_yrs: v.term_yrs ?? 20,
-      policy_effective_date: v.policy_eff ? dayjs(v.policy_eff).format('YYYY-MM-DD') : undefined,
-      policy_expire_date:    v.policy_exp ? dayjs(v.policy_exp).format('YYYY-MM-DD') : undefined,
-      tobacco_status:   v.tobacco_status,
-      tobacco_quit_years: v.tobacco_status === 'NON_SMOKER' ? v.tobacco_quit : null,
-      heart_condition:  v.heart_condition ?? 'NONE',
-      heart_event_years_ago: cardiac !== 'NONE' ? v.heart_yrs : null,
-      diabetes_type:    v.diabetes_type ?? 'NONE',
-      icd10_codes:      icd10Codes.map((c: any) => c.code),
-      extra_debit_points: icd10Debits,
-      diabetes_dx_age:  diabetes !== 'NONE' ? v.diabetes_dx_age : null,
-      a1c:              diabetes !== 'NONE' ? v.a1c : null,
-      hiv_positive:     v.hiv_positive ?? false,
-      cirrhosis:        v.cirrhosis ?? false,
-      stroke_history:   v.stroke_history ?? false,
-      kidney_disease:   v.kidney_disease ?? false,
-      depression_history: v.depression_history ?? false,
-      depression_hospitalized: v.dep_hosp ?? false,
-      epilepsy:         v.epilepsy ?? false,
-      copd:             v.copd ?? false,
-      occupation_class: v.occ_class ?? '1',
-      occupation_title: v.occ_title ?? '',
-      alcohol_drinks_week: v.alcohol_drinks_week ?? 0,
-      hazardous_activity: v.hazardous_activity ?? false,
-      hazard_types:     v.hazard_types ?? [],
-      financial: {
-        annual_income:          v.annual_income ?? 100_000,
-        existing_life_coverage: v.existing_coverage ?? 0,
-      },
-      family_history: {
-        cardiovascular_before_60: v.fh_cardio ?? false,
-        stroke_before_65:         v.fh_stroke ?? false,
-        cancer_history:   false,
-        diabetes_history: false,
-      },
-      driving_record: {
-        dui_dwi_count_5yr:    v.dui_count ?? 0,
-        major_violations_3yr: v.major_vio ?? 0,
-        minor_violations_3yr: 0,
-        at_fault_accidents_3yr: 0,
-        license_suspended: false,
-      },
-    }
-
-    if (useBuild && v.height_inches && v.weight_lbs) {
-      payload.build = { height_inches: v.height_inches, weight_lbs: v.weight_lbs }
-    }
-    if (useBP && v.systolic) {
-      payload.blood_pressure = {
-        systolic:        v.systolic,
-        diastolic:       v.diastolic ?? 80,
-        on_medication:   v.bp_on_med ?? false,
-        medication_count: v.bp_med_cnt ?? 0,
-      }
-    }
-    if (useLabs) {
-      payload.lab_values = {
-        total_cholesterol: v.total_chol,
-        hdl: v.hdl, ldl: v.ldl, egfr: v.egfr,
-      }
+      ...serializeApplicant(v, { icd10Codes, icd10Debits, userLabels }),
+      product_type: 'INDIVIDUAL_TERM',
+      product_code: multiBaseCode,
+      face_amount: multiFaceAmount ?? 0,
+      coverage_term_yrs: multiTermYrs ?? 0,
     }
 
     setAppRef(v.applicant_ref ?? 'APP-001')
     setSubmitting(true)
     setResult(null)
+    setProposalResult(null)
     setAiResult(null)
-
-    // Inject user label values into payload so premium formula can use them
-    for (const ul of userLabels) {
-      const val = v[`ul_${ul.label_key}`]
-      if (val !== undefined && val !== null && val !== '') {
-        ;(payload as any)[ul.label_key] = val
-      }
-    }
 
     // Store payload for AI scoring
     setLastPayload({
       ...payload,
       age:             v.age,
       gender:          v.gender,
-      face_amount:     v.face_amount,
+      face_amount:     multiFaceAmount ?? 0,
       tobacco_status:  v.tobacco_status,
       height_inches:   v.height_inches,
       weight_lbs:      v.weight_lbs,
@@ -1016,19 +1160,27 @@ export default function EvaluatePage() {
       hazardous_activity: v.hazardous_activity ?? false,
       occupation_class: v.occ_class ?? 1,
       annual_income:   v.annual_income ?? 0,
-      product_code:    selectedCode,
+      product_code:    multiBaseCode,
     })
 
     try {
       const res = await uwAPI.evaluate(payload)
       setResult(res.data)
+      if (evidenceCaptureId && res.data?.case_id) {
+        api.post(`/underwriting/evidence/${evidenceCaptureId}/link`, { case_id: res.data.case_id })
+          .catch(() => message.warning('Decision saved, but the evidence record could not be linked to the case'))
+      }
       setLastPayload((p: any) => ({ ...p, uw_outcome: res.data?.outcome || '', net_debit_points: res.data?.net_debit_points || 0 }))
-      // Fetch AI assessment in background
-      setAiLoading(true)
-      setAiResult(null)
-      uwAPI.aiScore({ ...payload, engine: 'xgboost' }).then((r: any) => {
-        setAiResult(r.data)
-      }).catch(() => {}).finally(() => setAiLoading(false))
+      // Fetch XGBoost AI assessment in background (auto)
+      setXgboostResult(null)
+      uwAPI.aiScore({
+        ...payload,
+        engine: 'xgboost',
+        uw_outcome: res.data?.outcome || '',
+        net_debit_points: res.data?.net_debit_points || 0,
+      }).then((r: any) => {
+        setXgboostResult(r.data)
+      }).catch(() => {})
       // Accumulate for Session Analytics
       setSessionCases(prev => [...prev, {
         Ref:     payload.applicant_ref ?? appRef,
@@ -1044,14 +1196,14 @@ export default function EvaluatePage() {
       if (d?.outcome) {
         setResult(d)
       } else {
-        message.error(d?.detail ?? 'Evaluation failed — check API connection')
+        message.error(apiErrorMessage(e, 'Evaluation failed — check API connection'))
       }
     } finally {
       setSubmitting(false)
     }
   }
 
-  const prod = selectedProd
+  const prod = products[multiBaseCode]
   const isGI = prod?.is_gi ?? false
   const terms = prod?.terms ?? []
   const minFace = prod?.min_face ?? prod?.min_face_amount ?? 100_000
@@ -1072,6 +1224,20 @@ export default function EvaluatePage() {
         borderRight: '1px solid var(--alpha-06)',
         padding: '20px 24px',
       }}>
+        <GuidedIntakeBar
+          completed={{
+            applicant: Boolean(applicantAge && applicantGender && applicantState),
+            coverage: Boolean(multiBaseCode && (multiFaceAmount ?? 0) > 0 && (multiTermYrs ?? 0) > 0),
+            health: Boolean((!useBuild || (heightVal && weightVal)) &&
+              (!useBP || (systolicVal && diastolicVal))),
+            evidence: Boolean(result || proposalResult),
+          }}
+          draftSavedAt={draftSavedAt}
+          hasDraft={hasDraft}
+          onSave={saveDraft}
+          onRestore={restoreDraft}
+          onClear={clearDraft}
+        />
         {/* Page header */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1086,24 +1252,20 @@ export default function EvaluatePage() {
               Evaluate Application
             </h1>
             <p style={{ color: 'var(--slate-500)', fontSize: 13, marginTop: 4, marginBottom: 0 }}>
-              {evalMode === 'single' ? 'Single benefit · Real-time decision' : 'Base plan + riders · Single underwriting call'}
+              Base plan + optional riders · Real-time underwriting
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <div style={{ display: 'flex', background: 'var(--alpha-05)', borderRadius: 8, padding: 3 }}>
-              <button onClick={() => { setEvalMode('single'); setProposalResult(null); }}
-                style={{ padding: '5px 14px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, transition: 'all 0.2s',
-                  background: evalMode === 'single' ? '#0f766e' : 'transparent',
-                  color: evalMode === 'single' ? '#fff' : '#6b7280' }}>
-                Single
-              </button>
-              <button onClick={() => { setEvalMode('multi'); setResult(null); setAiResult(null); }}
-                style={{ padding: '5px 14px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, transition: 'all 0.2s',
-                  background: evalMode === 'multi' ? '#0f766e' : 'transparent',
-                  color: evalMode === 'multi' ? '#fff' : '#6b7280' }}>
-                Multi-Benefit
-              </button>
-            </div>
+            {(result || proposalResult) && (
+              <Button
+                icon={<PlusOutlined />}
+                size="small"
+                onClick={startNewCase}
+                style={{ borderColor: 'rgba(0,212,170,0.35)', color: 'var(--teal-400)', background: 'rgba(0,212,170,0.06)' }}
+              >
+                New Case
+              </Button>
+            )}
             <Button
               icon={<ReloadOutlined />}
               size="small"
@@ -1116,9 +1278,8 @@ export default function EvaluatePage() {
           </div>
         </div>
 
-        {/* Multi-benefit: base plan + riders — shown at TOP when in multi mode */}
-        {evalMode === 'multi' && (
-          <div style={{ marginBottom: 20 }}>
+        {/* Primary benefit + riders — always visible */}
+        <div style={{ marginBottom: 20 }}>
             {/* Base plan selector */}
             <div style={{ background: 'rgba(0,212,170,0.05)', border: '1px solid rgba(0,212,170,0.2)',
               borderRadius: 10, padding: '14px 16px', marginBottom: 12 }}>
@@ -1129,7 +1290,18 @@ export default function EvaluatePage() {
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 10 }}>
                 <div>
                   <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Product</div>
-                  <select value={multiBaseCode} onChange={e => setMultiBaseCode(e.target.value)}
+                    <select value={multiBaseCode} onChange={e => {
+                      invalidateEvaluation()
+                      const nextCode = e.target.value
+                      const nextProduct = products[nextCode]
+                      setMultiBaseCode(nextCode)
+                      if (nextProduct) {
+                        const nextTerms = productTerms(nextProduct.terms ?? nextProduct.available_terms)
+                        setMultiTermYrs(nextTerms[0] ?? 20)
+                        const nextMin = Number(nextProduct.min_face ?? nextProduct.min_face_amount ?? 0)
+                        if (nextMin > 0 && (multiFaceAmount ?? 0) < nextMin) setMultiFaceAmount(nextMin)
+                      }
+                    }}
                     style={{ width: '100%', background: '#1e293b', color: '#fff',
                       border: '1px solid rgba(255,255,255,0.15)', borderRadius: 7,
                       padding: '8px 10px', fontSize: 13 }}>
@@ -1143,19 +1315,34 @@ export default function EvaluatePage() {
                 </div>
                 <div>
                   <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Sum Assured (₹)</div>
-                  <input type="number" value={multiFaceAmount}
-                    onChange={e => setMultiFaceAmount(Number(e.target.value))}
+                    <input type="number" min={minFace || undefined} max={maxFace || undefined}
+                      value={multiFaceAmount ?? ''}
+                      onChange={e => {
+                        invalidateEvaluation()
+                        setMultiFaceAmount(e.target.value ? Number(e.target.value) : undefined)
+                      }}
                     style={{ width: '100%', background: '#1e293b', color: '#fff',
                       border: '1px solid rgba(255,255,255,0.15)', borderRadius: 7,
-                      padding: '8px 10px', fontSize: 13 }} />
+                     padding: '8px 10px', fontSize: 13 }} />
+                    <div style={{ fontSize: 10, color: 'var(--slate-500)', marginTop: 4 }}>
+                      Allowed: ₹{fmt(minFace)} – ₹{fmt(maxFace)}
+                    </div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Term (Years)</div>
-                  <input type="number" value={multiTermYrs}
-                    onChange={e => setMultiTermYrs(Number(e.target.value))}
-                    style={{ width: '100%', background: '#1e293b', color: '#fff',
-                      border: '1px solid rgba(255,255,255,0.15)', borderRadius: 7,
-                      padding: '8px 10px', fontSize: 13 }} />
+                    <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Term (Years)</div>
+                    <input type="number" value={multiTermYrs ?? ''}
+                      onChange={e => {
+                        invalidateEvaluation()
+                        setMultiTermYrs(e.target.value ? Number(e.target.value) : undefined)
+                      }}
+                     style={{ width: '100%', background: '#1e293b', color: '#fff',
+                       border: '1px solid rgba(255,255,255,0.15)', borderRadius: 7,
+                       padding: '8px 10px', fontSize: 13 }} />
+                    {productTerms(prod?.terms ?? prod?.available_terms).length > 0 && (
+                      <div style={{ fontSize: 10, color: 'var(--slate-500)', marginTop: 4 }}>
+                        Allowed terms: {productTerms(prod?.terms ?? prod?.available_terms).join(', ')} years
+                      </div>
+                    )}
                 </div>
               </div>
             </div>
@@ -1228,64 +1415,18 @@ export default function EvaluatePage() {
               ))}
             </div>
           </div>
-        )}
 
-        {/* Product selector — shown only in single mode */}
-        {evalMode === 'single' && (
-        <div className="risk-card" style={{
-          background: 'var(--alpha-03)',
-          border: '1px solid var(--alpha-08)',
-          borderRadius: 12, padding: '16px 18px', marginBottom: 20,
-        }}>
-          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', color: 'var(--slate-500)', marginBottom: 10, textTransform: 'uppercase' }}>
-            Product
-          </div>
-          <Select
-            showSearch
-            loading={prodLoading}
-            value={selectedCode || undefined}
-            onChange={handleProductChange}
-            style={{ width: '100%' }}
-            size="large"
-            placeholder="Select a product…"
-            optionFilterProp="label"
-            options={productList.map((p) => ({
-              value: p.product_code,
-              label: `${p.product_code}  —  ${p.name ?? p.product_name ?? p.product_code}`,
-            }))}
-          />
-          {prod && (
-            <div style={{
-              marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center',
-            }}>
-              <Tag color="blue" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-                Ages {prod.min_age ?? '?'}–{prod.max_age ?? '?'}
-              </Tag>
-              <Tag color="purple" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-                ₹{fmt(minFace)} – ₹{fmt(maxFace)}
-              </Tag>
-              {terms.length > 0 && (
-                <Tag color="cyan" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-                  {terms.join(', ')} yr terms
-                </Tag>
-              )}
-              {isGI && <Tag color="green">Guaranteed Issue</Tag>}
-              {prod.uw_method && (
-                <Tag style={{ fontSize: 11 }}>{prod.uw_method}</Tag>
-              )}
-            </div>
-          )}
-        </div>
-        )}
 
-        {/* Document Upload Panel */}
-        <DocumentUploadPanel onExtracted={(fields) => {
+        {/* Existing proposal/intake extraction remains available. */}
+        <div id="evidence-section" style={{ scrollMarginTop: 72 }}>
+        <DocumentUploadPanel onExtracted={(fields, metadata) => {
+          setEvidenceCaptureId(metadata?.extraction_id || null)
           const formFields: Record<string, any> = {}
           if (fields.age !== undefined)              formFields.age = fields.age
           if (fields.gender)                         formFields.gender = fields.gender
           if (fields.state)                          formFields.state = fields.state
-          if (fields.face_amount !== undefined)      formFields.face_amount = fields.face_amount
-          if (fields.coverage_term_yrs !== undefined) formFields.term_yrs = fields.coverage_term_yrs
+          if (fields.face_amount !== undefined)      setMultiFaceAmount(fields.face_amount)
+          if (fields.coverage_term_yrs !== undefined) setMultiTermYrs(fields.coverage_term_yrs)
           if (fields.tobacco_status)                 formFields.tobacco_status = fields.tobacco_status
           if (fields.height_inches !== undefined)    formFields.height_inches = fields.height_inches
           if (fields.weight_lbs !== undefined)       formFields.weight_lbs = fields.weight_lbs
@@ -1296,21 +1437,48 @@ export default function EvaluatePage() {
           if (fields.annual_income !== undefined)    formFields.annual_income = fields.annual_income
           if (fields.existing_coverage !== undefined) formFields.existing_coverage = fields.existing_coverage
           if (fields.applicant_ref)                  formFields.applicant_ref = fields.applicant_ref
-          if (fields.product_code)                   formFields.product_code = fields.product_code
+          if (fields.product_code)                   setMultiBaseCode(fields.product_code)
           form.setFieldsValue(formFields)
         }}/>
+
+        {/* Separate medical-document workflow; verified findings are applied only after review. */}
+        <MedicalDocumentIntelligencePanel applicantId={form.getFieldValue('applicant_ref') || 'APP-001'} onVerified={(fields) => {
+          // MDIS has its own document/extraction audit chain; do not send its
+          // extraction UUID to the legacy uw_evidence_capture link endpoint.
+          setEvidenceCaptureId(null)
+          const formFields: Record<string, any> = {}
+          if (fields.age !== undefined)              formFields.age = fields.age
+          if (fields.gender)                         formFields.gender = fields.gender
+          if (fields.state)                          formFields.state = fields.state
+          if (fields.face_amount !== undefined)      setMultiFaceAmount(fields.face_amount)
+          if (fields.coverage_term_yrs !== undefined) setMultiTermYrs(fields.coverage_term_yrs)
+          if (fields.tobacco_status)                 formFields.tobacco_status = fields.tobacco_status
+          if (fields.height_inches !== undefined)    formFields.height_inches = fields.height_inches
+          if (fields.weight_lbs !== undefined)       formFields.weight_lbs = fields.weight_lbs
+          if (fields.systolic_bp !== undefined)      formFields.systolic_bp = fields.systolic_bp
+          if (fields.diastolic_bp !== undefined)     formFields.diastolic_bp = fields.diastolic_bp
+          if (fields.diabetes_type)                  formFields.diabetes_type = fields.diabetes_type
+          if (fields.heart_condition)                formFields.heart_condition = fields.heart_condition
+          if (fields.annual_income !== undefined)    formFields.annual_income = fields.annual_income
+          if (fields.existing_coverage !== undefined) formFields.existing_coverage = fields.existing_coverage
+          if (fields.applicant_ref)                  formFields.applicant_ref = fields.applicant_ref
+          if (fields.product_code)                   setMultiBaseCode(fields.product_code)
+          form.setFieldsValue(formFields)
+        }}/>
+        </div>
 
         <Form
           form={form}
           className="eval-form"
           layout="vertical"
+          onValuesChange={() => {
+            if (result || aiResult) invalidateEvaluation()
+          }}
           initialValues={{
             applicant_ref: 'APP-001',
             age: 40,
             gender: 'MALE',
             state: 'MH',
-            face_amount: 500_000,
-            term_yrs: terms[0] ?? 20,
             policy_eff: dayjs(),
             tobacco_status: 'NEVER',
             heart_condition: 'NONE',
@@ -1338,7 +1506,7 @@ export default function EvaluatePage() {
           requiredMark={false}
         >
           {/* ── APPLICANT ── */}
-          <SectionLabel>Applicant</SectionLabel>
+          <SectionLabel id="applicant-section">Applicant</SectionLabel>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 12 }}>
             <Form.Item name="applicant_ref" label="Ref No." rules={[{ required: true }]}>
               <Input placeholder="APP-001" />
@@ -1399,22 +1567,34 @@ export default function EvaluatePage() {
             </Form.Item>
           </div>
 
-          {/* ── COVERAGE ── */}
-          <SectionLabel>Coverage</SectionLabel>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 12 }}>
-            <Form.Item
-              name="face_amount" label="Face Amount (₹)"
-              rules={[{ required: true }]}
-              style={{ gridColumn: 'span 2' }}
-              help="Sum assured — must be within product min/max limits"
-            >
-              <InputNumber
-                min={minFace} max={maxFace} step={50_000}
-                formatter={(v) => `₹ ${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                parser={(v: any) => Number(v!.replace(/₹\s?|(,*)/g, '')) as any}
-                style={{ width: '100%' }}
-              />
+          {/* ── AGENT / BROKER DETAILS ── */}
+          <SectionLabel>Agent / Broker Details</SectionLabel>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+            <Form.Item name="agent_id" label="Agent ID" help="Internal agent ID (for commission tracking)">
+              <Input placeholder="e.g. AGT-001" />
             </Form.Item>
+            <Form.Item name="agent_name" label="Agent Name">
+              <Input placeholder="e.g. Rahul Sharma" />
+            </Form.Item>
+            <Form.Item name="agent_code" label="Agent Code" help="Agent code / license number">
+              <Input placeholder="e.g. LIC/AGT/12345" />
+            </Form.Item>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginTop: 8 }}>
+            <Form.Item name="broker_id" label="Broker ID" help="Internal broker ID">
+              <Input placeholder="e.g. BRK-001" />
+            </Form.Item>
+            <Form.Item name="broker_name" label="Broker Name">
+              <Input placeholder="e.g. ABC Insurance Brokers" />
+            </Form.Item>
+            <Form.Item name="broker_code" label="Broker Code" help="Broker license / registration number">
+              <Input placeholder="e.g. IRDA/BRK/67890" />
+            </Form.Item>
+          </div>
+
+          {/* ── COVERAGE ── */}
+           <SectionLabel id="coverage-section">Coverage</SectionLabel>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <Form.Item name="premium_mode" label="Premium Mode" help="Payment frequency for premium collection">
               <Select placeholder="Select mode…" defaultValue="ANNUAL">
                 <Option value="ANNUAL">Annual</Option>
@@ -1422,15 +1602,6 @@ export default function EvaluatePage() {
                 <Option value="QUARTERLY">Quarterly</Option>
                 <Option value="MONTHLY">Monthly</Option>
               </Select>
-            </Form.Item>
-            <Form.Item name="term_yrs" label="Term (years)" help="Policy duration in years">
-              {terms.length > 0 ? (
-                <Select>
-                  {terms.map(t => <Option key={t} value={t}>{t} yr</Option>)}
-                </Select>
-              ) : (
-                <Input value="Permanent" disabled />
-              )}
             </Form.Item>
             <Form.Item name="policy_eff" label="Effective Date" help="Date from which coverage begins">
               <DatePicker style={{ width: '100%' }} format="DD-MMM-YYYY" />
@@ -1440,7 +1611,7 @@ export default function EvaluatePage() {
           {!isGI && (
             <>
               {/* ── BUILD ── */}
-              <SectionLabel>Build</SectionLabel>
+              <SectionLabel id="health-section">Build</SectionLabel>
               <Form.Item name="use_build" valuePropName="checked" style={{ marginBottom: 10 }}>
                 <Checkbox style={{ color: 'var(--slate-300)', fontSize: 13 }}>
                   Enter height &amp; weight
@@ -1721,87 +1892,67 @@ export default function EvaluatePage() {
           {/* Submit */}
           <Divider />
 
-          {/* Mode-aware submit button */}
-          {evalMode === 'single' ? (
-            <>
-              <Button type="primary" size="large" block loading={submitting}
-                onClick={handleSubmit} icon={<ThunderboltOutlined />}
-                style={{ height: 52, fontSize: 16, fontWeight: 700,
-                  letterSpacing: '0.02em', fontFamily: 'var(--font-display)' }}>
-                Run Underwriting Evaluation
-              </Button>
-              <div style={{ textAlign: 'center', marginTop: 10, fontSize: 11,
-                color: 'var(--slate-600)', fontFamily: 'var(--font-mono)' }}>
-                POST /underwriting/evaluate · instant decision
-              </div>
-            </>
-          ) : (
-            <>
-              <Button type="primary" size="large" block loading={submitting}
-                disabled={!multiBaseCode}
-                icon={<ThunderboltOutlined />}
-                style={{ height: 52, fontSize: 16, fontWeight: 700,
-                  letterSpacing: '0.02em', fontFamily: 'var(--font-display)',
-                  background: multiBaseCode ? '#0f766e' : undefined }}
-                onClick={async () => {
-                  if (!multiBaseCode) { message.warning('Select a primary benefit first'); return; }
-                  if (riderLines.filter(r => r.product_code).length === 0) {
-                    message.warning('Add at least one additional benefit or rider. Use Single mode for a single benefit evaluation.');
-                    return;
-                  }
-                  setSubmitting(true); setProposalResult(null);
-                  try {
-                    const v = form.getFieldsValue()
-                    const token = localStorage.getItem('riskuw_token')
-                    const benefits = [
-                      { benefit_type: 'BASE', product_code: multiBaseCode,
-                        face_amount: multiFaceAmount, coverage_term_yrs: multiTermYrs,
-                        is_base_plan: true, benefit_label: multiBaseCode,
-                        premium_mode: v.premium_mode || 'ANNUAL' },
-                      ...riderLines.filter(r => r.product_code).map(r => ({
-                        benefit_type: r.benefit_type, product_code: r.product_code,
-                        face_amount: r.face_amount, coverage_term_yrs: r.coverage_term_yrs || 20,
-                        // BASE* types are independent base plans, RIDER_* are linked riders
-                        is_base_plan: r.benefit_type.startsWith('BASE'),
-                        benefit_label: r.benefit_label || r.product_code,
-                      }))
-                    ]
-                    const payload = {
-                      proposal_ref: (v.applicant_ref || 'APP') + '-PROP-' + Date.now(),
-                      applicant_ref: v.applicant_ref || 'APP-001',
-                      age: v.age, gender: v.gender, state: v.state || 'MH',
-                      annual_income: v.annual_income || 0,
-                      existing_coverage: v.existing_coverage || 0,
-                      tobacco_status: v.tobacco_status || 'NEVER',
-                      height_inches: v.height_inches, weight_lbs: v.weight_lbs,
-                      systolic_bp: v.systolic_bp, diastolic_bp: v.diastolic_bp,
-                      diabetes_type: v.diabetes_type || 'NONE',
-                      heart_condition: v.heart_condition || 'NONE',
-                      occupation_class: v.occ_class || 1,
-                      benefits,
-                    }
-                    const res = await fetch('/underwriting/evaluate-proposal', {
-                      method: 'POST',
-                      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-                      body: JSON.stringify(payload)
-                    })
-                    const data = await res.json()
-                    if (data.detail) throw new Error(Array.isArray(data.detail)
-                      ? data.detail.map((d:any) => d.msg).join(', ') : data.detail)
-                    setProposalResult(data)
-                    message.success('Proposal evaluated: ' + data.overall_status)
-                  } catch(e: any) {
-                    message.error(e.message || 'Proposal evaluation failed')
-                  } finally { setSubmitting(false) }
-                }}>
-                Run Multi-Benefit Evaluation
-              </Button>
-              <div style={{ textAlign: 'center', marginTop: 10, fontSize: 11,
-                color: 'var(--slate-600)', fontFamily: 'var(--font-mono)' }}>
-                POST /underwriting/evaluate-proposal · base plan + riders
-              </div>
-            </>
-          )}
+          {/* Unified submit button — routes by rider count */}
+          <Button type="primary" size="large" block loading={submitting}
+            disabled={!multiBaseCode}
+            icon={<ThunderboltOutlined />}
+            style={{ height: 52, fontSize: 16, fontWeight: 700,
+              letterSpacing: '0.02em', fontFamily: 'var(--font-display)',
+              background: multiBaseCode ? '#0f766e' : undefined }}
+            onClick={async () => {
+              const riderCount = riderLines.filter(r => r.product_code).length
+              if (!multiBaseCode) { message.warning('Select a primary benefit first'); return; }
+              if (riderCount === 0) {
+                // Single benefit path
+                await handleSubmit()
+                return
+              }
+              // Validate the same intake for both paths, including preserved fields.
+              try {
+                await form.validateFields()
+              } catch {
+                message.warning('Please fill all required fields')
+                return
+              }
+              // Multi-benefit proposal path
+              setSubmitting(true); setProposalResult(null); setResult(null); setAiResult(null);
+              try {
+                const v = form.getFieldsValue(true)
+                const benefits = [
+                  { benefit_type: 'BASE', product_code: multiBaseCode,
+                    face_amount: multiFaceAmount, coverage_term_yrs: multiTermYrs,
+                    is_base_plan: true, benefit_label: multiBaseCode,
+                    premium_mode: v.premium_mode || 'ANNUAL' },
+                  ...riderLines.filter(r => r.product_code).map(r => ({
+                    benefit_type: r.benefit_type, product_code: r.product_code,
+                    face_amount: r.face_amount, coverage_term_yrs: r.coverage_term_yrs ?? 20,
+                    premium_mode: v.premium_mode ?? 'ANNUAL',
+                    is_base_plan: r.benefit_type.startsWith('BASE'),
+                    benefit_label: r.benefit_label || r.product_code,
+                  }))
+                ]
+                const payload = {
+                  ...serializeApplicant(v, { icd10Codes, icd10Debits, userLabels }),
+                  proposal_ref: (v.applicant_ref || 'APP') + '-PROP-' + Date.now(),
+                  benefits,
+                }
+                const { data } = await uwAPI.evaluateProposal(payload)
+                setProposalResult(data)
+                message.success('Proposal evaluated: ' + data.overall_status)
+              } catch(e: unknown) {
+                message.error(apiErrorMessage(e, 'Proposal evaluation failed'))
+              } finally { setSubmitting(false) }
+            }}>
+            {riderLines.filter(r => r.product_code).length === 0
+              ? 'Run Underwriting Evaluation'
+              : 'Run Multi-Benefit Evaluation'}
+          </Button>
+          <div style={{ textAlign: 'center', marginTop: 10, fontSize: 11,
+            color: 'var(--slate-600)', fontFamily: 'var(--font-mono)' }}>
+            {riderLines.filter(r => r.product_code).length === 0
+              ? 'POST /underwriting/evaluate · instant decision'
+              : 'POST /underwriting/evaluate-proposal · base plan + riders'}
+          </div>
         </Form>
       </div>
 
@@ -1823,30 +1974,32 @@ export default function EvaluatePage() {
           )}
         </div>
         <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
-          {evalMode === 'single' && (
-            <>
-              <DecisionCard result={result} loading={submitting} appRef={appRef} />
-            </>
+          {/* Single benefit result */}
+          {result && !proposalResult && (
+            <DecisionCard result={result} loading={submitting} appRef={appRef} />
           )}
 
-          {evalMode === 'multi' && (
-            <>
-              {!proposalResult && !submitting && (
-                <div style={{ textAlign: 'center', color: 'var(--slate-500)', marginTop: 80 }}>
-                  <div style={{ fontSize: 40, marginBottom: 12 }}>📦</div>
-                  <div style={{ fontSize: 14, marginBottom: 6 }}>Multi-Benefit Proposal</div>
-                  <div style={{ fontSize: 12 }}>Select base plan and riders below, then click Run Multi-Benefit Evaluation</div>
-                </div>
-              )}
-              {submitting && (
-                <div style={{ textAlign: 'center', color: 'var(--slate-500)', marginTop: 80 }}>
-                  <Spin size="large" />
-                  <div style={{ fontSize: 13, marginTop: 16 }}>Evaluating all benefits...</div>
-                </div>
-              )}
-              {proposalResult && (
-                <div style={{ overflowY: 'auto' }}>
-                  {/* Overall status */}
+          {/* Multi-benefit proposal result */}
+          {!result && !proposalResult && !submitting && (
+            <div style={{ textAlign: 'center', color: 'var(--slate-500)', marginTop: 80 }}>
+              <div style={{ fontSize: 40, marginBottom: 12 }}>📦</div>
+              <div style={{ fontSize: 14, marginBottom: 6 }}>Benefit Evaluation</div>
+              <div style={{ fontSize: 12 }}>Select a primary benefit and optionally add riders, then click Evaluate</div>
+            </div>
+          )}
+          {submitting && !result && (
+            <div style={{ textAlign: 'center', color: 'var(--slate-500)', marginTop: 80 }}>
+              <Spin size="large" />
+              <div style={{ fontSize: 13, marginTop: 16 }}>
+                {riderLines.filter(r => r.product_code).length === 0
+                  ? 'Evaluating...'
+                  : 'Evaluating all benefits...'}
+              </div>
+            </div>
+          )}
+          {proposalResult && (
+            <div style={{ overflowY: 'auto' }}>
+              {/* Overall status */}
                   <div style={{
                     background: proposalResult.overall_status === 'ALL_APPROVED' ? 'rgba(34,197,94,0.08)' :
                       proposalResult.overall_status?.includes('PARTIAL') ? 'rgba(245,158,11,0.08)' : 'rgba(239,68,68,0.08)',
@@ -1973,7 +2126,7 @@ export default function EvaluatePage() {
                                 {b.net_debit_points ?? 0}
                               </td>
                               <td style={{ padding: '8px 10px', fontFamily: 'var(--font-mono)', color: '#00d4aa', fontWeight: 600 }}>
-                                {b.annual_premium
+                                {b.annual_premium != null
                                   ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(b.annual_premium)
                                   : '—'}
                               </td>
@@ -1988,7 +2141,7 @@ export default function EvaluatePage() {
                           </td>
                           <td style={{ padding: '8px 10px', fontFamily: 'var(--font-mono)', fontWeight: 700,
                             color: '#00d4aa', fontSize: 15 }}>
-                            {proposalResult.total_annual_premium
+                            {proposalResult.total_annual_premium != null
                               ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(proposalResult.total_annual_premium)
                               : '—'}
                           </td>
@@ -1998,7 +2151,7 @@ export default function EvaluatePage() {
                   </div>
 
                   {/* Frequency breakdown */}
-                  {(proposalResult.total_annual_premium || 0) > 0 && (
+                  {proposalResult.total_annual_premium != null && (
                     <div style={{ background: 'rgba(0,212,170,0.04)', borderRadius: 10, padding: '14px 16px',
                       border: '1px solid rgba(0,212,170,0.15)', marginBottom: 14, flexShrink: 0 }}>
                       <div style={{ fontSize: 10, fontWeight: 700, color: '#00d4aa', textTransform: 'uppercase',
@@ -2029,10 +2182,8 @@ export default function EvaluatePage() {
                   )}
                 </div>
               )}
-            </>
-          )}
 
-        {/* ── AI Assist Panel ── */}
+        {/* ── Combined AI Assessment Panel ── */}
         {result && (
           <div style={{
             flexShrink: 0, marginTop: 16,
@@ -2041,19 +2192,130 @@ export default function EvaluatePage() {
             borderRadius: 12, padding: '16px 18px',
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <span style={{ fontSize: 16 }}>🧠</span>
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#00d4aa' }}>LLM Second Opinion</span>
-              <span style={{ fontSize: 11, color: '#4b5563', marginLeft: 4 }}>Claude AI · Ollama · on-demand</span>
+              <span style={{ fontSize: 16 }}>🤖</span>
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#00d4aa' }}>AI Assessment Comparison</span>
+              <span style={{ fontSize: 11, color: '#4b5563', marginLeft: 4 }}>Rules · XGBoost · LLM (Claude/Ollama)</span>
             </div>
 
-            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            {/* Three-column comparison grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 16 }}>
+
+              {/* Column 1: Rules Engine */}
+              <div style={{
+                background: 'rgba(0,0,0,0.15)', borderRadius: 8, padding: '12px',
+                border: '1px solid rgba(0,212,170,0.2)',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+                  <span style={{ fontSize: 14 }}>⚖️</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: '#00d4aa', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    Rules Engine
+                  </span>
+                </div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: {
+                  APPROVED_STP: '#22c55e', APPROVED_RATED: '#f59e0b',
+                  REFERRED: '#f59e0b', DECLINED: '#ef4444',
+                }[result.outcome as string] || 'var(--slate-400)' }}>
+                  {result.outcome}
+                </div>
+                <div style={{ fontSize: 10, color: '#6b7280', marginTop: 4 }}>
+                  Risk Class: <strong>{result.risk_class}</strong> | Net Debits: <strong>{result.net_debit_points}</strong>
+                </div>
+                {result.pathway && (
+                  <div style={{ fontSize: 10, color: '#6b7280', marginTop: 2 }}>
+                    Pathway: {result.pathway}
+                  </div>
+                )}
+                <div style={{ fontSize: 9, color: '#6b7280', marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--alpha-08)' }}>
+                  Authoritative decision
+                </div>
+              </div>
+
+              {/* Column 2: XGBoost */}
+              <div style={{
+                background: 'rgba(0,0,0,0.15)', borderRadius: 8, padding: '12px',
+                border: `1px solid ${xgboostResult ? 'rgba(59,130,246,0.3)' : 'rgba(107,114,128,0.3)'}`,
+                opacity: xgboostResult ? 1 : 0.6,
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+                  <span style={{ fontSize: 14 }}>⚡</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: xgboostResult ? '#3b82f6' : '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    XGBoost ML
+                  </span>
+                </div>
+                {xgboostResult ? (
+                  <>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: {
+                      STANDARD: '#22c55e', SUBSTANDARD: '#f59e0b',
+                      RATED: '#f97316', DECLINED: '#ef4444',
+                    }[xgboostResult.risk_tier as string] || 'var(--slate-400)' }}>
+                      {xgboostResult.risk_tier}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#6b7280', marginTop: 4 }}>
+                      Score: <strong>{xgboostResult.risk_score}/100</strong> | Confidence: <strong>{Math.round((xgboostResult.confidence || 0) * 100)}%</strong>
+                    </div>
+                    {xgboostResult.rules_alignment && (
+                      <div style={{ fontSize: 9, marginTop: 4, padding: '4px 6px', borderRadius: 4,
+                        background: xgboostResult.rules_alignment === 'CONFLICT' ? 'rgba(239,68,68,0.15)' : 'rgba(34,197,94,0.12)',
+                        color: xgboostResult.rules_alignment === 'CONFLICT' ? '#fca5a5' : '#86efac' }}>
+                        {xgboostResult.rules_alignment === 'CONFLICT' ? '⚠ Rules conflict' : '✓ Aligned with rules'}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div style={{ fontSize: 11, color: '#6b7280', textAlign: 'center', padding: '16px 0' }}>
+                    Auto-fetched after evaluation
+                  </div>
+                )}
+              </div>
+
+              {/* Column 3: LLM (Claude/Ollama) */}
+              <div style={{
+                background: 'rgba(0,0,0,0.15)', borderRadius: 8, padding: '12px',
+                border: `1px solid ${aiResult ? 'rgba(139,92,246,0.3)' : 'rgba(107,114,128,0.3)'}`,
+                opacity: aiResult ? 1 : 0.6,
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
+                  <span style={{ fontSize: 14 }}>{aiEngine === 'claude' ? '🧠' : '🦙'}</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: aiResult ? '#8b5cf6' : '#6b7280', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    {aiEngine === 'claude' ? 'Claude AI' : 'Ollama LLM'}
+                  </span>
+                </div>
+                {aiResult && !aiResult.error ? (
+                  <>
+                    <div style={{ fontSize: 18, fontWeight: 700, color: {
+                      STANDARD: '#22c55e', SUBSTANDARD: '#f59e0b',
+                      RATED: '#f97316', DECLINED: '#ef4444',
+                    }[aiResult.risk_tier as string] || 'var(--slate-400)' }}>
+                      {aiResult.risk_tier}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#6b7280', marginTop: 4 }}>
+                      Score: <strong>{aiResult.risk_score}/100</strong> | Confidence: <strong>{Math.round((aiResult.confidence || 0) * 100)}%</strong>
+                    </div>
+                    <div style={{ fontSize: 9, color: '#6b7280', marginTop: 2 }}>
+                      Model: {aiEngine === 'claude' ? 'Anthropic' : aiResult.model || 'Ollama'}
+                    </div>
+                  </>
+                ) : aiResult?.error ? (
+                  <div style={{ fontSize: 11, color: '#f87171' }}>Error: {aiResult.error}</div>
+                ) : (
+                  <div style={{ fontSize: 11, color: '#6b7280', textAlign: 'center', padding: '16px 0' }}>
+                    Click "Get AI Opinion" to fetch
+                  </div>
+                )}
+              </div>
+
+            </div>
+
+            {/* On-demand AI fetch controls (Claude/Ollama) */}
+            <div style={{ display: 'flex', gap: 8, marginBottom: 12, paddingTop: 12, borderTop: '1px solid var(--alpha-08)' }}>
               <Select value={aiEngine} onChange={setAiEngine} size="small" style={{ flex: 1 }}>
                 <Option value="claude">🧠 Claude AI (Anthropic)</Option>
                 <Option value="ollama">🦙 Ollama LLM (Local)</Option>
               </Select>
               {aiEngine === 'ollama' && (
-                <Select defaultValue="llava-llama3:latest" size="small" style={{ flex: 1 }}
+                <Select defaultValue="qwen2.5:7b-instruct" size="small" style={{ flex: 1 }}
                   onChange={v => setLastPayload((p: any) => ({ ...p, ollama_model: v }))}>
+                  <Option value="qwen2.5:7b-instruct">qwen2.5:7b-instruct (7B)</Option>
                   <Option value="llava-llama3:latest">llava-llama3 (8B)</Option>
                   <Option value="llava:latest">llava (7B)</Option>
                   <Option value="minicpm-v:latest">minicpm-v (7.6B)</Option>
@@ -2065,13 +2327,8 @@ export default function EvaluatePage() {
                   if (!lastPayload) return
                   setAiLoading(true); setAiResult(null)
                   try {
-                    const token = localStorage.getItem('riskuw_token')
-                    const r = await fetch('/underwriting/ai-score', {
-                      method: 'POST',
-                      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ ...lastPayload, engine: aiEngine }),
-                    }).then(r => r.json())
-                    setAiResult(r)
+                    const { data } = await uwAPI.aiScore({ ...lastPayload, engine: aiEngine })
+                    setAiResult(data)
                   } catch(e: any) { message.error('AI scoring failed') }
                   finally { setAiLoading(false) }
                 }}>
@@ -2086,33 +2343,18 @@ export default function EvaluatePage() {
               </div>
             )}
 
+            {/* Detailed view for selected LLM */}
             {aiResult && !aiResult.error && (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                  <span style={{ fontSize: 22, fontWeight: 700, color: {
-                    STANDARD: '#22c55e', SUBSTANDARD: '#f59e0b',
-                    RATED: '#f97316', DECLINED: '#ef4444'
-                  }[aiResult.risk_tier as string] || 'var(--slate-400)' }}>
-                    {aiResult.risk_tier}
-                  </span>
-                  <span style={{ fontSize: 12, color: '#6b7280' }}>
-                    Risk Score: <strong style={{ color: 'var(--slate-200)' }}>{aiResult.risk_score}</strong>/100
-                  </span>
-                  <span style={{ fontSize: 12, color: '#6b7280' }}>
-                    Confidence: <strong style={{ color: 'var(--slate-200)' }}>{Math.round((aiResult.confidence || 0) * 100)}%</strong>
-                  </span>
-                  <Tag style={{ marginLeft: 'auto', fontSize: 11, borderColor: 'rgba(0,212,170,0.3)', color: '#00d4aa' }}>
-                    {aiResult.engine === 'xgboost' ? '⚡ XGBoost' : aiResult.engine === 'claude' ? '🧠 Claude' : `🦙 ${aiResult.model || 'Ollama'}`}
-                  </Tag>
+              <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--alpha-08)' }}>
+                <div style={{ fontSize: 10, fontWeight: 700, color: '#8b5cf6', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                  {aiEngine === 'claude' ? '🧠 Claude AI Detail' : '🦙 Ollama LLM Detail'}
                 </div>
-
                 {aiResult.narrative && (
                   <div style={{ fontSize: 12, color: 'var(--slate-400)', lineHeight: 1.6, marginBottom: 10,
                     background: 'var(--alpha-03)', borderRadius: 6, padding: '8px 12px' }}>
                     {aiResult.narrative}
                   </div>
                 )}
-
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
                   {aiResult.primary_concerns?.length > 0 && (
                     <div>
@@ -2131,7 +2373,6 @@ export default function EvaluatePage() {
                     </div>
                   )}
                 </div>
-
                 {aiResult.loading_suggestion && (
                   <div style={{ fontSize: 11, color: '#6b7280', borderTop: '1px solid var(--alpha-06)', paddingTop: 8 }}>
                     💡 <strong style={{ color: 'var(--slate-400)' }}>Loading:</strong> {aiResult.loading_suggestion}
@@ -2142,10 +2383,14 @@ export default function EvaluatePage() {
 
             {aiResult?.error && (
               <div style={{ fontSize: 12, color: '#f87171', background: 'rgba(239,68,68,0.07)',
-                border: '1px solid rgba(239,68,68,0.2)', borderRadius: 6, padding: '8px 12px' }}>
+                border: '1px solid rgba(239,68,68,0.2)', borderRadius: 6, padding: '8px 12px', marginTop: 8 }}>
                 ❌ {aiResult.error}
               </div>
             )}
+
+            <div style={{ marginTop: 10, fontSize: 9, color: '#374151', textAlign: 'right' }}>
+              Advisory model outputs · Rules engine decision is authoritative · Premium configuration and authorized human review control final outcome
+            </div>
           </div>
         )}
       </div>
@@ -2166,12 +2411,11 @@ export default function EvaluatePage() {
   ]
 
   return (
-    <div style={{ height: 'calc(100vh - 56px)', overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: 'calc(100vh - 56px)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <Tabs
         activeKey={activeTab}
         onChange={setActiveTab}
         items={workbenchTabs}
-        style={{ flex: 1, overflow: 'auto' }}
         tabBarStyle={{
           padding: '0 32px',
           borderBottom: '1px solid var(--alpha-07)',
@@ -2182,4 +2426,3 @@ export default function EvaluatePage() {
     </div>
   )
 }
-

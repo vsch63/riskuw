@@ -8,21 +8,22 @@ import {
 import { api } from '../api/client'
 import { Titled } from '../components/ColHint'
 
-// Direct fetch helper for /audit/* routes (not proxied via /api)
+// Audit is also a React page route, so API calls must use /api/* explicitly.
+// Bare /audit/* is intentionally handled by the SPA fallback in nginx.
 const _tok = () => localStorage.getItem('riskuw_token') || ''
 const auditApi = {
   get: (path: string, params?: Record<string,any>) => {
-    const url = new URL(path, window.location.origin)
+    const url = new URL(`/api${path}`, window.location.origin)
     if (params) Object.entries(params).forEach(([k,v]) => v != null && v !== '' && url.searchParams.set(k, String(v)))
     return fetch(url.toString(), { headers: { Authorization: `Bearer ${_tok()}` } }).then(r => r.json())
   },
   getBlob: (path: string, params?: Record<string,any>) => {
-    const url = new URL(path, window.location.origin)
+    const url = new URL(`/api${path}`, window.location.origin)
     if (params) Object.entries(params).forEach(([k,v]) => v != null && v !== '' && url.searchParams.set(k, String(v)))
     return fetch(url.toString(), { headers: { Authorization: `Bearer ${_tok()}` } })
   },
   post: (path: string, body?: any) =>
-    fetch(path, { method:'POST', headers: { Authorization:`Bearer ${_tok()}`, 'Content-Type':'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(r => r.json()),
+    fetch(`/api${path}`, { method:'POST', headers: { Authorization:`Bearer ${_tok()}`, 'Content-Type':'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(r => r.json()),
 }
 
 const { Option } = Select
@@ -43,15 +44,16 @@ interface Stats {
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
-const CATEGORIES = ['All','DECISION','OVERRIDE','AUTH','ASSIGNMENT','APS','USER_MGMT','CONFIG','RULE','BATCH','MEMBER','DATA_ACCESS']
+const CATEGORIES = ['All','DECISION','OVERRIDE','AUTH','ASSIGNMENT','WORKBENCH','APS','USER_MGMT','CONFIG','RULE','BATCH','MEMBER','DATA_ACCESS']
 const CAT_COLOR: Record<string,string> = {
   DECISION:'#22c55e', OVERRIDE:'#ef4444', AUTH:'#3b82f6',
   ASSIGNMENT:'#a16207', APS:'#a855f7', USER_MGMT:'#f97316',
+  WORKBENCH:'#14b8a6',
   CONFIG:'#eab308', RULE:'#6b7280', BATCH:'#fb923c',
   MEMBER:'#60a5fa', DATA_ACCESS:'var(--slate-400)',
 }
 const CAT_ICON: Record<string,string> = {
-  DECISION:'🟢', OVERRIDE:'🔴', AUTH:'🔵', ASSIGNMENT:'🟤',
+  DECISION:'🟢', OVERRIDE:'🔴', AUTH:'🔵', ASSIGNMENT:'🟤', WORKBENCH:'🟩',
   APS:'🟣', USER_MGMT:'🟠', CONFIG:'🟡', RULE:'⚫',
   BATCH:'🔶', MEMBER:'🔷', DATA_ACCESS:'⚪',
 }
@@ -440,4 +442,3 @@ export default function AuditLogPage() {
     </div>
   )
 }
-

@@ -11,6 +11,13 @@ from deps import CurrentUser
 
 router = APIRouter(tags=["analytics"])
 
+# Analytics is read-only. Internal read-only users can view it, while agent and
+# broker users remain excluded from platform-wide underwriting analytics.
+ANALYTICS_ROLES = {
+    "underwriter", "senior_underwriter", "admin", "super_admin",
+    "readonly", "viewer", "api_client",
+}
+
 
 def _get_db():
     from database import get_conn, release_conn
@@ -24,11 +31,17 @@ def _get_db():
 def analytics_summary(
     date_from: str = Query(default="2000-01-01"),
     date_to:   str = Query(default="2099-12-31"),
+    start_date: str | None = Query(default=None),
+    end_date:   str | None = Query(default=None),
     current:   CurrentUser = None,
 ):
-    if current and current.role not in ("underwriter","senior_underwriter","admin","super_admin"):
+    if current and current.role not in ANALYTICS_ROLES:
         raise HTTPException(403, "Access denied")
     """Platform analytics — decisions, STP rate, volumes, trends."""
+    # Accept the older start_date/end_date names as well as the current UI's
+    # date_from/date_to names so existing clients keep working.
+    date_from = start_date or date_from
+    date_to = end_date or date_to
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -245,11 +258,15 @@ def analytics_summary(
 def uw_analytics(
     date_from: str = Query(default="2000-01-01"),
     date_to:   str = Query(default="2099-12-31"),
+    start_date: str | None = Query(default=None),
+    end_date:   str | None = Query(default=None),
     current:   CurrentUser = None,
 ):
-    if current and current.role not in ("underwriter","senior_underwriter","admin","super_admin"):
+    if current and current.role not in ANALYTICS_ROLES:
         raise HTTPException(403, "Access denied")
     """Underwriting-specific analytics — rules fired, debit points, AI scores."""
+    date_from = start_date or date_from
+    date_to = end_date or date_to
     conn, release = _get_db()
     try:
         cur = conn.cursor()

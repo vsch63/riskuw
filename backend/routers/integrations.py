@@ -20,7 +20,8 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from database import get_conn, release_conn
-from routers.auth import CurrentUser
+from deps import CurrentUser
+from services.case_access import require_case_access, require_underwriter
 
 logger = logging.getLogger("uw_platform")
 router = APIRouter(prefix="/integrations", tags=["integrations"])
@@ -229,9 +230,13 @@ def run_verification(body: VerifyRequest, current: CurrentUser):
     Auto-selects provider if provider_code not specified.
     country_code resolves from the tenant's default_country if not given.
     """
+    require_underwriter(current)
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+
+        if body.case_ref_id is not None:
+            require_case_access(cur, current, body.case_ref_id, write=True)
 
         # Resolve country_code from tenant config if not explicitly passed
         country_code = body.country_code
@@ -371,7 +376,7 @@ def get_results(
     conn, release = _get_db()
     try:
         cur = conn.cursor()
-        where, params = [], []
+        where, params = ["req.tenant_id=%s"], [current.tenant_id]
         if applicant_ref:
             where.append("ir.applicant_ref=%s"); params.append(applicant_ref)
         if case_ref_id:
@@ -426,9 +431,9 @@ def get_summary(applicant_ref: str, current: CurrentUser):
                 ir.lab_tests, ir.aml_flags, ir.credit_flags
             FROM integration_results ir
             JOIN integration_requests req ON req.id = ir.request_id
-            WHERE ir.applicant_ref=%s
+            WHERE ir.applicant_ref=%s AND req.tenant_id=%s
             ORDER BY ir.integration_type, ir.verified_at DESC
-        """, (applicant_ref,))
+        """, (applicant_ref, current.tenant_id))
         rows = [_row(r) for r in cur.fetchall()]
 
         # Outstanding requirements (which types haven't been run yet)

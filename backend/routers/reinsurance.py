@@ -20,6 +20,27 @@ from typing import Optional, List
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from deps import CurrentUser
+from services.case_access import require_underwriter
+
+
+def _require_ri_case(cur, current, case_id):
+    require_underwriter(current)
+    cur.execute(
+        "SELECT 1 FROM policy_admin_queue WHERE id::text=%s AND tenant_id=%s "
+        "UNION ALL SELECT 1 FROM uw_case WHERE id::text=%s AND tenant_id=%s",
+        (str(case_id), current.tenant_id, str(case_id), current.tenant_id),
+    )
+    if not cur.fetchone():
+        raise HTTPException(404, "Case not found")
+
+
+def _require_reinsurer(cur, current, reinsurer_id):
+    if not reinsurer_id:
+        return
+    cur.execute("SELECT 1 FROM ri_reinsurer WHERE id::text=%s AND tenant_id=%s",
+                (str(reinsurer_id), current.tenant_id))
+    if not cur.fetchone():
+        raise HTTPException(404, "Reinsurer not found")
 
 router = APIRouter(prefix="/reinsurance", tags=["reinsurance"])
 
@@ -125,7 +146,9 @@ def get_stats(current: CurrentUser):
                 COALESCE(SUM(ri.ceded_amount), 0)                               AS total_ceded,
                 COALESCE(SUM(ri.ri_premium), 0)                                 AS total_ri_prem
             FROM ri_cession ri
-        """)
+            WHERE EXISTS (SELECT 1 FROM policy_admin_queue p WHERE p.id::text=ri.case_id AND p.tenant_id=%s)
+               OR EXISTS (SELECT 1 FROM uw_case c WHERE c.id::text=ri.case_id AND c.tenant_id=%s)
+        """, (current.tenant_id, current.tenant_id))
         row = cur.fetchone()
         cur.close()
         if not row:
@@ -181,10 +204,12 @@ def get_ri_cases(current: CurrentUser):
             FROM ri_cession ri
             LEFT JOIN policy_admin_queue pq ON pq.id::text = ri.case_id
             LEFT JOIN ri_reinsurer rr       ON rr.id = ri.reinsurer_id
+            WHERE EXISTS (SELECT 1 FROM policy_admin_queue p WHERE p.id::text=ri.case_id AND p.tenant_id=%s)
+               OR EXISTS (SELECT 1 FROM uw_case c WHERE c.id::text=ri.case_id AND c.tenant_id=%s)
             ORDER BY
                 CASE WHEN ri.status='PENDING_SUBMISSION' THEN 0 ELSE 1 END,
                 ri.gross_face_amount DESC NULLS LAST
-        """)
+        """, (current.tenant_id, current.tenant_id))
         rows = cur.fetchall()
         cur.close()
         result = []
@@ -225,11 +250,13 @@ def list_reinsurers(active_only: bool = False, current: CurrentUser = None):
                    is_active, notes,
                    treaty_effective_date, treaty_expiry_date
             FROM ri_reinsurer
+            WHERE tenant_id = %s
         """
+        params = [current.tenant_id]
         if active_only:
-            q += " WHERE is_active = TRUE"
+            q += " AND is_active = TRUE"
         q += " ORDER BY reinsurer_name"
-        cur.execute(q)
+        cur.execute(q, params)
         rows = cur.fetchall()
         cur.close()
         result = []
@@ -255,12 +282,13 @@ def add_reinsurer(body: ReinsurerCreate, current: CurrentUser):
         cur = conn.cursor()
         cur.execute("""
             INSERT INTO ri_reinsurer
-                (reinsurer_name, reinsurer_code, treaty_code, treaty_type,
+                (tenant_id, reinsurer_name, reinsurer_code, treaty_code, treaty_type,
                  contact_email, retention_limit, currency, is_active, notes,
                  product_codes, treaty_effective_date, treaty_expiry_date)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::date,%s::date)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::date,%s::date)
             RETURNING id::text, reinsurer_name
         """, (
+            current.tenant_id,
             body.reinsurer_name.strip(),
             body.reinsurer_code.strip().upper(),
             body.treaty_code or None,
@@ -311,8 +339,8 @@ def update_reinsurer(rid: str, body: ReinsurerUpdate, current: CurrentUser):
     try:
         cur = conn.cursor()
         cur.execute(
-            f"UPDATE ri_reinsurer SET {sets} WHERE id::text=%s RETURNING id::text",
-            (*vals, rid)
+            f"UPDATE ri_reinsurer SET {sets} WHERE id::text=%s AND tenant_id=%s RETURNING id::text",
+            (*vals, rid, current.tenant_id)
         )
         row = cur.fetchone()
         conn.commit(); cur.close()
@@ -354,9 +382,11 @@ def list_cessions(current: CurrentUser):
             FROM ri_cession ri
             LEFT JOIN policy_admin_queue pq ON pq.id::text = ri.case_id
             LEFT JOIN ri_reinsurer rr        ON rr.id = ri.reinsurer_id
+            WHERE EXISTS (SELECT 1 FROM policy_admin_queue p WHERE p.id::text=ri.case_id AND p.tenant_id=%s)
+               OR EXISTS (SELECT 1 FROM uw_case c WHERE c.id::text=ri.case_id AND c.tenant_id=%s)
             ORDER BY ri.created_at DESC
             LIMIT 200
-        """)
+        """, (current.tenant_id, current.tenant_id))
         rows = cur.fetchall()
         cur.close()
         result = []
@@ -379,6 +409,9 @@ def create_cession(body: CessionCreate, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+
+        _require_ri_case(cur, current, body.case_id)
+        _require_reinsurer(cur, current, body.reinsurer_id)
 
         # Get application_id from case (uw_case is legacy; ok if not found)
         app_id = None
@@ -430,6 +463,9 @@ def create_cession(body: CessionCreate, current: CurrentUser):
         row = cur.fetchone()
         conn.commit(); cur.close()
         return {"status": "created", "id": row["id"], "cession_ref": row["cession_ref"]}
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception as e:
         conn.rollback()
         raise HTTPException(500, f"Failed to create cession: {e}")
@@ -466,6 +502,12 @@ def patch_cession(cid: str, body: CessionPatch, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+
+        cur.execute("SELECT case_id FROM ri_cession WHERE id::text=%s FOR UPDATE", (cid,))
+        cession = cur.fetchone()
+        if not cession:
+            raise HTTPException(404, "Cession not found")
+        _require_ri_case(cur, current, cession["case_id"])
 
         # Handle notes append separately
         notes_append = updates.pop("_notes_append", None)
@@ -517,6 +559,9 @@ def record_slip(body: SlipRecord, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+
+        _require_ri_case(cur, current, body.case_id)
+        _require_reinsurer(cur, current, body.reinsurer_id)
 
         # Check if cession already exists for this case
         cur.execute(
@@ -578,6 +623,9 @@ def record_slip(body: SlipRecord, current: CurrentUser):
 
         conn.commit(); cur.close()
         return {"status": "ok"}
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception as e:
         conn.rollback()
         raise HTTPException(500, f"Failed to record slip: {e}")

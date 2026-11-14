@@ -1,0 +1,48 @@
+name: Security Scan (Nightly)
+
+on:
+  schedule:
+    - cron: "17 2 * * *"   # 2:17 AM UTC daily — off the round hour
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write   # upload SARIF results to the Security tab
+
+# One scan at a time per branch — a slow 2AM run shouldn't stack.
+concurrency:
+  group: nightly-scan-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: Python dependency audit (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
+
+      - name: Trivy filesystem scan (report only, MEDIUM+)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-nightly.sarif
+
+      - name: Upload SARIF to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-nightly.sarif

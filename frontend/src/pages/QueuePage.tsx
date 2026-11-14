@@ -8,7 +8,7 @@ import {
   SwapOutlined, SearchOutlined, ReloadOutlined,
   FileTextOutlined, MedicineBoxOutlined,
 } from '@ant-design/icons'
-import { uwAPI } from '../api/client'
+import { api, apiErrorMessage, uwAPI } from '../api/client'
 import { useCurrency } from '../context/CurrencyContext'
 import type { QueueCase } from '../types'
 import { Titled } from '../components/ColHint'
@@ -35,6 +35,21 @@ const statusColor = (s?: string) => {
 
 interface Underwriter { username: string; full_name?: string; role: string }
 
+interface Physician {
+  id: number
+  physician_name: string
+  registration_no?: string | null
+  specialisation?: string | null
+  clinic_name?: string | null
+  phone?: string | null
+  email?: string | null
+  address_line1?: string | null
+  address_line2?: string | null
+  city?: string | null
+  state?: string | null
+  pincode?: string | null
+}
+
 export default function QueuePage() {
   const { fmt } = useCurrency()
   const [cases, setCases]           = useState<QueueCase[]>([])
@@ -43,6 +58,8 @@ export default function QueuePage() {
   const [search, setSearch]         = useState('')
   const [statusFilter, setStatus]   = useState<string>('ALL')
   const [underwriters, setUW]       = useState<Underwriter[]>([])
+  const [physicians, setPhysicians] = useState<Physician[]>([])
+  const [physicianLoading, setPhysicianLoading] = useState(false)
   const [decideOpen, setDecideOpen] = useState(false)
   const [apsOpen, setApsOpen]       = useState(false)
   const [selected, setSelected]     = useState<QueueCase | null>(null)
@@ -55,15 +72,13 @@ export default function QueuePage() {
     try {
       const [qRes, uwRes] = await Promise.all([
         uwAPI.getCases(200),
-        fetch('/queue/underwriters', {
-          headers: { Authorization: `Bearer ${localStorage.getItem('riskuw_token')}` }
-        }).then(r => r.json()).catch(() => []),
+        uwAPI.underwriters(),
       ])
       const data = Array.isArray(qRes.data) ? qRes.data
         : (qRes.data.cases ?? qRes.data.items ?? [])
       setCases(data)
       setFiltered(data)
-      setUW(Array.isArray(uwRes) ? uwRes : [])
+      setUW(Array.isArray(uwRes.data) ? uwRes.data : [])
     } catch {
       message.error('Failed to load queue')
     } finally {
@@ -97,6 +112,25 @@ export default function QueuePage() {
     setSelected(c)
     apsForm.resetFields()
     setApsOpen(true)
+    setPhysicianLoading(true)
+    api.get('/physicians?active_only=true')
+      .then(({ data }) => setPhysicians(Array.isArray(data) ? data : []))
+      .catch(error => message.error(apiErrorMessage(error, 'Could not load the physician registry')))
+      .finally(() => setPhysicianLoading(false))
+  }
+
+  const selectPhysician = (id: number) => {
+    const physician = physicians.find(p => p.id === id)
+    if (!physician) return
+    const address = [
+      physician.address_line1, physician.address_line2,
+      [physician.city, physician.state, physician.pincode].filter(Boolean).join(', '),
+    ].filter(Boolean).join(', ')
+    apsForm.setFieldsValue({
+      physician_name: physician.physician_name,
+      physician_phone: physician.phone || undefined,
+      physician_address: address || undefined,
+    })
   }
 
   const handleDecide = async () => {
@@ -107,17 +141,12 @@ export default function QueuePage() {
     setSubmitting(true)
     try {
       const v = decideForm.getFieldsValue()
-      const token = localStorage.getItem('riskuw_token')
-      await fetch('/queue/decide', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ case_id: String(selected.id), ...v }),
-      })
+      await uwAPI.decide({ case_id: String(selected.id), ...v })
       message.success(`Decision recorded: ${v.outcome}`)
       setDecideOpen(false)
       load()
-    } catch {
-      message.error('Failed to save decision')
+    } catch (error) {
+      message.error(apiErrorMessage(error, 'Failed to save decision'))
     } finally {
       setSubmitting(false)
     }
@@ -128,16 +157,11 @@ export default function QueuePage() {
     setSubmitting(true)
     try {
       const v = apsForm.getFieldsValue()
-      const token = localStorage.getItem('riskuw_token')
-      await fetch('/queue/aps/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ case_id: String(selected.id), ...v }),
-      })
+      await uwAPI.requestAPS({ case_id: String(selected.id), ...v })
       message.success('APS request created')
       setApsOpen(false)
-    } catch {
-      message.error('Failed to create APS request')
+    } catch (error) {
+      message.error(apiErrorMessage(error, 'Failed to create APS request'))
     } finally {
       setSubmitting(false)
     }
@@ -223,7 +247,7 @@ export default function QueuePage() {
       render: (_: unknown, record: QueueCase) => (
         <div style={{ display: 'flex', gap: 6 }}>
           {record.outcome?.includes('REFER') && (
-            <Tooltip title="Record decision">
+             <Tooltip title="Record final decision (referred cases)">
               <Button
                 size="small"
                 icon={<CheckCircleOutlined />}
@@ -232,7 +256,7 @@ export default function QueuePage() {
               />
             </Tooltip>
           )}
-          <Tooltip title="Request APS">
+           <Tooltip title="Request APS only when physician evidence is needed">
             <Button
               size="small"
               icon={<MedicineBoxOutlined />}
@@ -256,8 +280,8 @@ export default function QueuePage() {
           }}>
             UW Workbench
           </h1>
-          <p style={{ color: 'var(--slate-500)', fontSize: 13, marginTop: 4, marginBottom: 0 }}>
-            Manual underwriting queue · {total} cases
+           <p style={{ color: 'var(--slate-500)', fontSize: 13, marginTop: 4, marginBottom: 0 }}>
+             Manual underwriting queue · {total} cases · Use Workbench for assignment, requirements, notes and SLA actions
           </p>
         </div>
         <Button icon={<ReloadOutlined />} onClick={load} loading={loading}
@@ -349,7 +373,7 @@ export default function QueuePage() {
               ))}
             </Select>
           </Form.Item>
-          <Form.Item name="notes" label="Underwriter Notes" help="Recorded in the audit trail — visible to supervisors and auditors">
+          <Form.Item name="notes" label="Underwriter Notes" rules={[{ required: true, whitespace: true, message: 'A decision reason is required' }]} help="Recorded with the decision for review">
             <TextArea rows={3} placeholder="e.g. Approved with exclusion for pre-existing diabetes. A1c 7.4 — borderline acceptable." />
           </Form.Item>
         </Form>
@@ -369,12 +393,34 @@ export default function QueuePage() {
                   header: { background: 'var(--navy-800)' },
                   footer: { background: 'var(--navy-800)' } }}
       >
-        <Form form={apsForm} layout="vertical" style={{ marginTop: 16 }}>
+           <Form form={apsForm} layout="vertical" style={{ marginTop: 16 }}>
+          <Form.Item label="Select from Physician Registry"
+            help={physicians.length ? 'Selecting a physician fills the contact fields below. You can still edit them for this request.' : 'No active physicians are registered yet. Add one under System → Physician Registry, or enter the details manually below.'}>
+            <Select
+              showSearch allowClear loading={physicianLoading}
+              placeholder="Search registered physician, clinic or registration number"
+              optionFilterProp="label" style={{ width: '100%' }}
+              onChange={(value: number | undefined) => value && selectPhysician(value)}
+            >
+              {physicians.map(p => (
+                <Option key={p.id} value={p.id}
+                  label={[p.physician_name, p.registration_no, p.clinic_name, p.city].filter(Boolean).join(' ')}>
+                  <div>{p.physician_name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--slate-500)' }}>
+                    {[p.specialisation, p.clinic_name, p.city, p.registration_no].filter(Boolean).join(' · ') || 'Registered physician'}
+                  </div>
+                </Option>
+              ))}
+            </Select>
+          </Form.Item>
           <Form.Item name="physician_name" label="Physician Name">
             <Input placeholder="Dr. Ramesh Kumar" />
           </Form.Item>
           <Form.Item name="physician_phone" label="Physician Phone">
             <Input placeholder="+91 98765 43210" />
+          </Form.Item>
+          <Form.Item name="physician_address" label="Physician / Clinic Address">
+            <TextArea rows={2} placeholder="Clinic or hospital address" />
           </Form.Item>
           <Form.Item name="rule_name" label="Reason for APS" help="The underwriting rule or medical condition that triggered this APS request">
             <Input placeholder="e.g. Type 1 diabetes — latest HbA1c and kidney panel required" />

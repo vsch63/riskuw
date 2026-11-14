@@ -37,15 +37,27 @@ npm run dev
 | `/` | DashboardPage | Decision metrics, approval rate bar, recent cases |
 | `/evaluate` | **EvaluatePage** | Full intake form → live decision panel (key demo page) |
 | `/cases` | CasesPage | Searchable queue table with all decisions |
+| `/products/:code` | ProductConfigPage | Product rules, overrides, decision thresholds, **Rule Bundles (Assign tab)** |
+| `/rules` | RuleConfigPage | Library rules, custom rules, **Bundle Manager (Assign tab → Bundles sub-tab)** |
 
 ## API endpoints consumed
 
 ```
-POST /auth/login              { username, password }
-POST /auth/verify-mfa         { totp_code, username, session_token }
-GET  /products                → Product[]
-POST /underwriting/evaluate   → UWDecision
-GET  /queue/?page_size=N      → QueueCase[]
+POST /auth/login                      { username, password }
+POST /auth/verify-mfa                 { totp_code, username, session_token }
+GET  /products                        → Product[]
+POST /underwriting/evaluate           → UWDecision
+GET  /queue/?page_size=N              → QueueCase[]
+GET  /bundles                         → BundleOut[]
+POST /bundles                         → BundleOut (admin)
+GET  /bundles/{id}                    → BundleDetailOut
+PUT  /bundles/{id}                    → BundleOut (admin)
+DELETE /bundles/{id}                  204 (admin)
+POST /bundles/{id}/rules              → { added, rules[] } (admin)
+DELETE /bundles/{id}/rules/{rule_id}  204 (admin)
+POST /bundles/{id}/assign             → { ok, product_code, rules_assigned } (admin)
+GET  /products/{code}/rules           → ProductRuleOut[]
+POST /products/{code}/rules/assign/bulk → { rules_assigned, rules_skipped } (admin)
 ```
 
 ## Evaluate payload (complete)

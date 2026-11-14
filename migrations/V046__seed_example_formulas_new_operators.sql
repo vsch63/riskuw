@@ -40,7 +40,7 @@ INSERT INTO public.uw_formula_step (formula_id, seq_no, description, operator, f
 SELECT v_formula_id, s.seq_no, s.description, s.operator, s.factor, s.parameter_type, s.user_value, s.user_label, NULL, NULL, s.condition::jsonb
 FROM (VALUES
   (1, 'Start with 0', '+', 1.0, 'USER_VALUE', 0.0, NULL, '{"logic":"AND","clauses":[]}'::jsonb),
-  (2, 'Add face_amount/1000', '+', 1.0, 'SUM_ASSURED', NULL, NULL, '{"logic":"AND","clauses":[]}'::jsonb),
+  (2, 'Add face_amount/1000', '+', 0.001, 'SUM_ASSURED', NULL, NULL, '{"logic":"AND","clauses":[]}'::jsonb),
   (3, 'Multiply by base rate (per 1000)', '*', 1.0, 'USER_VALUE', 2.50, NULL, '{"logic":"AND","clauses":[]}'::jsonb),
   (4, 'IF age >= 50', 'IF', 1.0, 'USER_VALUE', NULL, NULL, '{"logic":"AND","clauses":[{"field":"age","op":"GTE","value":50}]}'::jsonb),
   (5, 'Apply age 50+ loading (x1.25)', '*', 1.25, 'PREVIOUS_RESULT', NULL, NULL, '{"logic":"AND","clauses":[]}'::jsonb),

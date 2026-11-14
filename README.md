@@ -136,3 +136,4 @@ riskuw.online (HTTPS)
 | `aps_request` · `letter_templates` · `physicians` | `routers/aps.py` |
 | `ri_cession` · `ri_reinsurer` | `routers/reinsurance.py` |
 | `user_authority_limits` | `routers/users.py` |
+| `rule_bundle` · `rule_bundle_rule` | `routers/bundles.py` |

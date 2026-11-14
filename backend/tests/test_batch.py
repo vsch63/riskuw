@@ -58,13 +58,19 @@ def test_batch_upload_missing_product_code(client, auth_headers):
     assert resp.status_code == 200
 
 
-def test_batch_upload_no_auth(client):
-    buf = io.BytesIO(SAMPLE_CSV.encode())
-    resp = client.post(
-        "/batch/upload",
-        files={"file": ("test.csv", buf, "text/csv")},
-    )
-    assert resp.status_code == 401
+def test_batch_upload_no_auth():
+    # Must create a fresh client because other tests may have set auth headers
+    # on the session-scoped client fixture, which would cause this test to pass
+    # with 200 instead of the expected 401.
+    from fastapi.testclient import TestClient
+    from main import app
+    with TestClient(app, raise_server_exceptions=True) as fresh_client:
+        buf = io.BytesIO(SAMPLE_CSV.encode())
+        resp = fresh_client.post(
+            "/batch/upload",
+            files={"file": ("test.csv", buf, "text/csv")},
+        )
+        assert resp.status_code == 401
 
 
 def test_batch_job_detail(client, auth_headers):

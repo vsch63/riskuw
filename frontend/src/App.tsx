@@ -28,6 +28,7 @@ import DeveloperPortalPage from './pages/DeveloperPortalPage'
 import SarConfigPage from './pages/SarConfigPage'
 import FormulaEnginePage from './pages/FormulaEnginePage'
 import MedicalStandardsPage from './pages/MedicalStandardsPage'
+import ClaimsWorkspacePage from './pages/ClaimsWorkspacePage'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((s) => s.user)
@@ -73,6 +74,7 @@ export default function App() {
           <Route path="/integrations" element={<IntegrationsPage />} />
           <Route path="/developer-portal" element={<DeveloperPortalPage />} />
           <Route path="/my-account" element={<MyAccountPage />} />
+<Route path="/claims/workspace" element={<ClaimsWorkspacePage />} />
         </Route>
         <Route path="/agent-portal" element={
           <RequireAuth>

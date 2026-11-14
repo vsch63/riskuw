@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import uuid
+import psycopg2.extras
 from datetime import date
 from typing import Optional
 
@@ -12,6 +13,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from deps import CurrentUser
+from services.formula_context import get_context_field
+from services.formula_registry import get_parameter_spec, validate_formula_type
 
 router = APIRouter(prefix="/premium-formula", tags=["Premium Formula"])
 
@@ -43,6 +46,29 @@ def _row(r) -> dict:
     return dict(r) if r else {}
 
 
+def _validate_step(body: StepIn) -> None:
+    try:
+        spec = get_parameter_spec(body.parameter_type or "")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if spec.code == "CONTEXT_FIELD":
+        if not body.context_key:
+            raise HTTPException(422, "CONTEXT_FIELD steps require context_key")
+        try:
+            get_context_field(body.context_key)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    elif body.context_key is not None:
+        raise HTTPException(422, "context_key is only valid for CONTEXT_FIELD steps")
+
+
+def _validate_formula_type_value(formula_type: str) -> None:
+    try:
+        validate_formula_type(formula_type)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
 class FormulaIn(BaseModel):
@@ -62,7 +88,10 @@ class StepIn(BaseModel):
     parameter_type: str | None = None
     user_value:     Optional[float] = None
     user_label:     Optional[str]   = None
+    context_key:    Optional[str]   = None
     scale_id:       Optional[str]   = None
+    reference_table_id: Optional[str] = None
+    condition:      Optional[dict] = None
 
 
 class ModalFactorIn(BaseModel):
@@ -78,14 +107,26 @@ class GSTConfigIn(BaseModel):
 
 
 class CalculateIn(BaseModel):
+    # Formula USER_LABEL fields are dynamic and are added by the product
+    # configuration. Keep them in the applicant payload for the test runner.
+    model_config = {"extra": "allow"}
     age:               int
     gender:            str
-    face_amount:       float
+    face_amount:       float = 0
     tobacco_status:    str = "NEVER"
     coverage_term_yrs: int = 20
+    annual_salary:     Optional[float] = None
+    scheme_member_count: Optional[int] = None
+    employer_code:     Optional[str] = None
     height_inches:     Optional[float] = None
     weight_lbs:        Optional[float] = None
     systolic_bp:       Optional[int]   = None
+    diastolic_bp:      Optional[int]   = None
+    a1c:               Optional[float] = None
+    existing_coverage: Optional[float] = None
+    height_cm:         Optional[float] = None
+    weight_kg:         Optional[float] = None
+    bmi:               Optional[float] = None
     occupation_class:  str = "1"
     annual_income:     Optional[float] = None
     mode:              str = "ANNUAL"
@@ -212,8 +253,8 @@ def get_user_labels(product_code: str, user: CurrentUser = CurrentUser):
             SELECT s.user_label, s.user_value AS default_value, s.description
             FROM uw_formula_step s
             JOIN uw_formula f ON f.id = s.formula_id
-            WHERE f.product_code = %s
-              AND f.formula_type = 'BASE_PREMIUM'
+            WHERE f.product_code = %s AND f.tenant_id = %s::uuid
+              AND f.formula_type IN ('BASE_PREMIUM', 'BENEFIT')
               AND f.is_active = true
               AND f.effective_date <= CURRENT_DATE
               AND (f.expiry_date IS NULL OR f.expiry_date >= CURRENT_DATE)
@@ -221,7 +262,7 @@ def get_user_labels(product_code: str, user: CurrentUser = CurrentUser):
               AND s.user_label IS NOT NULL
             ORDER BY s.seq_no
             """,
-            (product_code,),
+            (product_code, user.tenant_id),
         )
         rows = cur.fetchall()
         cur.close()
@@ -241,7 +282,7 @@ def test_calculate(product_code: str, body: CalculateIn, user: CurrentUser = Cur
     conn, release = _get_db()
     try:
         from services.premium_engine import PremiumEngine
-        engine = PremiumEngine(conn)
+        engine = PremiumEngine(conn, tenant_id=user.tenant_id)
         applicant = body.model_dump()
         uw_result = {
             "net_debit_points": body.net_debit_points,
@@ -273,11 +314,11 @@ def list_formulas(product_code: str, user: CurrentUser = CurrentUser):
             SELECT f.*, COUNT(s.id) AS step_count
             FROM uw_formula f
             LEFT JOIN uw_formula_step s ON s.formula_id = f.id
-            WHERE f.product_code = %s
+            WHERE f.product_code = %s AND f.tenant_id = %s::uuid
             GROUP BY f.id
             ORDER BY f.formula_type, f.effective_date DESC
             """,
-            (product_code,),
+            (product_code, user.tenant_id),
         )
         rows = _rows(cur.fetchall())
         cur.close()
@@ -290,6 +331,7 @@ def list_formulas(product_code: str, user: CurrentUser = CurrentUser):
 def create_formula(product_code: str, body: FormulaIn, user: CurrentUser = CurrentUser):
     if user.role not in ADMIN_ROLES:
         raise HTTPException(status_code=403, detail="Admins only")
+    _validate_formula_type_value(body.formula_type)
     conn, release = _get_db()
     try:
         conn.autocommit = False
@@ -298,12 +340,12 @@ def create_formula(product_code: str, body: FormulaIn, user: CurrentUser = Curre
         cur.execute(
             """
             INSERT INTO uw_formula
-                (id, product_code, formula_name, description, formula_type,
+                (id, tenant_id, product_code, formula_name, description, formula_type,
                  is_active, effective_date, expiry_date, created_by, updated_by)
-            VALUES (%s::uuid,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            VALUES (%s::uuid,%s::uuid,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             """,
-            (formula_id, product_code, body.formula_name, body.description,
-             body.formula_type, body.is_active, body.effective_date,
+            (formula_id, user.tenant_id, product_code, body.formula_name, body.description,
+              body.formula_type, body.is_active, body.effective_date,
              body.expiry_date, user.username, user.username),
         )
         conn.commit()
@@ -324,8 +366,8 @@ def get_formula(product_code: str, formula_id: str, user: CurrentUser = CurrentU
     try:
         cur = conn.cursor()
         cur.execute(
-            "SELECT * FROM uw_formula WHERE id=%s::uuid AND product_code=%s",
-            (formula_id, product_code),
+            "SELECT * FROM uw_formula WHERE id=%s::uuid AND product_code=%s AND tenant_id=%s::uuid",
+            (formula_id, product_code, user.tenant_id),
         )
         formula = _row(cur.fetchone())
         if not formula:
@@ -336,7 +378,8 @@ def get_formula(product_code: str, formula_id: str, user: CurrentUser = CurrentU
                    s.operator, s.factor::float AS factor,
                    s.parameter_type,
                    s.user_value::float AS user_value,
-                   s.user_label, s.scale_id,
+                   s.user_label, s.context_key, s.scale_id,
+                   s.reference_table_id, s.condition,
                    r.name AS scale_name
             FROM uw_formula_step s
             LEFT JOIN uw_rate_scale r ON r.id = s.scale_id
@@ -358,6 +401,7 @@ def update_formula(product_code: str, formula_id: str, body: FormulaIn, user: Cu
         raise HTTPException(status_code=404, detail="Formula not found")
     if user.role not in ADMIN_ROLES:
         raise HTTPException(status_code=403, detail="Admins only")
+    _validate_formula_type_value(body.formula_type)
     conn, release = _get_db()
     try:
         conn.autocommit = False
@@ -367,11 +411,11 @@ def update_formula(product_code: str, formula_id: str, body: FormulaIn, user: Cu
             UPDATE uw_formula
             SET formula_name=%s, description=%s, formula_type=%s,
                 is_active=%s, effective_date=%s, expiry_date=%s, updated_by=%s
-            WHERE id=%s::uuid AND product_code=%s
+            WHERE id=%s::uuid AND product_code=%s AND tenant_id=%s::uuid
             """,
             (body.formula_name, body.description, body.formula_type,
              body.is_active, body.effective_date, body.expiry_date,
-             user.username, formula_id, product_code),
+             user.username, formula_id, product_code, user.tenant_id),
         )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Formula not found")
@@ -399,8 +443,8 @@ def delete_formula(product_code: str, formula_id: str, user: CurrentUser = Curre
         conn.autocommit = False
         cur = conn.cursor()
         cur.execute(
-            "DELETE FROM uw_formula WHERE id=%s::uuid AND product_code=%s",
-            (formula_id, product_code),
+            "DELETE FROM uw_formula WHERE id=%s::uuid AND product_code=%s AND tenant_id=%s::uuid",
+            (formula_id, product_code, user.tenant_id),
         )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Formula not found")
@@ -423,13 +467,14 @@ def add_step(product_code: str, formula_id: str, body: StepIn, user: CurrentUser
         raise HTTPException(status_code=404, detail="Formula not found")
     if user.role not in ADMIN_ROLES:
         raise HTTPException(status_code=403, detail="Admins only")
+    _validate_step(body)
     conn, release = _get_db()
     try:
         conn.autocommit = False
         cur = conn.cursor()
         cur.execute(
-            "SELECT id FROM uw_formula WHERE id=%s::uuid AND product_code=%s",
-            (formula_id, product_code),
+            "SELECT id FROM uw_formula WHERE id=%s::uuid AND product_code=%s AND tenant_id=%s::uuid",
+            (formula_id, product_code, user.tenant_id),
         )
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Formula not found")
@@ -438,20 +483,26 @@ def add_step(product_code: str, formula_id: str, body: StepIn, user: CurrentUser
             """
             INSERT INTO uw_formula_step
                 (id, formula_id, seq_no, description, operator, factor,
-                 parameter_type, user_value, user_label, scale_id)
-            VALUES (%s::uuid,%s::uuid,%s,%s,%s,%s,%s,%s,%s,%s)
+                 parameter_type, user_value, user_label, scale_id, context_key,
+                 reference_table_id, condition)
+             VALUES (%s::uuid,%s::uuid,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
             ON CONFLICT (formula_id, seq_no) DO UPDATE SET
                 description    = EXCLUDED.description,
                 operator       = EXCLUDED.operator,
                 factor         = EXCLUDED.factor,
                 parameter_type = EXCLUDED.parameter_type,
-                user_value     = EXCLUDED.user_value,
-                user_label     = EXCLUDED.user_label,
-                scale_id       = EXCLUDED.scale_id
+                 user_value     = EXCLUDED.user_value,
+                 user_label     = EXCLUDED.user_label,
+                 scale_id       = EXCLUDED.scale_id,
+                 context_key    = EXCLUDED.context_key,
+                 reference_table_id = EXCLUDED.reference_table_id,
+                 condition      = EXCLUDED.condition
             """,
             (step_id, formula_id, body.seq_no, body.description,
              body.operator, body.factor, body.parameter_type,
-             body.user_value, body.user_label, body.scale_id),
+               body.user_value, body.user_label, body.scale_id, body.context_key,
+               body.reference_table_id,
+               psycopg2.extras.Json(body.condition) if body.condition else None),
         )
         conn.commit()
         cur.close()
@@ -477,8 +528,14 @@ def delete_step(product_code: str, formula_id: str, step_id: str, user: CurrentU
         conn.autocommit = False
         cur = conn.cursor()
         cur.execute(
-            "DELETE FROM uw_formula_step WHERE id=%s::uuid AND formula_id=%s::uuid",
-            (step_id, formula_id),
+            """
+            DELETE FROM uw_formula_step s
+            USING uw_formula f
+            WHERE s.id=%s::uuid AND s.formula_id=%s::uuid
+              AND f.id=s.formula_id AND f.product_code=%s
+              AND f.tenant_id=%s::uuid
+            """,
+            (step_id, formula_id, product_code, user.tenant_id),
         )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Step not found")

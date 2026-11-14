@@ -41,6 +41,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Optional
 
+from services.formula_context import build_formula_context, get_context_field
+
 # ---------------------------------------------------------------------------
 # Enums (kept inlined — the reference models.py is SQLAlchemy-specific and the
 # backend uses raw psycopg2; these mirror the design's str-Enum constants)
@@ -120,6 +122,7 @@ class ApplicantPayload:
     applicant_ref: str
     age: int
     annual_salary: Optional[Decimal] = None
+    context: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -192,6 +195,7 @@ class FormulaStep:
     parameter_source: str  # CONSTANT / INPUT_FIELD / REFERENCE_TABLE
     constant_value: Optional[Decimal] = None
     input_field: Optional[str] = None
+    context_key: Optional[str] = None
     reference_table: Optional[ReferenceTable] = None
     condition: Optional[dict] = None  # Phase B — typed condition tree on IF steps
 
@@ -289,7 +293,9 @@ class FormulaEngine:
 
     def evaluate(self, formula: Formula, context: dict) -> Decimal:
         steps = sorted(formula.steps, key=lambda s: s.seq)
+        context = dict(context or {})
         result = Decimal("0")
+        context["previous_result"] = result
         i = 0
         n = len(steps)
         while i < n:
@@ -337,6 +343,7 @@ class FormulaEngine:
                 continue  # missing input for this step — skip, don't zero out the whole formula
             contribution = step.factor * value
             result = self._combine(op, result, contribution)
+            context["previous_result"] = result
             i += 1
         return result
 
@@ -467,7 +474,24 @@ class FormulaEngine:
             return step.constant_value
 
         if step.parameter_source == "INPUT_FIELD":
-            return context.get(step.input_field)
+            value = context.get(step.input_field)
+            if value is None:
+                return None
+            if isinstance(value, Decimal):
+                return value
+            try:
+                return Decimal(str(value))
+            except Exception:
+                return value
+
+        if step.parameter_source == "CONTEXT_FIELD":
+            if not step.context_key:
+                raise ValueError("CONTEXT_FIELD step has no context_key")
+            get_context_field(step.context_key)
+            value = context.get(step.context_key)
+            if value is None:
+                return None
+            return value if isinstance(value, Decimal) else Decimal(str(value))
 
         if step.parameter_source == "REFERENCE_TABLE":
             if step.reference_table is None or step.input_field is None:
@@ -759,7 +783,21 @@ class SAREngine:
     def _build_formula_context(
         self, applicant: ApplicantPayload, product_config: ProductConfig
     ) -> dict:
-        return {
+        payload = dict(applicant.context or {})
+        payload.setdefault("age", applicant.age)
+        if applicant.annual_salary is not None:
+            payload.setdefault("annual_salary", applicant.annual_salary)
+        context = build_formula_context(
+            payload,
+            extra_context={
+                "scheme_member_count": (
+                    Decimal(product_config.scheme_member_count)
+                    if product_config.scheme_member_count is not None else None
+                ),
+                "employer_code": product_config.employer_code,
+            },
+        )
+        context.update({
             "age": Decimal(applicant.age),
             "annual_salary": applicant.annual_salary,
             "scheme_member_count": (
@@ -768,7 +806,21 @@ class SAREngine:
                 else None
             ),
             "employer_code": product_config.employer_code,
-        }
+        })
+        for key in (
+            "face_amount", "sum_assured", "annual_income", "policy_term",
+            "net_debit_points", "policy_reserve", "fund_value", "rate_scale",
+        ):
+            if payload.get(key) is not None:
+                context[key] = payload[key]
+        # Keep canonical context keys in Decimal form for arithmetic.
+        for key in ("applicant.bmi", "financial.existing_coverage",
+                    "financial.total_coverage", "financial.coverage_multiple",
+                    "applicant.systolic_bp", "applicant.diastolic_bp",
+                    "applicant.a1c"):
+            if context.get(key) is not None and not isinstance(context[key], Decimal):
+                context[key] = Decimal(str(context[key]))
+        return context
 
     # ------------------------------------------------------------------
     # Steps 6-10 — extension points for later phases

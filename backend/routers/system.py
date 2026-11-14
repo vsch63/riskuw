@@ -39,11 +39,15 @@ import json
 import csv
 import uuid
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional, List
-from deps import CurrentUser
+from deps import CurrentUser, require_role
+
+# These tables/settings are global, not tenant-scoped. Tenant administrators
+# must not read credentials, alter delivery targets or push another tenant's data.
+_PLATFORM_ADMIN = [Depends(require_role("super_admin"))]
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -65,6 +69,8 @@ def _rows(rs) -> list:
 
 @router.get("/config")
 def list_config(current: CurrentUser):
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Administrator access required")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -95,6 +101,8 @@ class ConfigUpsert(BaseModel):
 
 @router.post("/config")
 def upsert_config(body: ConfigUpsert, current: CurrentUser):
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Administrator access required")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -131,8 +139,10 @@ def upsert_config(body: ConfigUpsert, current: CurrentUser):
 
 # ── smtp_config ────────────────────────────────────────────────────────────────
 
-@router.get("/smtp")
+@router.get("/smtp", dependencies=_PLATFORM_ADMIN)
 def get_smtp(current: CurrentUser):
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Administrator access required")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -142,7 +152,7 @@ def get_smtp(current: CurrentUser):
         result = {}
         for r in rows:
             k, v = (r[0], r[1]) if isinstance(r, tuple) else (r["key"], r["value"])
-            result[k] = v
+            result[k] = "********" if "password" in k.lower() else v
         return result
     finally:
         release(conn)
@@ -158,13 +168,17 @@ class SmtpSave(BaseModel):
     smtp_use_tls:   Optional[bool] = True
 
 
-@router.post("/smtp")
+@router.post("/smtp", dependencies=_PLATFORM_ADMIN)
 def save_smtp(body: SmtpSave, current: CurrentUser):
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Administrator access required")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
         fields = {k: str(v) for k, v in body.model_dump(exclude_none=True).items()}
         for key, value in fields.items():
+            if "password" in key.lower() and value == "********":
+                continue  # round-tripped redaction is not a replacement secret
             cur.execute(
                 "INSERT INTO smtp_config (key, value) VALUES (%s, %s) "
                 "ON CONFLICT (key) DO UPDATE SET value=%s",
@@ -181,8 +195,10 @@ class TestEmail(BaseModel):
     to_email: str
 
 
-@router.post("/smtp/test")
+@router.post("/smtp/test", dependencies=_PLATFORM_ADMIN)
 def test_smtp(body: TestEmail, current: CurrentUser):
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Administrator access required")
     conn, release = _get_db()
     try:
         from services.notification import send_email
@@ -199,7 +215,7 @@ def test_smtp(body: TestEmail, current: CurrentUser):
         release(conn)
 
 
-@router.post("/smtp/test-connection")
+@router.post("/smtp/test-connection", dependencies=_PLATFORM_ADMIN)
 def test_smtp_connection(current: CurrentUser, body: Optional[SmtpSave] = None):
     """Test SMTP connection without sending email.
 
@@ -794,8 +810,10 @@ def _save_oic(conn, data: dict, username: str):
     cur.close()
 
 
-@router.get("/output-interface")
+@router.get("/output-interface", dependencies=_PLATFORM_ADMIN)
 def get_output_interface(current: CurrentUser):
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Administrator access required")
     conn, release = _get_db()
     try:
         cfg = _load_oic(conn)
@@ -811,8 +829,10 @@ def get_output_interface(current: CurrentUser):
         release(conn)
 
 
-@router.post("/output-interface")
+@router.post("/output-interface", dependencies=_PLATFORM_ADMIN)
 def save_output_interface(body: dict, current: CurrentUser):
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Administrator access required")
     conn, release = _get_db()
     try:
         _save_oic(conn, body, current.username)
@@ -821,7 +841,7 @@ def save_output_interface(body: dict, current: CurrentUser):
         release(conn)
 
 
-@router.get("/output-interface/stats")
+@router.get("/output-interface/stats", dependencies=_PLATFORM_ADMIN)
 def output_interface_stats(current: CurrentUser):
     conn, release = _get_db()
     try:
@@ -848,7 +868,7 @@ def output_interface_stats(current: CurrentUser):
         release(conn)
 
 
-@router.get("/output-interface/failed")
+@router.get("/output-interface/failed", dependencies=_PLATFORM_ADMIN)
 def output_interface_failed(current: CurrentUser):
     conn, release = _get_db()
     try:
@@ -876,7 +896,7 @@ def output_interface_failed(current: CurrentUser):
         release(conn)
 
 
-@router.get("/output-interface/preview")
+@router.get("/output-interface/preview", dependencies=_PLATFORM_ADMIN)
 def output_interface_preview(current: CurrentUser):
     conn, release = _get_db()
     try:
@@ -904,7 +924,7 @@ def output_interface_preview(current: CurrentUser):
         release(conn)
 
 
-@router.post("/output-interface/test")
+@router.post("/output-interface/test", dependencies=_PLATFORM_ADMIN)
 def test_output_interface(body: dict, current: CurrentUser):
     conn, release = _get_db()
     try:
@@ -943,7 +963,7 @@ def test_output_interface(body: dict, current: CurrentUser):
         raise HTTPException(400, f"Test failed: {e}")
 
 
-@router.post("/output-interface/push")
+@router.post("/output-interface/push", dependencies=_PLATFORM_ADMIN)
 def push_to_pas(current: CurrentUser):
     conn, release = _get_db()
     try:
@@ -1087,7 +1107,7 @@ def push_to_pas(current: CurrentUser):
         release(conn)
 
 
-@router.post("/output-interface/push/{record_id}")
+@router.post("/output-interface/push/{record_id}", dependencies=_PLATFORM_ADMIN)
 def repush_single(record_id: int, current: CurrentUser):
     conn, release = _get_db()
     try:
@@ -1162,6 +1182,8 @@ def repush_single(record_id: int, current: CurrentUser):
 @router.post("/output-interface/extract")
 def extract_to_file(body: dict, current: CurrentUser):
     """Generate CSV or Excel extract of unprocessed records."""
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Administrator access required")
     conn, release = _get_db()
     try:
         cfg         = _load_oic(conn)
@@ -1170,6 +1192,12 @@ def extract_to_file(body: dict, current: CurrentUser):
         fn_prefix   = body.get("filename_prefix", cfg.get("filename_prefix", "policy_admin"))
         try: cols_sel = json.loads(cfg.get("columns", "[]") or "[]")
         except: cols_sel = []
+        allowed_columns = {
+            "applicant_ref", "applicant_name", "product_code", "outcome",
+            "risk_class", "face_amount", "approved_premium", "decision_date", "source",
+        }
+        # Configuration is data, not SQL. Only known export columns may be selected.
+        cols_sel = [c for c in cols_sel if isinstance(c, str) and c in allowed_columns]
         if not cols_sel:
             cols_sel = ["applicant_ref","applicant_name","product_code","outcome",
                         "risk_class","face_amount","approved_premium","decision_date","source"]
@@ -1179,18 +1207,36 @@ def extract_to_file(body: dict, current: CurrentUser):
         cur = conn.cursor()
         cur.execute(f"""
             SELECT {', '.join(cols_sel)}
-            FROM policy_admin_queue WHERE status='UNPROCESSED'
+            FROM policy_admin_queue
+            WHERE status='UNPROCESSED' AND tenant_id=%s
             ORDER BY created_at DESC LIMIT 10000
-        """)
+        """, (current.tenant_id,))
         rows = cur.fetchall()
 
-        # Mark as processed
-        cur.execute("UPDATE policy_admin_queue SET status='PROCESSED', processed_at=now() WHERE status='UNPROCESSED'")
-        conn.commit()
         cur.close()
+        # Download generation is not an acknowledgement from the policy system.
+        # Keep records pending until an explicit downstream delivery succeeds.
+        if file_format not in {"csv", "excel"}:
+            raise HTTPException(400, "Unsupported export format")
+        if not isinstance(delim, str) or len(delim) != 1 or delim in "\r\n":
+            raise HTTPException(400, "CSV delimiter must be one non-newline character")
+        import re
+        fn_prefix = re.sub(r"[^A-Za-z0-9_-]", "_", str(fn_prefix))[:80] or "policy_admin"
+        if not isinstance(field_map, dict):
+            field_map = {}
 
+        def cell(value):
+            if value is None:
+                return ""
+            # Prevent spreadsheet formula execution from applicant-controlled text.
+            if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
+                return "'" + value
+            return str(value)
+
+        values = [[cell(row.get(c)) for c in cols_sel] if hasattr(row, "keys")
+                  else [cell(v) for v in row] for row in rows]
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        headers_out = [field_map.get(c, c) for c in cols_sel]
+        headers_out = [cell(field_map.get(c, c)) for c in cols_sel]
 
         if file_format == "excel":
             try:
@@ -1198,8 +1244,8 @@ def extract_to_file(body: dict, current: CurrentUser):
                 wb = openpyxl.Workbook()
                 ws = wb.active
                 ws.append(headers_out)
-                for row in rows:
-                    ws.append([str(v) if v is not None else "" for v in row])
+                for row in values:
+                    ws.append(row)
                 buf = io.BytesIO()
                 wb.save(buf)
                 buf.seek(0)
@@ -1212,8 +1258,8 @@ def extract_to_file(body: dict, current: CurrentUser):
             buf = io.StringIO()
             writer = csv.writer(buf, delimiter=delim)
             writer.writerow(headers_out)
-            for row in rows:
-                writer.writerow([str(v) if v is not None else "" for v in row])
+            for row in values:
+                writer.writerow(row)
             buf.seek(0)
             filename = f"{fn_prefix}_{ts}.csv"
             return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
@@ -1378,7 +1424,7 @@ def generate_letter(
     return HTMLResponse(content=html, status_code=200)
 
 
-@router.get("/notification-config")
+@router.get("/notification-config", dependencies=_PLATFORM_ADMIN)
 def get_notification_config(current: CurrentUser):
     from database import get_conn, release_conn
     conn = get_conn()
@@ -1394,7 +1440,7 @@ def get_notification_config(current: CurrentUser):
         release_conn(conn)
 
 
-@router.post("/notification-config")
+@router.post("/notification-config", dependencies=_PLATFORM_ADMIN)
 def save_notification_config(body: dict, current: CurrentUser):
     if current.role not in ("admin","super_admin"):
         from fastapi import HTTPException
@@ -1416,7 +1462,7 @@ def save_notification_config(body: dict, current: CurrentUser):
         release_conn(conn)
 
 
-@router.get("/notification-log")
+@router.get("/notification-log", dependencies=_PLATFORM_ADMIN)
 def get_notification_log(current: CurrentUser, limit: int = 20):
     from database import get_conn, release_conn
     conn = get_conn()

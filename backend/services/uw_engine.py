@@ -26,6 +26,7 @@ Falls back to system defaults if table row is missing.
 from __future__ import annotations
 
 import logging
+import json
 from datetime import datetime, timezone
 from typing import Any
 
@@ -37,11 +38,43 @@ DEFAULT_REFER_THRESHOLD   = 150
 DEFAULT_DECLINE_THRESHOLD = 200
 
 
+class UnderwritingConfigurationError(RuntimeError):
+    """Raised when a production evaluation cannot establish its configuration."""
+
+
+def _configuration_referral(product_code: str, applicant_ref: str, reason: str,
+                            benefit_detail: dict | None = None,
+                            benefit_amount: float | None = None) -> dict:
+    return {
+        "outcome": "REFERRED",
+        "risk_class": "CONFIGURATION_ERROR",
+        "net_debit_points": 0,
+        "total_debits": 0,
+        "total_credits": 0,
+        "rules_fired": [{"rule_id": "CONFIGURATION", "rule_name": reason, "hard_stop": False}],
+        "is_stp": False,
+        "pathway": "CONFIGURATION_ERROR",
+        "adverse_action_text": "Manual review required because underwriting configuration could not be verified.",
+        "configuration_error": reason,
+        "product_code": product_code,
+        "application_id": applicant_ref,
+        "rules_version": "configuration-unavailable",
+        "approved_premium": None,
+        "premium_detail": None,
+        "benefit_amount": benefit_amount,
+        "benefit_detail": benefit_detail,
+    }
+
+
 def _get_thresholds(product_code: str, tenant_id=None) -> dict:
+    conn = None
     try:
         from database import get_conn, release_conn
         conn = get_conn()
         cur = conn.cursor()
+        row = None
+
+        # Priority 1: product_decision_thresholds with tenant_id
         if tenant_id:
             cur.execute(
                 "SELECT stp_threshold, refer_threshold, decline_threshold "
@@ -50,23 +83,57 @@ def _get_thresholds(product_code: str, tenant_id=None) -> dict:
                 "ORDER BY created_at DESC LIMIT 1",
                 (product_code, tenant_id),
             )
-        else:
+            row = cur.fetchone()
+
+        # Priority 2: products table with tenant_id
+        if not row and tenant_id:
+            cur.execute(
+                "SELECT stp_threshold, refer_threshold, decline_threshold "
+                "FROM products "
+                "WHERE product_code=%s AND tenant_id=%s::uuid AND is_active=true "
+                "LIMIT 1",
+                (product_code, tenant_id),
+            )
+            row = cur.fetchone()
+
+        # Priority 3: product_decision_thresholds without tenant_id (system default for product)
+        if not row:
             cur.execute(
                 "SELECT stp_threshold, refer_threshold, decline_threshold "
                 "FROM product_decision_thresholds "
                 "WHERE product_code=%s ORDER BY created_at DESC LIMIT 1",
                 (product_code,),
             )
-        row = cur.fetchone()
+            row = cur.fetchone()
+
+        # Priority 4: products table without tenant_id (system default for product)
+        if not row:
+            cur.execute(
+                "SELECT stp_threshold, refer_threshold, decline_threshold "
+                "FROM products "
+                "WHERE product_code=%s AND is_active=true LIMIT 1",
+                (product_code,),
+            )
+            row = cur.fetchone()
+
         cur.close()
-        release_conn(conn)
         if row:
             d = dict(row) if hasattr(row, "keys") else dict(
                 zip(["stp_threshold", "refer_threshold", "decline_threshold"], row)
             )
+            values = [d[k] for k in ("stp_threshold", "refer_threshold", "decline_threshold")]
+            import math
+            if not all(v is not None and math.isfinite(float(v)) for v in values) or not (0 <= values[0] <= values[1] <= values[2]):
+                return {"_configuration_error": "Decision thresholds are invalid"}
             return d
     except Exception as exc:
         logger.warning("Could not load thresholds from DB", exc_info=exc)
+        # Fall through to system defaults on DB error
+    finally:
+        if conn is not None:
+            release_conn(conn)
+
+    # Fallback: system-wide defaults (used when no product-specific config exists)
     return {
         "stp_threshold":     DEFAULT_STP_THRESHOLD,
         "refer_threshold":   DEFAULT_REFER_THRESHOLD,
@@ -82,35 +149,102 @@ def _get_product(product_code: str, tenant_id=None) -> dict:
     # Tenant-scoped (V042): when a tenant is present the lookup is restricted
     # to that tenant's catalog; the tenant-less path is only hit by internal
     # system evaluations that carry no tenant context.
+    # Priority: tenant-specific > system default (no tenant_id)
+    conn = None
     try:
         from database import get_conn, release_conn
         conn = get_conn()
         cur = conn.cursor()
+        row = None
+
+        base_cols = "min_age, max_age, min_face_amount AS min_face, max_face_amount AS max_face, is_guaranteed_issue AS is_gi"
+
+        # Priority 1: tenant-specific product
         if tenant_id:
-            cur.execute(
-                "SELECT min_age, max_age, min_face_amount AS min_face, "
-                "max_face_amount AS max_face, is_guaranteed_issue AS is_gi "
-                "FROM products WHERE product_code=%s AND tenant_id=%s::uuid "
-                "AND is_active=true LIMIT 1",
-                (product_code, tenant_id),
-            )
-        else:
-            cur.execute(
-                "SELECT min_age, max_age, min_face_amount AS min_face, "
-                "max_face_amount AS max_face, is_guaranteed_issue AS is_gi "
-                "FROM products WHERE product_code=%s AND is_active=true LIMIT 1",
-                (product_code,),
-            )
-        row = cur.fetchone()
+            try:
+                cur.execute(
+                    f"SELECT {base_cols}, available_terms "
+                    "FROM products WHERE product_code=%s AND tenant_id=%s::uuid AND is_active=true LIMIT 1",
+                    (product_code, tenant_id),
+                )
+            except Exception:
+                conn.rollback()
+                cur.execute(
+                    f"SELECT {base_cols} "
+                    "FROM products WHERE product_code=%s AND tenant_id=%s::uuid AND is_active=true LIMIT 1",
+                    (product_code, tenant_id),
+                )
+            row = cur.fetchone()
+
+        # Priority 2: system default product (no tenant_id)
+        if not row:
+            try:
+                cur.execute(
+                    f"SELECT {base_cols}, available_terms "
+                    "FROM products WHERE product_code=%s AND is_active=true LIMIT 1",
+                    (product_code,),
+                )
+            except Exception:
+                conn.rollback()
+                cur.execute(
+                    f"SELECT {base_cols} "
+                    "FROM products WHERE product_code=%s AND is_active=true LIMIT 1",
+                    (product_code,),
+                )
+            row = cur.fetchone()
+
         cur.close()
-        release_conn(conn)
         if row:
             return dict(row) if hasattr(row, "keys") else dict(
-                zip(["min_age","max_age","min_face","max_face","is_gi"], row)
+                zip(["min_age","max_age","min_face","max_face","available_terms","is_gi"], row)
             )
     except Exception as exc:
         logger.warning("Could not load product from DB", exc_info=exc)
-    return {"min_age": 18, "max_age": 70, "min_face": 0, "max_face": 0, "is_gi": False}
+        # Fall through to system defaults on DB error
+    finally:
+        if conn is not None:
+            release_conn(conn)
+
+    # Fallback: system-wide defaults (used when no product-specific config exists)
+    return {
+        "min_age": 18, "max_age": 70, "min_face": 0, "max_face": 0,
+        "available_terms": None, "is_gi": False,
+    }
+
+
+def _available_terms(raw) -> list[int]:
+    """Normalize the legacy TEXT product term list into integer years."""
+    if raw is None or raw == "":
+        return []
+    values = raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        # Some older imports stored a PostgreSQL-array representation in the
+        # TEXT column: '{}' or '{1,5,20}'. Handle it before JSON parsing so an
+        # empty array never becomes an accidental default term in the UI.
+        if text.startswith("{") and text.endswith("}"):
+            text = text[1:-1].strip()
+            if not text:
+                return []
+            values = text.split(",")
+        else:
+            values = text
+    if isinstance(values, str):
+        try:
+            values = json.loads(values)
+        except (TypeError, ValueError):
+            values = values.split(",")
+    if not isinstance(values, (list, tuple, set)):
+        values = [values]
+    terms = []
+    for value in values:
+        try:
+            term = int(float(value))
+        except (TypeError, ValueError):
+            continue
+        if term > 0:
+            terms.append(term)
+    return sorted(set(terms))
 
 
 # ── Helper: safe nested get ───────────────────────────────────────────────────
@@ -374,7 +508,8 @@ def _band_match(ranges, value) -> dict | None:
 def _load_standards(tenant_id, product_code) -> list[dict]:
     """Load effective standards for (tenant, product) — most-specific scope
     wins per standard_code; falls back to the built-in catalogue when the DB
-    is unavailable or has no rows (pure unit path)."""
+    has no overrides. A tenant DB failure must not silently ignore its rules."""
+    conn = None
     try:
         from database import get_conn, release_conn
         conn = get_conn()
@@ -405,11 +540,15 @@ def _load_standards(tenant_id, product_code) -> list[dict]:
         """, (tenant_id, product_code))
         rows = cur.fetchall()
         cur.close()
-        release_conn(conn)
         if rows:
             return _merge_standards(rows)
     except Exception as exc:
-        logger.warning("Could not load medical standards from DB — using built-ins", exc_info=exc)
+        logger.warning("Could not load medical standards from DB", exc_info=exc)
+        if tenant_id:
+            raise UnderwritingConfigurationError("Medical standards are unavailable") from exc
+    finally:
+        if conn is not None:
+            release_conn(conn)
     return _BUILTIN_STANDARDS
 
 
@@ -477,13 +616,32 @@ def _assemble_standard(first, rows) -> dict:
 def _build_context(payload: dict) -> dict:
     """Flatten the applicant payload into the flat context the standard
     conditions/ranges evaluate against, plus derived fields."""
+    from services.formula_context import build_formula_context
+
     ctx: dict[str, Any] = {}
     for k in ("age", "gender", "face_amount", "occupation_class", "tobacco_status",
-              "depression_history", "depression_hospitalized", "epilepsy", "copd",
+              "tobacco_quit_years", "depression_history", "depression_hospitalized", "epilepsy", "copd",
+              "hiv_positive", "cirrhosis", "stroke_history", "kidney_disease",
               "hazardous_activity", "hazard_types", "a1c", "diabetes_type",
-              "heart_condition", "heart_event_years_ago"):
+              "heart_condition", "heart_event_years_ago", "alcohol_drinks_week",
+               "systolic_bp", "diastolic_bp"):
         if payload.get(k) is not None:
             ctx[k] = payload[k]
+
+    blood_pressure = payload.get("blood_pressure") or {}
+    for source, target in (("systolic", "systolic_bp"), ("diastolic", "diastolic_bp")):
+        if ctx.get(target) is None and blood_pressure.get(source) is not None:
+            ctx[target] = blood_pressure[source]
+
+    # Keep formula context derivations aligned with the underwriting context.
+    # Only non-null values are copied; missing inputs remain unavailable.
+    canonical = build_formula_context(payload)
+    for key in (
+        "bmi", "existing_coverage", "total_coverage", "coverage_multiple",
+        "systolic_bp", "diastolic_bp", "a1c",
+    ):
+        if canonical.get(key) is not None:
+            ctx[key] = canonical[key]
 
     build = payload.get("build") or {}
     h = float(build.get("height_inches") or payload.get("height_inches") or 0)
@@ -503,13 +661,14 @@ def _build_context(payload: dict) -> dict:
             ctx[f"family_history.{k}"] = v
 
     labs = payload.get("lab_values") or {}
-    for k in ("total_cholesterol", "hdl", "ldl"):
+    for k in ("total_cholesterol", "hdl", "ldl", "egfr"):
         if labs.get(k) is not None:
             ctx[k] = labs[k]
 
     age = int(payload.get("age", 0))
     # Defaults mirroring the legacy engine
-    ctx.setdefault("tobacco_quit_years", 0)
+    if ctx.get("tobacco_quit_years") is None:
+        ctx["tobacco_quit_years"] = 0
     ctx.setdefault("a1c", 7.0)
     if ctx.get("diabetes_type") == "TYPE2":
         dx_age = int(payload.get("diabetes_dx_age") or age)
@@ -532,6 +691,63 @@ def _build_context(payload: dict) -> dict:
     return ctx
 
 
+def _log_configuration_error(
+    conn,
+    tenant_id: str,
+    actor: str,
+    product_code: str,
+    applicant_ref: str,
+    error_code: str,
+    error_message: str,
+    metadata: dict | None = None,
+):
+    """Log a configuration error to audit_trail for traceability."""
+    import uuid
+    from datetime import datetime, timezone
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO audit_trail (
+                event_id, occurred_at, event_category, event_type,
+                actor_username, tenant_id, entity_type, entity_ref,
+                event_metadata, outcome, failure_reason, source
+            ) VALUES (
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+            )
+            """,
+            (
+                str(uuid.uuid4()),
+                datetime.now(timezone.utc),
+                "CONFIGURATION",
+                "PREMIUM_FORMULA_ERROR",
+                actor,
+                tenant_id,
+                "PRODUCT",
+                product_code,
+                __import__("json").dumps({
+                    "error_code": error_code,
+                    "error_message": error_message,
+                    "applicant_ref": applicant_ref,
+                    "product_code": product_code,
+                    **(metadata or {}),
+                }),
+                "FAILURE",
+                error_message,
+                "SYSTEM",
+            ),
+        )
+        conn.commit()
+        cur.close()
+    except Exception as e:
+        # Don't let audit logging failure break the main flow
+        logger.warning(f"Configuration error audit logging failed: {e}")
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+
+
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 def run_evaluation(payload: dict, actor: str, tenant_id: str | None) -> dict:
@@ -542,11 +758,82 @@ def run_evaluation(payload: dict, actor: str, tenant_id: str | None) -> dict:
     product_code = payload.get("product_code", "")
     age          = int(payload.get("age", 0))
     face_amount  = float(payload.get("face_amount", 0))
+    submitted_face_amount = face_amount
     gender       = payload.get("gender", "MALE")
     applicant_ref= payload.get("applicant_ref", "APP")
 
     thresholds = _get_thresholds(product_code, tenant_id)
     product    = _get_product(product_code, tenant_id)
+
+    for config in (thresholds, product):
+        if config.get("_configuration_error"):
+            return _configuration_referral(product_code, applicant_ref, config["_configuration_error"])
+
+    # ── Benefit amount calculation ────────────────────────────────────────────
+    # A product-scoped BENEFIT formula can derive the face amount from inputs
+    # such as annual salary, scheme member count, a reference table, or a
+    # carrier-approved combination of those values. An explicitly entered face
+    # amount is authoritative; formulas fill only a missing/zero face amount.
+    # This prevents a configured benefit formula from silently replacing a
+    # user's valid sum assured with a lower derived amount.
+    benefit_amount = face_amount
+    benefit_detail = None
+    if submitted_face_amount <= 0:
+        try:
+            from database import get_conn, release_conn
+            from services.premium_engine import PremiumEngine
+            benefit_conn = get_conn()
+            try:
+                benefit_result = PremiumEngine(benefit_conn, tenant_id=tenant_id).calculate(
+                    product_code=product_code,
+                    applicant=payload,
+                    uw_result={},
+                    mode="ANNUAL",
+                    formula_type="BENEFIT",
+                )
+            finally:
+                release_conn(benefit_conn)
+
+            # Require the typed result marker as well as formula_found. This keeps
+            # compatibility with older/mocked premium calculators that return a
+            # generic formula-shaped response for every requested type.
+            if (benefit_result.get("formula_type") == "BENEFIT"
+                    and benefit_result.get("formula_found")):
+                benefit_detail = {
+                    "formula_name": benefit_result.get("formula_name"),
+                    "formula_type": "BENEFIT",
+                    "steps": benefit_result.get("steps_executed", []),
+                }
+                if benefit_result.get("error"):
+                    benefit_detail["error"] = benefit_result["error"]
+                    return _configuration_referral(
+                        product_code, applicant_ref,
+                        f"Benefit formula failed: {benefit_result['error']}",
+                        benefit_detail=benefit_detail,
+                    )
+                benefit_amount = benefit_result.get("benefit_amount")
+                if benefit_amount is None:
+                    return _configuration_referral(
+                        product_code, applicant_ref,
+                        "Benefit formula returned no amount",
+                        benefit_detail=benefit_detail,
+                    )
+                benefit_amount = float(benefit_amount)
+                import math
+                if not math.isfinite(benefit_amount) or benefit_amount < 0:
+                    return _configuration_referral(
+                        product_code, applicant_ref,
+                        "Benefit formula returned an invalid amount",
+                        benefit_detail=benefit_detail,
+                    )
+                benefit_detail["benefit_amount"] = benefit_amount
+                payload["face_amount"] = benefit_amount
+                face_amount = benefit_amount
+        except Exception as exc:
+            # A missing formula is an optional compatibility path for existing
+            # products. Once a formula is found, PremiumEngine reports its own
+            # formula/step error and the branch above refers the case safely.
+            logger.warning("Benefit formula lookup failed for %s: %s", product_code, exc)
 
     debits:  int = 0
     credits: int = 0
@@ -602,17 +889,57 @@ def run_evaluation(payload: dict, actor: str, tenant_id: str | None) -> dict:
 
     min_age = product.get("min_age") or 18
     max_age = product.get("max_age") or 70
+    min_face = product.get("min_face") or 0
+    max_face = product.get("max_face") or 0
     if age < min_age or age > max_age:
         return _hard_decline(
             f"Age {age} outside product eligibility range {min_age}–{max_age}",
             applicant_ref, rules_fired,
         )
+    if min_face and face_amount < min_face:
+        return _hard_decline(
+            f"Face amount {face_amount:g} below product minimum {min_face:g}",
+            applicant_ref, rules_fired,
+            face_amount=face_amount,
+            submitted_face_amount=submitted_face_amount,
+            benefit_amount=benefit_amount,
+            benefit_detail=benefit_detail,
+        )
+    if max_face and face_amount > max_face:
+        return _hard_decline(
+            f"Face amount {face_amount:g} above product maximum {max_face:g}",
+            applicant_ref, rules_fired,
+            face_amount=face_amount,
+            submitted_face_amount=submitted_face_amount,
+            benefit_amount=benefit_amount,
+            benefit_detail=benefit_detail,
+        )
+    allowed_terms = _available_terms(product.get("available_terms"))
+    coverage_term = payload.get("coverage_term_yrs") or payload.get("term_yrs")
+    if allowed_terms and coverage_term is not None:
+        try:
+            requested_term = int(float(coverage_term))
+        except (TypeError, ValueError):
+            requested_term = 0
+        if requested_term not in allowed_terms:
+            return _hard_decline(
+                f"Coverage term {requested_term:g} years is not available for this product "
+                f"(allowed: {', '.join(str(term) for term in allowed_terms)} years)",
+                applicant_ref, rules_fired,
+                face_amount=face_amount,
+                submitted_face_amount=submitted_face_amount,
+                benefit_amount=benefit_amount,
+                benefit_detail=benefit_detail,
+            )
 
     # ── Data-driven standards (R001–R080 from uw_medical_standard / V034) ────
     # The catalogue is loaded per (tenant, product) with system fallback; the
     # built-in defaults mirror the seed so pure-unit runs behave identically.
 
-    standards = _load_standards(tenant_id, product_code)
+    try:
+        standards = _load_standards(tenant_id, product_code)
+    except UnderwritingConfigurationError as exc:
+        return _configuration_referral(product_code, applicant_ref, str(exc))
     ctx = _build_context(payload)
 
     for std in standards:
@@ -701,7 +1028,7 @@ def run_evaluation(payload: dict, actor: str, tenant_id: str | None) -> dict:
             from services.premium_engine import PremiumEngine
             prem_conn = get_conn()
             try:
-                engine = PremiumEngine(prem_conn)
+                engine = PremiumEngine(prem_conn, tenant_id=tenant_id)
                 prem = engine.calculate(
                     product_code = payload.get('product_code'),
                     applicant    = payload,
@@ -725,13 +1052,32 @@ def run_evaluation(payload: dict, actor: str, tenant_id: str | None) -> dict:
                         'formula_name':        prem.get('formula_name'),
                     }
                 else:
-                    premium_detail = {'error': prem.get('error', 'Formula not found')}
+                    # Log configuration error: missing or failed formula
+                    error_msg = prem.get('error', 'Formula not found')
+                    premium_detail = {'error': error_msg}
+                    # Record in audit trail for traceability
+                    try:
+                        _log_configuration_error(
+                            prem_conn, tenant_id, actor,
+                            product_code, applicant_ref,
+                            'MISSING_BASE_PREMIUM_FORMULA',
+                            error_msg,
+                            {'formula_type': 'BASE_PREMIUM', 'premium_detail': premium_detail}
+                        )
+                    except Exception as log_err:
+                        logger.warning(f"Failed to log configuration error: {log_err}")
             finally:
                 release_conn(prem_conn)
         except Exception as e:
             import logging
             logging.getLogger(__name__).warning(f'Premium calc failed: {e}', exc_info=True)
             premium_detail = {'error': str(e)}
+
+    if premium_detail and premium_detail.get("error"):
+        # An approval with an unpriced/failed quote must not enter STP delivery.
+        outcome, is_stp, pathway = "REFERRED", False, "PREMIUM_ERROR"
+        rules_fired.append({"rule_id": "PREMIUM_ERROR", "rule_name": "Premium calculation requires review",
+                            "category": "CONFIGURATION_ERROR", "debit_points": 0})
 
     now = datetime.now(timezone.utc).isoformat()
 
@@ -747,15 +1093,27 @@ def run_evaluation(payload: dict, actor: str, tenant_id: str | None) -> dict:
         "adverse_action_text": adverse,
         "product_code":      product_code,
         "face_amount":       face_amount,
+        "submitted_face_amount": submitted_face_amount,
         "application_id":    applicant_ref,
         "evaluated_at":      now,
         "rules_version":     "engine-2.0",
         "approved_premium":  approved_premium,
         "premium_detail":    premium_detail,
+        "benefit_amount":     benefit_amount,
+        "benefit_detail":     benefit_detail,
     }
 
 
-def _hard_decline(reason: str, applicant_ref: str, rules_fired: list) -> dict:
+def _hard_decline(
+    reason: str,
+    applicant_ref: str,
+    rules_fired: list,
+    *,
+    face_amount: float | None = None,
+    submitted_face_amount: float | None = None,
+    benefit_amount: float | None = None,
+    benefit_detail: dict | None = None,
+) -> dict:
     rules_fired.append({
         "rule_id": "HARD_STOP", "rule_name": reason,
         "debit_points": 999, "category": "HARD_STOP",
@@ -772,10 +1130,14 @@ def _hard_decline(reason: str, applicant_ref: str, rules_fired: list) -> dict:
         "pathway":           "INSTANT_DECLINE",
         "adverse_action_text": reason,
         "application_id":    applicant_ref,
+        "face_amount":       face_amount,
+        "submitted_face_amount": submitted_face_amount,
         "evaluated_at":      datetime.now(timezone.utc).isoformat(),
         "rules_version":     "engine-2.0",
         "approved_premium":  None,
         "premium_detail":    None,
+        "benefit_amount":    benefit_amount,
+        "benefit_detail":    benefit_detail,
     }
 
 

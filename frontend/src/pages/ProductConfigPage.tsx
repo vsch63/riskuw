@@ -164,7 +164,21 @@ function RulesTab({ code, prod }: { code: string; prod?: Product }) {
       render:(v:number, r:Rule) => r.flat_extra_override_active && v != null
         ? <Tag color="gold" style={{ fontFamily:'var(--font-mono, monospace)' }}>₹{v}/₹1k</Tag>
         : <span style={{ color:'#6b7280', fontSize:11 }}>default</span> },
+    { title:'Action', width:70,
+      render:(_v:boolean, r:Rule) => (
+        <Popconfirm title="Remove this rule from product?" okText="Remove" cancelText="Cancel" onConfirm={() => removeRule(r.rule_id)}>
+          <Button size="small" danger icon={<DeleteOutlined/>} />
+        </Popconfirm>
+      ) },
   ]
+
+  const removeRule = async (ruleId: string) => {
+    try {
+      await api.delete(`/products/${code}/rules/${ruleId}`)
+      setRules(prev => prev.filter(r => r.rule_id !== ruleId))
+      message.success(`Rule ${ruleId} removed`)
+    } catch { message.error('Failed to remove rule') }
+  }
 
   return (
     <div>
@@ -1067,7 +1081,7 @@ export default function ProductConfigPage() {
     },
     {
       key: 'premium-formula',
-      label: '💰 Premium Formula',
+       label: '💰 Premium & Benefit Formula',
       children: selected ? <PremiumFormulaTab code={selected}/> : null,
     },
     {
@@ -1112,5 +1126,4 @@ export default function ProductConfigPage() {
     </div>
   )
 }
-
 

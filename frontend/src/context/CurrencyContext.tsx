@@ -33,6 +33,8 @@ const CurrencyContext = createContext<CurrencyContextValue>({
 // Locale map for number formatting per currency
 const LOCALE_MAP: Record<string, string> = {
   INR: 'en-IN', AED: 'en-AE', SGD: 'en-SG', GBP: 'en-GB', USD: 'en-US',
+  MZN: 'pt-MZ', ZAR: 'en-ZA', NGN: 'en-NG', KES: 'en-KE', GHS: 'en-GH',
+  EGP: 'ar-EG', MAD: 'ar-MA', TZS: 'sw-TZ', UGX: 'en-UG', RWF: 'en-RW', ETB: 'am-ET',
 }
 
 export function CurrencyProvider({ children }: { children: ReactNode }) {

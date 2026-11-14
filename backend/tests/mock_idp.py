@@ -3,9 +3,9 @@ backend/tests/mock_idp.py
 ──────────────────────────
 In-process mock OpenID Connect provider for SSO tests.
 
-Served as a FastAPI ASGI app. The test fixture boots it with uvicorn on a
-random 127.0.0.1 port and sets BASE_URL to that origin, so the app under test
-reaches it over plain sync HTTP (httpx.ASGITransport is async-only in 0.28).
+Served as a FastAPI ASGI app. The test fixture uses httpx.ASGITransport
+to communicate with the ASGI app directly in-process, avoiding the
+threading/event loop issues with uvicorn.
 
   GET /.well-known/openid-configuration   discovery document
   GET /jwks                               RSA public JWK (kid=test-key-1)
@@ -27,8 +27,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from jose import jwt as jose_jwt
 
-# Tests set BASE_URL to the uvicorn origin once the server is up; every
-# discovery endpoint and ID-token issuer is derived from it.
+# BASE_URL is set by the test fixture to the httpx ASGITransport base URL
 BASE_URL = "http://idp"
 CLIENT_ID = "test-sso-client"
 KID = "test-key-1"

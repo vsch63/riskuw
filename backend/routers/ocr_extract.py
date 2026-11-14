@@ -9,16 +9,85 @@ POST /underwriting/extract-document
 """
 from __future__ import annotations
 import io
+import hashlib
 import os
 import json
 import logging
 import re
+import uuid
+from datetime import datetime, timezone
+from typing import Literal
 from fastapi import APIRouter, UploadFile, File, HTTPException
+from pydantic import BaseModel, Field
 from routers.file_security import validate_upload, sanitise_extracted_fields
+from deps import CurrentUser
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger("uw_platform")
 router = APIRouter()
+
+
+class EvidenceReviewRequest(BaseModel):
+    status: Literal["ACCEPTED", "REJECTED", "REVIEW_REQUIRED"]
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class EvidenceLinkRequest(BaseModel):
+    case_id: str
+
+
+def _persist_evidence_capture(*, current: CurrentUser, applicant_ref: str | None,
+                              filename: str, mime_type: str | None,
+                              file_bytes: bytes, raw_text: str,
+                              extracted: dict, provenance: dict) -> str | None:
+    """Persist extraction provenance without making it a verified decision input."""
+    try:
+        from database import get_conn, release_conn
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+            capture_id = str(uuid.uuid4())
+            cur.execute("""
+                INSERT INTO uw_evidence_capture (
+                    id, tenant_id, applicant_ref, filename, mime_type,
+                    file_sha256, source_text_sha256, char_count,
+                    extraction_engine, extraction_model, status,
+                    extracted_fields, field_provenance, created_by
+                ) VALUES (
+                    %s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s,
+                    'CLAUDE', %s, 'REVIEW_REQUIRED', %s::jsonb, %s::jsonb, %s
+                )
+            """, (
+                capture_id, current.tenant_id, applicant_ref, filename, mime_type,
+                hashlib.sha256(file_bytes).hexdigest(),
+                hashlib.sha256(raw_text.encode("utf-8")).hexdigest(), len(raw_text),
+                "claude-sonnet-4-20250514", json.dumps(extracted, default=str),
+                json.dumps(provenance, default=str), current.username,
+            ))
+            conn.commit()
+            cur.close()
+            return capture_id
+        finally:
+            release_conn(conn)
+    except Exception as exc:
+        # Extraction should remain usable during an upgrade before V053 has
+        # been applied, but the response visibly reports that persistence was
+        # unavailable instead of implying a durable evidence record.
+        logger.error("Evidence provenance persistence failed", exc_info=exc)
+        return None
+
+
+def _field_provenance(extracted: dict) -> dict:
+    return {
+        key: {
+            "source": "DOCUMENT",
+            "engine": "CLAUDE",
+            "model": "claude-sonnet-4-20250514",
+            "confidence": None,
+            "review_required": True,
+        }
+        for key in extracted
+    }
 
 
 # ── Field mapping prompt ──────────────────────────────────────────────────────
@@ -214,7 +283,7 @@ def _post_process(extracted: dict) -> dict:
 
 # ── Batch PDF extraction endpoint ────────────────────────────────────────────
 @router.post("/underwriting/extract-documents-batch")
-async def extract_documents_batch(files: list[UploadFile] = File(...)):
+async def extract_documents_batch(current: CurrentUser, files: list[UploadFile] = File(...)):
     """
     Extract UW fields from multiple uploaded PDFs/images.
     Returns a list of extracted field sets, one per file.
@@ -255,11 +324,13 @@ async def extract_documents_batch(files: list[UploadFile] = File(...)):
             if not raw_text or len(raw_text.strip()) < 20:
                 raise ValueError("Could not extract readable text")
 
-            extracted = _call_claude(raw_text)
+            extracted = sanitise_extracted_fields(_call_claude(raw_text))
             cleaned   = _post_process(extracted)
+            provenance = _field_provenance(cleaned)
 
             result["status"]       = "success"
             result["extracted"]    = cleaned
+            result["provenance"]   = provenance
             result["char_count"]   = len(raw_text)
             result["fields_found"] = len(cleaned)
 
@@ -285,7 +356,7 @@ async def extract_documents_batch(files: list[UploadFile] = File(...)):
 
 # ── Single file endpoint ─────────────────────────────────────────────────────
 @router.post("/underwriting/extract-document")
-async def extract_document(file: UploadFile = File(...)):
+async def extract_document(current: CurrentUser, file: UploadFile = File(...)):
     """
     Extract UW fields from an uploaded proposal form PDF or image.
     Returns structured JSON ready to pre-fill the evaluation form.
@@ -316,10 +387,21 @@ async def extract_document(file: UploadFile = File(...)):
     logger.info(f"Extracted {len(raw_text)} chars from {filename}")
 
     # Send to Claude for field mapping
-    extracted = _call_claude(raw_text)
+    extracted = sanitise_extracted_fields(_call_claude(raw_text))
 
     # Post-process and clean
     result = _post_process(extracted)
+    provenance = _field_provenance(result)
+    extraction_id = _persist_evidence_capture(
+        current=current,
+        applicant_ref=result.get("applicant_ref"),
+        filename=file.filename or "uploaded-document",
+        mime_type=file.content_type,
+        file_bytes=file_bytes,
+        raw_text=raw_text,
+        extracted=result,
+        provenance=provenance,
+    )
 
     # Count extracted fields
     uw_fields = [k for k in result if k not in ("full_name", "date_of_birth", "email", "phone")]
@@ -331,4 +413,103 @@ async def extract_document(file: UploadFile = File(...)):
         "filename":         file.filename,
         "char_count":       len(raw_text),
         "extracted":        result,
+        "extraction_id":    extraction_id,
+        "review_status":    "REVIEW_REQUIRED",
+        "provenance":       provenance,
+        "review_message":   "AI-extracted values must be reviewed before they are used for underwriting.",
     }
+
+
+@router.get("/underwriting/evidence/{capture_id}")
+def get_evidence_capture(capture_id: str, current: CurrentUser):
+    """Return one tenant-scoped extraction record and its provenance."""
+    from database import get_conn, release_conn
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT id, applicant_ref, case_id, filename, mime_type,
+                   file_sha256, source_text_sha256, char_count,
+                   extraction_engine, extraction_model, status,
+                   extracted_fields, field_provenance, review_notes,
+                   reviewed_by, reviewed_at, created_by, created_at
+            FROM uw_evidence_capture
+            WHERE id=%s::uuid AND tenant_id=%s::uuid
+        """, (capture_id, current.tenant_id))
+        row = cur.fetchone()
+        cur.close()
+        if not row:
+            raise HTTPException(status_code=404, detail="Evidence capture not found")
+        return dict(row) if hasattr(row, "keys") else row
+    finally:
+        release_conn(conn)
+
+
+@router.post("/underwriting/evidence/{capture_id}/review")
+def review_evidence_capture(capture_id: str, body: EvidenceReviewRequest,
+                            current: CurrentUser):
+    """Record a human review without mutating the original extraction."""
+    if current.role not in ("underwriter", "senior_underwriter", "admin", "super_admin"):
+        raise HTTPException(status_code=403, detail="Underwriter access required")
+    from database import get_conn, release_conn
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            UPDATE uw_evidence_capture
+            SET status=%s, review_notes=%s, reviewed_by=%s, reviewed_at=now()
+            WHERE id=%s::uuid AND tenant_id=%s::uuid
+            RETURNING id, status, reviewed_by, reviewed_at, review_notes
+        """, (body.status, body.notes, current.username, capture_id, current.tenant_id))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Evidence capture not found")
+        conn.commit()
+        cur.close()
+        return dict(row) if hasattr(row, "keys") else row
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as exc:
+        conn.rollback()
+        logger.error("Evidence review failed", exc_info=exc)
+        raise HTTPException(status_code=500, detail="Evidence review failed") from exc
+    finally:
+        release_conn(conn)
+
+
+@router.post("/underwriting/evidence/{capture_id}/link")
+def link_evidence_capture(capture_id: str, body: EvidenceLinkRequest,
+                          current: CurrentUser):
+    """Attach a reviewed capture to the exact tenant-scoped case UUID."""
+    from database import get_conn, release_conn
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT 1 FROM uw_case WHERE id=%s::uuid AND tenant_id=%s::uuid",
+            (body.case_id, current.tenant_id),
+        )
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Case not found")
+        cur.execute("""
+            UPDATE uw_evidence_capture
+            SET case_id=%s::uuid
+            WHERE id=%s::uuid AND tenant_id=%s::uuid
+            RETURNING id, case_id, status
+        """, (body.case_id, capture_id, current.tenant_id))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Evidence capture not found")
+        conn.commit()
+        cur.close()
+        return dict(row) if hasattr(row, "keys") else row
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as exc:
+        conn.rollback()
+        logger.error("Evidence link failed", exc_info=exc)
+        raise HTTPException(status_code=500, detail="Evidence link failed") from exc
+    finally:
+        release_conn(conn)

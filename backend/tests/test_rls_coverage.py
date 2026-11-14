@@ -117,7 +117,7 @@ def test_rls_blocks_cross_tenant_access():
 
         # ── Test table: applicant_master (V040) ───────────────────────────
         # Insert as tenant A
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         cur.execute("""
             INSERT INTO applicant_master (applicant_ref, full_name, tenant_id)
             VALUES (%s, 'Tenant A Applicant', %s::uuid)
@@ -128,20 +128,20 @@ def test_rls_blocks_cross_tenant_access():
         conn.commit()
 
         # Attempt to read as tenant B - should return 0 rows due to RLS
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_b_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_b_id,))
         cur.execute("SELECT * FROM applicant_master WHERE id = %s", (applicant_a_id,))
         row = cur.fetchone()
         assert row is None, f"RLS FAIL: Tenant B can see Tenant A's applicant_master row: {row}"
 
         # Tenant A can still see their own row
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         cur.execute("SELECT * FROM applicant_master WHERE id = %s", (applicant_a_id,))
         row = cur.fetchone()
         assert row is not None, "RLS FAIL: Tenant A cannot see their own applicant_master row"
         assert row["full_name"] == "Tenant A Applicant"
 
         # ── Test table: policy_admin_queue (V041) ─────────────────────────
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         cur.execute("""
             INSERT INTO policy_admin_queue
                 (applicant_ref, applicant_name, product_code, face_amount, age, gender,
@@ -154,13 +154,13 @@ def test_rls_blocks_cross_tenant_access():
         conn.commit()
 
         # Tenant B should not see tenant A's queue entry
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_b_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_b_id,))
         cur.execute("SELECT * FROM policy_admin_queue WHERE id = %s", (queue_a_id,))
         row = cur.fetchone()
         assert row is None, f"RLS FAIL: Tenant B can see Tenant A's policy_admin_queue row: {row}"
 
         # ── Test table: products (V042) ───────────────────────────────────
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         product_code = f"RLS-PROD-A-{uuid.uuid4().hex[:6]}"
         cur.execute("""
             INSERT INTO products (tenant_id, product_code, product_name, product_type, category,
@@ -173,13 +173,13 @@ def test_rls_blocks_cross_tenant_access():
         """, (tenant_a_id, product_code, f"Product {product_code}"))
         conn.commit()
 
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_b_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_b_id,))
         cur.execute("SELECT * FROM products WHERE product_code = %s", (product_code,))
         row = cur.fetchone()
         assert row is None, f"RLS FAIL: Tenant B can see Tenant A's products row: {row}"
 
         # ── Test table: uw_formula (V025) ─────────────────────────────────
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         formula_name = f"Formula {uuid.uuid4().hex[:6]}"
         cur.execute("""
             INSERT INTO uw_formula (tenant_id, formula_name, formula_type, product_code,
@@ -190,13 +190,13 @@ def test_rls_blocks_cross_tenant_access():
         formula_a_id = cur.fetchone()["id"]
         conn.commit()
 
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_b_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_b_id,))
         cur.execute("SELECT * FROM uw_formula WHERE id = %s", (formula_a_id,))
         row = cur.fetchone()
         assert row is None, f"RLS FAIL: Tenant B can see Tenant A's uw_formula row: {row}"
 
         # ── Test table: medical_documents (V057) ──────────────────────────
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         cur.execute("""
             INSERT INTO medical_documents (tenant_id, applicant_id, document_type, filename,
                                            mime_type, file_sha256, storage_reference,
@@ -209,13 +209,13 @@ def test_rls_blocks_cross_tenant_access():
         doc_a_id = cur.fetchone()["id"]
         conn.commit()
 
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_b_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_b_id,))
         cur.execute("SELECT * FROM medical_documents WHERE id = %s", (doc_a_id,))
         row = cur.fetchone()
         assert row is None, f"RLS FAIL: Tenant B can see Tenant A's medical_documents row: {row}"
 
         # ── Test table: claim_documents (V060/61 - already had RLS) ────────
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         claim_id_a = str(uuid.uuid4())
         policy_id_a = str(uuid.uuid4())
         cur.execute("""
@@ -229,13 +229,13 @@ def test_rls_blocks_cross_tenant_access():
         claim_doc_a_id = cur.fetchone()["id"]
         conn.commit()
 
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_b_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_b_id,))
         cur.execute("SELECT * FROM claim_documents WHERE id = %s", (claim_doc_a_id,))
         row = cur.fetchone()
         assert row is None, f"RLS FAIL: Tenant B can see Tenant A's claim_documents row: {row}"
 
         # ── Test table: batch_jobs (V001 - note: table is batch_jobs not batch_job) ──────
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         cur.execute("""
             INSERT INTO batch_jobs (tenant_id, job_number, job_name, status, dry_run,
                                    submitted_by, submitted_at)
@@ -245,13 +245,13 @@ def test_rls_blocks_cross_tenant_access():
         job_a_id = cur.fetchone()["id"]
         conn.commit()
 
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_b_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_b_id,))
         cur.execute("SELECT * FROM batch_jobs WHERE id = %s", (job_a_id,))
         row = cur.fetchone()
         assert row is None, f"RLS FAIL: Tenant B can see Tenant A's batch_jobs row: {row}"
 
         # ── Test table: uw_submission_idempotency (V052) ──────────────────
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         cur.execute("""
             INSERT INTO uw_submission_idempotency (tenant_id, idempotency_key, request_hash, source)
             VALUES (%s::uuid, %s, %s, 'ONLINE')
@@ -260,13 +260,13 @@ def test_rls_blocks_cross_tenant_access():
         """, (tenant_a_id, f"RLS-IDEM-A-{uuid.uuid4().hex[:6]}", f"hash_{uuid.uuid4().hex[:16]}"))
         conn.commit()
 
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_b_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_b_id,))
         cur.execute("SELECT * FROM uw_submission_idempotency WHERE tenant_id = %s::uuid", (tenant_a_id,))
         rows = cur.fetchall()
         assert len(rows) == 0, f"RLS FAIL: Tenant B can see Tenant A's uw_submission_idempotency rows: {rows}"
 
         # ── Test table: system_config (V001) ──────────────────────────────
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         cur.execute("""
             INSERT INTO system_config (tenant_id, config_key, config_value, config_type, description, updated_by)
             VALUES (%s::uuid, %s, %s, 'string', 'RLS test', 'system')
@@ -275,7 +275,7 @@ def test_rls_blocks_cross_tenant_access():
         """, (tenant_a_id, f"RLS-CFG-A-{uuid.uuid4().hex[:6]}", "tenant-a-value"))
         conn.commit()
 
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_b_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_b_id,))
         cur.execute("SELECT * FROM system_config WHERE config_key = %s AND tenant_id = %s::uuid",
                     (f"RLS-CFG-A-{uuid.uuid4().hex[:6]}", tenant_a_id))
         rows = cur.fetchall()
@@ -302,6 +302,7 @@ def test_rls_all_tables_have_policies():
         cur = conn.cursor()
 
         # Get ALL tables that have UUID tenant_id column from the actual database
+        # Task brief requires RLS on ALL tables with tenant_id column (no exceptions)
         cur.execute("""
             SELECT c.relname
             FROM pg_class c
@@ -412,8 +413,8 @@ def test_rls_sensitive_access_policy():
         cur = conn.cursor()
 
         # Insert a HIGHLY_RESTRICTED claim_document as tenant A (requires sensitive access role)
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
-        cur.execute("SET LOCAL app.current_user_roles = '{\"underwriter\"}'")
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_user_roles = '{\"underwriter\"}'")
         claim_id = str(uuid.uuid4())
         policy_id = str(uuid.uuid4())
         cur.execute("""
@@ -428,7 +429,7 @@ def test_rls_sensitive_access_policy():
         conn.commit()
 
         # Also insert a RESTRICTED one (should be visible without sensitive access)
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
         claim_id2 = str(uuid.uuid4())
         policy_id2 = str(uuid.uuid4())
         storage_key2 = f"key_r_{uuid.uuid4().hex[:6]}"
@@ -444,8 +445,8 @@ def test_rls_sensitive_access_policy():
         conn.commit()
 
         # Test 1: Without sensitive access - should NOT see HIGHLY_RESTRICTED
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
-        cur.execute("SET LOCAL app.current_user_roles = '{\"claims_user\"}'")
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_user_roles = '{\"claims_user\"}'")
         cur.execute("SELECT * FROM claim_documents WHERE id = %s", (hr_doc_id,))
         row = cur.fetchone()
         assert row is None, "User without sensitive access should not see HIGHLY_RESTRICTED"
@@ -457,15 +458,15 @@ def test_rls_sensitive_access_policy():
         assert row["sensitivity_level"] == "RESTRICTED"
 
         # Test 2: WITH sensitive access (underwriter role) - SHOULD see HIGHLY_RESTRICTED
-        cur.execute("SET LOCAL app.current_user_roles = '{\"underwriter\"}'")
+        cur.execute("SET app.current_user_roles = '{\"underwriter\"}'")
         cur.execute("SELECT * FROM claim_documents WHERE id = %s", (hr_doc_id,))
         row = cur.fetchone()
         assert row is not None, "User with sensitive access should see HIGHLY_RESTRICTED"
         assert row["sensitivity_level"] == "HIGHLY_RESTRICTED"
 
         # Same for claim_evidence
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
-        cur.execute("SET LOCAL app.current_user_roles = '{\"underwriter\"}'")
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_user_roles = '{\"underwriter\"}'")
         cur.execute("""
             INSERT INTO claim_evidence (tenant_id, claim_id, document_id, fact_type,
                                         fact_subtype, fact_value, fact_display,
@@ -479,15 +480,15 @@ def test_rls_sensitive_access_policy():
         conn.commit()
 
         # Without sensitive access
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
-        cur.execute("SET LOCAL app.current_user_roles = '{\"claims_user\"}'")
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_user_roles = '{\"claims_user\"}'")
         cur.execute("SELECT * FROM claim_evidence WHERE id = %s", (hr_evidence_id,))
         row = cur.fetchone()
         assert row is None, "User without sensitive access should not see HIGHLY_RESTRICTED evidence"
 
         # With sensitive access
-        cur.execute("SET LOCAL app.current_tenant_id = %s", (tenant_a_id,))
-        cur.execute("SET LOCAL app.current_user_roles = '{\"underwriter\"}'")
+        cur.execute("SET app.current_tenant_id = %s", (tenant_a_id,))
+        cur.execute("SET app.current_user_roles = '{\"underwriter\"}'")
         cur.execute("SELECT * FROM claim_evidence WHERE id = %s", (hr_evidence_id,))
         row = cur.fetchone()
         assert row is not None, "User with sensitive access should see HIGHLY_RESTRICTED evidence"

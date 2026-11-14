@@ -98,6 +98,9 @@ def _persist_decision(body: "EvaluateRequest", result: dict, current) -> str | N
             "raw_result": {k: v for k, v in result.items()
                             if k not in ("rules_fired", "error_codes")},
         }
+        approved_premium = result.get("approved_premium")
+        if approved_premium is None:
+            approved_premium = result.get("premium")
 
         cur.execute(
             """
@@ -130,7 +133,7 @@ def _persist_decision(body: "EvaluateRequest", result: dict, current) -> str | N
                 result.get("total_credit_points", 0) or 0,
                 result.get("net_debit_points", 0) or 0,
                 body.face_amount if status == "APPROVED" else None,
-                result.get("approved_premium") or result.get("premium"),
+                approved_premium,
                 result.get("decline_reason_code"),
                 result.get("adverse_action_text") or result.get("primary_reason"),
                 __import__("json").dumps(findings, default=str),

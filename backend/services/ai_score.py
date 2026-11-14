@@ -18,7 +18,7 @@ from typing import Any
 logger = logging.getLogger("uw_platform")
 
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://dnb_ollama:11434")
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llava-llama3:latest")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b-instruct")
 
 # ── Shared prompt builder ─────────────────────────────────────────────────────
 def _build_prompt(payload: dict) -> str:
@@ -288,6 +288,9 @@ def score_xgboost(payload: dict) -> dict:
         xgb_result = {
             "engine":          "xgboost",
             "risk_tier":       risk_tier,
+            # This is a synthetic-model probability, not calibrated confidence
+            # and not evidence of clinical or underwriting accuracy.
+            "model_probability": round(prob_high_risk, 6),
             "confidence":      round(1 - abs(prob_high_risk - 0.5) * 0.5, 2),
             "risk_score":      risk_score,
             "primary_concerns": concerns[:4],
@@ -375,7 +378,7 @@ def get_ai_score(payload: dict, engine: str = "xgboost", conn=None) -> dict:
     engine = engine.lower().strip()
 
     if engine == "xgboost":
-        return score_xgboost(payload)
+        result = score_xgboost(payload)
 
     elif engine == "claude":
         api_key = ""
@@ -397,14 +400,34 @@ def get_ai_score(payload: dict, engine: str = "xgboost", conn=None) -> dict:
             api_key = os.environ.get("ANTHROPIC_API_KEY", "")
         if not api_key:
             return {"error": "Anthropic API key not configured. Add it in System Config → General → anthropic_api_key"}
-        return score_claude(payload, api_key)
+        result = score_claude(payload, api_key)
 
     elif engine == "ollama":
         model = payload.pop("ollama_model", None) or OLLAMA_MODEL
-        return score_ollama(payload, model)
+        result = score_ollama(payload, model)
 
     else:
         return {"error": f"Unknown engine: {engine}. Use xgboost, claude, or ollama"}
+
+    # The model remains an independent advisory signal. When the completed
+    # rules result is supplied, expose alignment explicitly so callers cannot
+    # mistake an ML recommendation for the authoritative decision.
+    if result.get("error"):
+        return result
+    rules_outcome = str(payload.get("uw_outcome") or "").upper()
+    if rules_outcome:
+        recommendation = str(result.get("recommendation") or "").upper()
+        rules_declined = "DECLINED" in rules_outcome
+        model_declined = recommendation in {"DECLINE", "DECLINED"}
+        result["rules_outcome"] = rules_outcome
+        result["decision_authority"] = "RULES_ENGINE"
+        result["rules_alignment"] = "ALIGNED" if rules_declined == model_declined else "CONFLICT"
+        if rules_declined != model_declined:
+            result["rules_conflict_reason"] = (
+                f"ML recommendation {recommendation or 'UNKNOWN'} differs from "
+                f"the authoritative rules outcome {rules_outcome}."
+            )
+    return result
 
 
 # ── AI Audit Trail ─────────────────────────────────────────────────────────────

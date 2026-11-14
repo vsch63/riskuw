@@ -6,6 +6,7 @@ GET  /audit                — paginated, filtered event list
 GET  /audit/export         — CSV export of matching events
 GET  /audit/{event_id}     — single event detail
 GET  /audit/entity/{id}    — all events for a specific entity
+GET  /audit/integrity      — verify hash-chain integrity (admin only)
 POST /audit/seed           — record a manual login event (first-run helper)
 
 Table: audit_trail
@@ -13,6 +14,7 @@ Table: audit_trail
 from __future__ import annotations
 from datetime import datetime, timedelta, date
 from typing import Optional
+from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -31,9 +33,8 @@ def _get_db():
 
 
 def _bypass_tenant_scope(current: CurrentUser, scope: str) -> bool:
-    """Only admin/super_admin with scope=all may see every tenant's events
-    (compliance/ops view). Everyone else is strictly tenant-scoped."""
-    return scope == "all" and current.role in {"admin", "super_admin"}
+    """Only platform administrators may request a cross-tenant audit view."""
+    return scope == "all" and current.role == "super_admin"
 
 
 # ── Stats ──────────────────────────────────────────────────────────────────────
@@ -283,13 +284,13 @@ def get_entity_timeline(entity_id: str, current: CurrentUser, scope: str = Query
         release(conn)
 
 
-@router.get("/{event_id}")
-def get_event(event_id: str, current: CurrentUser, scope: str = Query("")):
+@router.get("/{event_id:uuid}")
+def get_event(event_id: UUID, current: CurrentUser, scope: str = Query("")):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
         tenant_clause = ""
-        params = [event_id]
+        params = [str(event_id)]
         if not _bypass_tenant_scope(current, scope):
             tenant_clause = " AND tenant_id = %s"
             params.append(current.tenant_id)
@@ -307,6 +308,43 @@ def get_event(event_id: str, current: CurrentUser, scope: str = Query("")):
         d = dict(row)
         d["occurred_at"] = str(d["occurred_at"])[:19]
         return d
+    finally:
+        release(conn)
+
+
+# ── Audit chain integrity ──────────────────────────────────────────────────────
+
+@router.get("/integrity")
+def check_audit_chain_integrity(current: CurrentUser):
+    """Verify the hash-chain integrity of the audit_trail table.
+
+    Verifies row digests and predecessor links across the global chain.
+    Only platform administrators may access these cross-tenant counts.
+    """
+    if current.role != "super_admin":
+        raise HTTPException(403, "Global chain verification requires a platform administrator")
+    conn, release = _get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            WITH chain AS (
+                SELECT a.id, a.prev_hash, a.row_hash,
+                       public.riskuw_audit_hash(COALESCE(a.prev_hash, ''), a) AS expected_hash,
+                       LAG(a.row_hash, 1, '') OVER (ORDER BY a.id) AS expected_prev
+                FROM public.audit_trail a
+            )
+            SELECT COUNT(*) AS total,
+                   COUNT(*) FILTER (
+                       WHERE row_hash=expected_hash
+                         AND COALESCE(prev_hash, '')=expected_prev
+                   ) AS valid
+            FROM chain
+        """)
+        row = cur.fetchone()
+        cur.close()
+        total  = row["total"]
+        valid  = row["valid"]
+        return {"total": total, "valid": valid, "invalid": total - valid, "ok": total == valid}
     finally:
         release(conn)
 

@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from 'react'
-import { Form, Input, Button, Alert, message, Space } from 'antd'
+import { Form, Input, Button, Alert, message, Space, QRCode, Spin } from 'antd'
 import {
   UserOutlined, LockOutlined, SafetyOutlined, ArrowRightOutlined,
   ArrowLeftOutlined, MailOutlined, CheckCircleOutlined,
 } from '@ant-design/icons'
-import { authAPI, ssoAPI } from '../api/client'
+import { authAPI, ssoAPI, apiErrorMessage } from '../api/client'
 import { useAuthStore } from '../context/authStore'
 import type { AuthUser } from '../types'
 
@@ -103,12 +103,12 @@ const GridBg = () => (
   </svg>
 )
 
-/* ─── Stats shown on left panel ────────────────────────────────── */
+/* Capabilities, not unverified performance or accuracy claims. */
 const STATS = [
-  { label: 'Decisions / hour', value: '2,400+' },
-  { label: 'Rules engine accuracy', value: '99.7%' },
-  { label: 'STP rate', value: '68%' },
-  { label: 'Products supported', value: '12+' },
+  { label: 'Underwriting decisions', value: 'Rules-based' },
+  { label: 'Referred cases', value: 'Human review' },
+  { label: 'Pilot evaluation', value: 'Shadow mode' },
+  { label: 'Performance targets', value: 'Pilot-defined' },
 ]
 
 type Step = 'credentials' | 'mfa' | 'forgot' | 'reset_mfa' | 'reset_password' | 'reset_done'
@@ -132,6 +132,8 @@ export default function LoginPage() {
   const [mfaSecret, setMfaSecret] = useState('')
   const [mfaOtpUri, setMfaOtpUri] = useState('')
   const [enrollPhase, setEnrollPhase] = useState<'setup' | 'verify'>('setup')
+  const [enrollLoading, setEnrollLoading] = useState(false)
+  const enrollmentAttempt = useRef(0)
 
   // SSO provider buttons (from /auth/sso/providers — active providers only)
   const [ssoProviders, setSsoProviders] = useState<{ provider_code: string; display_name: string }[]>([])
@@ -160,20 +162,33 @@ export default function LoginPage() {
     }
   }
 
-  /* ── MFA enrollment: fetch secret on mount when enrollment required ── */
-  useEffect(() => {
-    if (step !== 'mfa' || !enrollRequired || mfaSecret) return
-    ;(async () => {
-      try {
-        const res  = await authAPI.setupMFA(mfaUsername, mfaSessionToken)
-        const data = res.data
-        setMfaSecret(data.secret || '')
-        setMfaOtpUri(data.otpauth_uri || '')
-      } catch {
-        setError('Failed to initialize MFA enrollment. Please try again.')
+  /* Fetch once per attempt; mounting effects can run twice in StrictMode and
+     would otherwise replace the pending secret after the first QR is shown. */
+  const initializeEnrollment = async (username: string, sessionToken: string) => {
+    const attempt = ++enrollmentAttempt.current
+    setEnrollLoading(true); setError('')
+    setMfaSecret(''); setMfaOtpUri(''); setEnrollPhase('setup')
+    try {
+      const { data } = await authAPI.setupMFA(username, sessionToken)
+      if (attempt !== enrollmentAttempt.current) return
+      if (!data.secret || !data.otpauth_uri) throw new Error('Authenticator setup is unavailable. Please sign in again.')
+      setMfaSecret(data.secret)
+      setMfaOtpUri(data.otpauth_uri)
+    } catch (error: unknown) {
+      if (attempt === enrollmentAttempt.current) {
+        setError(apiErrorMessage(error, 'Could not prepare authenticator setup. Please retry or sign in again.'))
       }
-    })()
-  }, [step, enrollRequired])
+    } finally {
+      if (attempt === enrollmentAttempt.current) setEnrollLoading(false)
+    }
+  }
+
+  const returnToLogin = () => {
+    enrollmentAttempt.current++
+    clearMFA(); setStep('credentials'); setEnrollRequired(false)
+    setMfaSecret(''); setMfaOtpUri(''); setEnrollPhase('setup'); setEnrollLoading(false)
+    setError('')
+  }
 
   // Read token from URL on mount (for email link clicks)
   useEffect(() => {
@@ -196,12 +211,16 @@ export default function LoginPage() {
       const res  = await authAPI.login(values.username, values.password)
       const data = res.data
       if (data.mfa_required) {
-        setMFAPending(values.username, data.mfa_session_token)
+        const username = data.username ?? values.username
+        setMFAPending(username, data.mfa_session_token)
         setEnrollRequired(!!data.mfa_enrollment_required)
         setEnrollPhase('setup')
         setMfaSecret('')
         setMfaOtpUri('')
         setStep('mfa')
+        if (data.mfa_enrollment_required) {
+          await initializeEnrollment(username, data.mfa_session_token)
+        }
         return
       }
       const user: AuthUser = {
@@ -237,8 +256,8 @@ export default function LoginPage() {
       }
       setUser(user)
       message.success('Authenticated successfully')
-    } catch {
-      setError('Invalid code. Please try again.')
+    } catch (error: unknown) {
+      setError(apiErrorMessage(error, 'Invalid code. Please try again.'))
     } finally {
       setOtpLoading(false)
     }
@@ -260,8 +279,8 @@ export default function LoginPage() {
       }
       setUser(user)
       message.success('MFA enabled — you are signed in')
-    } catch {
-      setError('Invalid code. Please try again.')
+    } catch (error: unknown) {
+      setError(apiErrorMessage(error, 'Invalid code. Please try again.'))
     } finally {
       setOtpLoading(false)
     }
@@ -315,7 +334,11 @@ export default function LoginPage() {
   /* ── shared back button ── */
   const BackBtn = ({ to, label = 'Back to login' }: { to: Step; label?: string }) => (
     <button
-      onClick={() => { clearMFA(); setStep(to); setError(''); setForgotSent(false) }}
+      onClick={() => {
+        if (to === 'credentials') returnToLogin()
+        else { clearMFA(); setStep(to); setError('') }
+        setForgotSent(false)
+      }}
       style={{
         background: 'none', border: 'none', color: 'var(--teal-400)',
         cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6,
@@ -435,7 +458,7 @@ export default function LoginPage() {
           </h2>
           <p style={{ color: 'var(--slate-400)', fontSize: 14, lineHeight: 1.6 }}>
             {enrollRequired
-              ? 'Open your authenticator app and add the account using the secret below'
+              ? 'Your account has not set up an authenticator yet. Complete this one-time setup to sign in.'
               : 'Enter the 6-digit code from your authenticator app'}
           </p>
           <p style={{ marginTop: 8, fontFamily: 'var(--font-mono)', color: 'var(--teal-500)', fontSize: 13 }}>
@@ -443,39 +466,69 @@ export default function LoginPage() {
           </p>
         </div>
 
-        {enrollRequired && mfaSecret && (
+        {enrollRequired && enrollLoading && (
+          <div style={{ textAlign: 'center', margin: '24px 0' }} role="status">
+            <Spin /> <span style={{ color: 'var(--slate-400)', marginLeft: 8 }}>Preparing authenticator setup…</span>
+          </div>
+        )}
+
+        {enrollRequired && mfaSecret && mfaOtpUri && (
           <div style={{ marginBottom: 12, padding: '14px 16px', background: 'rgba(0,212,170,0.05)',
             border: '1px solid rgba(0,212,170,0.15)', borderRadius: 8, fontSize: 13 }}>
             <div style={{ fontWeight: 600, color: 'var(--teal-400)', marginBottom: 4 }}>
-              Your TOTP secret
+              1. Add RiskUW to an authenticator app
             </div>
+            <p style={{ color: 'var(--slate-300)', lineHeight: 1.6 }}>
+              Install Google Authenticator, Microsoft Authenticator, or Authy on your phone.
+              Open the app, choose <strong>Add account</strong>, then <strong>Scan QR code</strong>.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', margin: '16px 0' }}>
+              <QRCode value={mfaOtpUri} size={180} color="#000" bgColor="#fff" />
+            </div>
+            <p style={{ color: 'var(--slate-300)', lineHeight: 1.6 }}>
+              Can't scan? Choose <strong>Enter a setup key</strong>, name the account <strong>RiskUW</strong>,
+              and enter this key with <strong>Time-based</strong> selected:
+            </p>
             <div style={{ fontFamily: 'var(--font-mono)', color: 'var(--white)', marginBottom: 8,
-              fontSize: 14, letterSpacing: '0.05em' }}>
+              fontSize: 14, letterSpacing: '0.05em', overflowWrap: 'anywhere', userSelect: 'all' }}>
               {mfaSecret}
             </div>
-            {mfaOtpUri && (
-              <div>
-                <a href={mfaOtpUri} target="_blank" rel="noreferrer"
-                  style={{ color: 'var(--teal-400)', fontSize: 12 }}>
-                  Open in authenticator app
-                </a>
-              </div>
+            <a href={mfaOtpUri} style={{ color: 'var(--teal-400)', fontSize: 12 }}>
+              Open in authenticator app on this device
+            </a>
+            {enrollPhase === 'setup' && (
+              <Button type="primary" block style={{ marginTop: 20 }} onClick={() => setEnrollPhase('verify')}>
+                I added RiskUW — continue
+              </Button>
             )}
           </div>
         )}
 
         {error && <Alert message={error} type="error" showIcon
           style={{ marginBottom: 8, background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)' }} />}
-        <OTPInput onComplete={(code) => enrollRequired ? handleEnrollOTP(code) : handleOTP(code)} />
+        {enrollRequired && !enrollLoading && !mfaSecret && (
+          <Button block onClick={() => initializeEnrollment(mfaUsername, mfaSessionToken)}>
+            Retry authenticator setup
+          </Button>
+        )}
+        {(!enrollRequired || (mfaSecret && enrollPhase === 'verify')) && (
+          <>
+            {enrollRequired && <p style={{ color: 'var(--slate-300)', textAlign: 'center', marginTop: 24 }}>
+              2. Enter the 6-digit code now shown for RiskUW in your authenticator app.
+              This enables your authenticator and signs you in.
+            </p>}
+            <OTPInput onComplete={(code) => enrollRequired ? handleEnrollOTP(code) : handleOTP(code)} />
+            <p style={{ textAlign: 'center', marginTop: 24, fontSize: 12, color: 'var(--slate-500)' }}>
+              Codes refresh every 30 seconds. If a code expires, use the next one.
+            </p>
+          </>
+        )}
         {otpLoading && <div style={{ textAlign: 'center', color: 'var(--teal-400)', fontSize: 13 }}>
           {enrollRequired ? 'Verifying & activating…' : 'Verifying…'}
         </div>}
-        <p style={{ textAlign: 'center', marginTop: 24, fontSize: 12, color: 'var(--slate-500)' }}>
-          Open Google Authenticator or Authy · codes refresh every 30s
-        </p>
         <div style={{ textAlign: 'center', marginTop: 16 }}>
           <button type="button"
-            onClick={() => { clearMFA(); setStep('credentials'); setEnrollRequired(false); setError('') }}
+            onClick={returnToLogin}
             style={{ background: 'none', border: 'none', color: 'var(--slate-400)', cursor: 'pointer', fontSize: 13 }}>
             Use a different account
           </button>
@@ -738,5 +791,4 @@ export default function LoginPage() {
     </div>
   )
 }
-
 

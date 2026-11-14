@@ -1,0 +1,19 @@
+# Grafana contact points — where alerts go.
+#
+# ops-webhook → a generic HTTP webhook (Slack/Teams/Opsgenie compatible).
+# REQUIRED: replace the placeholder URL with your real endpoint, then
+# `docker compose up -d grafana` (provisioning reloads on container start).
+# You can add additional receivers (email, PagerDuty) the same way.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: ops-webhook
+    receivers:
+      - uid: ops-webhook-recv
+        type: webhook
+        settings:
+          url: https://riskuw.online/ops/alerts
+          httpMethod: POST
+          autoResolve: true
+        disableResolveMessage: false

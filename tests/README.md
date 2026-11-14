@@ -16,7 +16,8 @@ Pytest-based automated test suite covering all functional scenarios.
 | `test_security.py` | 12 | SQL injection, XSS, rate limit, audit, isolation |
 | `test_policy.py` | 9 | Policy number format, sequential, duplicate, list |
 | `test_analytics.py` | 6 | Dashboard, analytics, reinsurance |
-| **Total** | **122** | |
+| `test_bundles.py` | 6 | Rule Bundles CRUD, assign, duplicate rejection, 404, validation, admin enforcement |
+| **Total** | **128** | |
 
 ## Installation
 

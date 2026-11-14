@@ -20,7 +20,9 @@ def download_template(
     standard_headers = [
         "proposal_ref", "benefit_type", "applicant_ref", "product_code", "age", "gender", "state",
         "face_amount", "coverage_term_yrs", "premium_mode", "tobacco_status",
+        "annual_salary", "scheme_member_count", "employer_code",
         "height_inches", "weight_lbs", "systolic_bp", "diastolic_bp",
+        "height_cm", "weight_kg", "bmi", "a1c",
         "diabetes_type", "heart_condition", "annual_income", "existing_coverage",
     ]
 
@@ -41,9 +43,16 @@ def download_template(
         "weight_lbs":       "170",
         "systolic_bp":      "120",
         "diastolic_bp":     "78",
+        "height_cm":        "173",
+        "weight_kg":        "77",
+        "bmi":              "",
+        "a1c":              "",
         "diabetes_type":    "NONE",
         "heart_condition":  "NONE",
         "annual_income":    "800000",
+        "annual_salary":    "800000",
+        "scheme_member_count": "250",
+        "employer_code":    "",
         "existing_coverage":"0",
     }
 
@@ -255,7 +264,8 @@ def _validate_product(cur, product_code: str, tenant_id=None) -> dict | None:
     return dict(row)
 
 
-def _calculate_premium(cur, product_code: str, payload: dict, result: dict) -> dict:
+def _calculate_premium(conn, product_code: str, payload: dict, result: dict,
+                       tenant_id: str) -> dict:
     """
     Calculate premium for an APPROVED case.
     Returns dict with keys:
@@ -263,127 +273,31 @@ def _calculate_premium(cur, product_code: str, payload: dict, result: dict) -> d
       - premium_note: info/warning message string
       - user_label_values: dict of {user_label: value} used in formula
     """
-    out = {"premium": None, "premium_note": "", "user_label_values": {}}
+    from services.premium_engine import PremiumEngine
 
-    # 1. Check if formula exists for this product
-    cur.execute("""
-        SELECT id FROM uw_formula
-        WHERE product_code = %s
-          AND formula_type = 'BASE_PREMIUM'
-          AND is_active = true
-          AND effective_date <= CURRENT_DATE
-          AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
-        ORDER BY effective_date DESC LIMIT 1
-    """, (product_code,))
-    formula_row = cur.fetchone()
-    if not formula_row:
+    calculation = PremiumEngine(conn, tenant_id=tenant_id).calculate(
+        product_code=product_code,
+        applicant=payload,
+        uw_result=result,
+        mode=payload.get("premium_mode") or "ANNUAL",
+        formula_type="BASE_PREMIUM",
+    )
+    out = {
+        "premium": calculation.get("annual_premium"),
+        "premium_note": "",
+        "user_label_values": {
+            step.get("user_label"): payload.get(step.get("user_label"))
+            for step in calculation.get("steps_executed", [])
+            if step.get("parameter") == "USER_LABEL"
+            and step.get("user_label")
+            and payload.get(step.get("user_label")) is not None
+        },
+    }
+    if calculation.get("error"):
+        out["premium"] = None
+        out["premium_note"] = f"Premium not calculated — {calculation['error']}"
+    elif not calculation.get("formula_found"):
         out["premium_note"] = "Premium not calculated — no formula attached to product"
-        return out
-
-    formula_id = dict(formula_row)["id"]
-
-    # 2. Get formula steps ordered by seq_no
-    cur.execute("""
-        SELECT seq_no, operator, factor, parameter_type,
-               user_value, user_label, scale_id, description
-        FROM uw_formula_step
-        WHERE formula_id = %s
-        ORDER BY seq_no
-    """, (formula_id,))
-    steps = [dict(r) for r in cur.fetchall()]
-    if not steps:
-        out["premium_note"] = "Premium not calculated — formula has no steps defined"
-        return out
-
-    # 3. Evaluate steps
-    running = 0.0
-    missing_params = []
-
-    for step in steps:
-        ptype    = step["parameter_type"]
-        operator = step["operator"]
-        factor   = float(step["factor"] or 1)
-
-        # Resolve the step value
-        step_val = None
-
-        if ptype == "USER_VALUE":
-            step_val = float(step["user_value"] or 0)
-
-        elif ptype == "USER_LABEL":
-            label_key = step["user_label"]
-            raw = payload.get(label_key) or payload.get(label_key.lower())
-            if raw in (None, ""):
-                missing_params.append(label_key)
-                continue
-            try:
-                step_val = float(raw)
-                out["user_label_values"][label_key] = step_val
-            except (ValueError, TypeError):
-                missing_params.append(label_key)
-                continue
-
-        elif ptype in ("SUM_ASSURED", "FACE_AMOUNT"):
-            step_val = float(payload.get("face_amount") or 0)
-
-        elif ptype == "AGE":
-            step_val = float(payload.get("age") or 0)
-
-        elif ptype == "ANNUAL_INCOME":
-            step_val = float(payload.get("annual_income") or 0)
-
-        elif ptype == "POLICY_TERM":
-            step_val = float(payload.get("coverage_term_yrs") or 0)
-
-        elif ptype == "DEBIT_POINTS":
-            step_val = float(result.get("net_debit_points") or 0)
-
-        elif ptype == "PREVIOUS_RESULT":
-            step_val = running
-
-        elif ptype == "RATE_SCALE":
-            # Rate scale lookup — use scale_id to get rate for age/term
-            scale_id = step.get("scale_id")
-            if not scale_id:
-                missing_params.append(f"rate_scale(step {step['seq_no']})")
-                continue
-            try:
-                age  = int(payload.get("age") or 0)
-                term = int(payload.get("coverage_term_yrs") or 0)
-                cur.execute("""
-                    SELECT rate FROM uw_rate_scale
-                    WHERE id = %s AND age = %s AND term = %s
-                    LIMIT 1
-                """, (scale_id, age, term))
-                rate_row = cur.fetchone()
-                if rate_row:
-                    step_val = float(dict(rate_row)["rate"])
-                else:
-                    missing_params.append(f"rate_scale(age={age},term={term})")
-                    continue
-            except Exception:
-                missing_params.append(f"rate_scale(step {step['seq_no']})")
-                continue
-        else:
-            continue  # Unknown parameter type — skip
-
-        # Apply operator
-        val = step_val * factor
-        if operator == "+":   running += val
-        elif operator == "-": running -= val
-        elif operator == "*": running *= val
-        elif operator == "/" and val != 0: running /= val
-        elif operator == "%": running += running * (val / 100)
-
-    # 4. Build result
-    if missing_params:
-        out["premium_note"] = (
-            f"Premium not calculated — missing parameters: {', '.join(missing_params)}"
-        )
-    else:
-        out["premium"] = round(running, 2)
-        out["premium_note"] = ""
-
     return out
 
 
@@ -631,7 +545,7 @@ def _fallback_process(job_id, file_bytes, filename, dry_run,
                 premium      = None
                 premium_note = "DRY RUN — premium not calculated" if dry_run else ""
                 if not dry_run and "APPROVED" in outcome:
-                    prem_result  = _calculate_premium(cur, product_code, payload, result)
+                    prem_result  = _calculate_premium(conn, product_code, payload, result, tenant_id)
                     premium      = prem_result["premium"]
                     premium_note = prem_result["premium_note"]
 
@@ -1118,4 +1032,3 @@ def update_schedule(sid: int, body: dict, current: CurrentUser):
         return {"message": "Schedule updated"}
     finally:
         release(conn)
-

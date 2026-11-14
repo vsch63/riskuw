@@ -16,6 +16,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from deps import CurrentUser
+from services.case_access import require_case_access, require_assignee, require_underwriter
 
 router = APIRouter(prefix="/queue", tags=["queue"])
 
@@ -53,7 +54,7 @@ def list_queue(
             SELECT id, applicant_ref, applicant_name, product_code,
                    face_amount, age, gender, outcome, risk_class,
                    net_debit_points, approved_premium, status,
-                   decision_date AS created_at, source
+                   decision_date AS created_at, source, case_id
             FROM policy_admin_queue
             {where}
             ORDER BY decision_date DESC
@@ -75,7 +76,7 @@ def queue_count(current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
-        tenant_id = current.tenant_id if current else "00000000-0000-0000-0000-000000000001"
+        tenant_id = current.tenant_id
         cur.execute(
             "SELECT COUNT(*) AS n FROM policy_admin_queue "
             "WHERE tenant_id = %s "
@@ -98,7 +99,8 @@ def list_underwriters(current: CurrentUser):
         cur.execute(
             "SELECT username, full_name, role FROM uw_user "
             "WHERE role IN ('underwriter','senior_underwriter','admin','super_admin') "
-            "AND is_active=true AND is_deleted=false ORDER BY username"
+            "AND is_active=true AND is_deleted=false AND tenant_id=%s ORDER BY username",
+            (current.tenant_id,),
         )
         rows = cur.fetchall()
         cur.close()
@@ -138,6 +140,12 @@ def assign_case(body: AssignRequest, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        require_case_access(cur, current, body.case_id, write=True)
+        require_assignee(cur, current, body.assigned_to)
+        from routers.workbench import _ensure_assignment
+        _ensure_assignment(cur, int(body.case_id))
+        cur.execute("UPDATE case_assignments SET assigned_to=%s, assigned_by=%s, updated_at=now() WHERE case_ref_id=%s",
+                    (body.assigned_to, current.username, body.case_id))
         tenant_id = current.tenant_id if current else "00000000-0000-0000-0000-000000000001"
         cur.execute(
             "UPDATE policy_admin_queue SET status='IN_REVIEW' WHERE id=%s AND tenant_id = %s",
@@ -163,16 +171,26 @@ class DecideRequest(BaseModel):
 
 @router.post("/decide")
 def decide_case(body: DecideRequest, current: CurrentUser):
-    if current.role not in ("underwriter","senior_underwriter","admin","super_admin"):
-        raise HTTPException(403, "Insufficient role to make decisions")
+    require_underwriter(current)
+    if body.outcome not in {"APPROVED", "APPROVED_STP", "APPROVED_RATED", "REFERRED", "DECLINED", "POSTPONED"}:
+        raise HTTPException(400, "Invalid final outcome")
+    if not (body.notes or "").strip():
+        raise HTTPException(400, "A reason is required for the final decision")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        require_case_access(cur, current, body.case_id, write=True)
+        cur.execute("SELECT COUNT(*) AS count FROM case_requirements WHERE case_ref_id=%s AND status='REQUESTED'", (body.case_id,))
+        pending = cur.fetchone()
+        if body.outcome in {"APPROVED", "APPROVED_STP", "APPROVED_RATED", "DECLINED"} and (pending[0] if isinstance(pending, tuple) else pending["count"]):
+            raise HTTPException(400, "Resolve pending requirements before deciding")
         tenant_id = current.tenant_id if current else "00000000-0000-0000-0000-000000000001"
         cur.execute(
-            "UPDATE policy_admin_queue SET outcome=%s, risk_class=%s, status='PROCESSED', processed_at=now() WHERE id=%s AND tenant_id = %s",
-            (body.outcome, body.risk_class, body.case_id, tenant_id),
+            "UPDATE policy_admin_queue SET outcome=%s, risk_class=%s, reason=%s, status='PROCESSED', processed_at=now() WHERE id=%s AND tenant_id = %s",
+            (body.outcome, body.risk_class, body.notes.strip(), body.case_id, tenant_id),
         )
+        cur.execute("INSERT INTO case_notes (case_ref_id, author, note) VALUES (%s,%s,%s)",
+                    (body.case_id, current.username, f"[DECISION] {body.outcome}: {body.notes.strip()}"))
         conn.commit()
         cur.close()
         return {"status": "decided", "case_id": body.case_id, "outcome": body.outcome}
@@ -181,6 +199,20 @@ def decide_case(body: DecideRequest, current: CurrentUser):
 
 
 # ── APS ───────────────────────────────────────────────────────────────────────
+
+def _aps_case(cur, current, identifier):
+    """Resolve a UUID case or its explicitly linked numeric queue row."""
+    cur.execute(
+        "SELECT c.id::text AS case_id, c.application_id FROM uw_case c "
+        "WHERE c.tenant_id=%s AND (c.id::text=%s OR c.id::text IN "
+        "(SELECT case_id FROM policy_admin_queue WHERE id::text=%s AND tenant_id=%s))",
+        (current.tenant_id, identifier, identifier, current.tenant_id),
+    )
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "Linked underwriting case not found")
+    return dict(row) if hasattr(row, "keys") else dict(zip(["case_id", "application_id"], row))
+
 
 class APSRequest(BaseModel):
     case_id: str
@@ -193,23 +225,26 @@ class APSRequest(BaseModel):
 
 @router.post("/aps/request")
 def create_aps_request(body: APSRequest, current: CurrentUser):
+    require_underwriter(current)
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        case = _aps_case(cur, current, body.case_id)
         cur.execute(
             """
             INSERT INTO aps_request
-                (case_id, application_id, physician_name, physician_address,
+                (case_id, application_id, tenant_id, physician_name, physician_address,
                  physician_phone, notes, rule_name, status, created_by)
-            VALUES (%s, gen_random_uuid(), %s, %s, %s, %s, %s, 'PENDING', %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'PENDING', %s)
             RETURNING id::text
             """,
             (
-                body.case_id, body.physician_name, body.physician_address,
+                case["case_id"], case["application_id"], current.tenant_id, body.physician_name, body.physician_address,
                 body.physician_phone, body.notes, body.rule_name, current.username,
             ),
         )
-        new_id = cur.fetchone()[0]
+        inserted = cur.fetchone()
+        new_id = inserted[0] if isinstance(inserted, tuple) else inserted["id"]
         conn.commit()
         cur.close()
         return {"status": "created", "aps_request_id": new_id}
@@ -222,9 +257,10 @@ def get_aps_requests(case_id: str, current: CurrentUser):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
+        case = _aps_case(cur, current, case_id)
         cur.execute(
-            "SELECT * FROM aps_request WHERE case_id=%s ORDER BY requested_at DESC",
-            (case_id,),
+            "SELECT * FROM aps_request WHERE case_id::text=%s AND tenant_id=%s ORDER BY requested_at DESC",
+            (case["case_id"], current.tenant_id),
         )
         rows = cur.fetchall()
         cur.close()
@@ -242,15 +278,20 @@ class APSUpdate(BaseModel):
 
 @router.post("/aps/update")
 def update_aps(body: APSUpdate, current: CurrentUser):
+    require_underwriter(current)
+    if body.status not in {"PENDING", "RECEIVED", "WAIVED", "CANCELLED"}:
+        raise HTTPException(400, "Invalid APS status")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
         cur.execute(
             "UPDATE aps_request SET status=%s, notes=%s, document_ref=%s, "
             "received_at=CASE WHEN %s='RECEIVED' THEN now() ELSE received_at END, "
-            "updated_at=now() WHERE id=%s::uuid",
-            (body.status, body.notes, body.document_ref, body.status, body.aps_id),
+            "updated_at=now() WHERE id=%s::uuid AND tenant_id=%s RETURNING id",
+            (body.status, body.notes, body.document_ref, body.status, body.aps_id, current.tenant_id),
         )
+        if not cur.fetchone():
+            raise HTTPException(404, "APS request not found")
         conn.commit()
         cur.close()
         return {"status": "updated", "aps_id": body.aps_id}
