@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from config import cfg
 from database import close_pool, health_check, _init_pool
 from routers.audit import router as audit_router
+from routers.siem_export import router as siem_router
 from services.logging import configure_logging, get_logger
 from services.telemetry import instrument_app, setup_tracing
 from middleware.request_id import RequestIDMiddleware
@@ -150,6 +151,7 @@ app.include_router(users_router)
 app.include_router(aps_router)
 app.include_router(system_router)
 app.include_router(audit_router)
+app.include_router(siem_router)
 app.include_router(uw_scales_router,       prefix="/uw-scales",       tags=["UW Scales"])       # ← NEW
 app.include_router(rules_router)                                                                 # ← NEW
 app.include_router(premium_formula_router)
