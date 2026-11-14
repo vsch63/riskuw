@@ -139,6 +139,7 @@ from routers.bundles          import router as bundles_router               # �
 from routers.compliance       import router as compliance_router            # ← DPDP/IRDAI COMPLIANCE
 from routers.medical_documents import router as medical_documents_router    # ← MEDICAL DOCUMENT INTELLIGENCE
 from routers.claims_transparency import router as claims_transparency_router  # ← CLAIMS TRANSPARENCY
+from routers.retention        import router as retention_router             # ← RETENTION ENGINE (Task 6)
 
 app.include_router(auth_router)
 app.include_router(sso_router)
@@ -165,6 +166,7 @@ app.include_router(bundles_router)                                              
 app.include_router(compliance_router)                                                            # ← DPDP/IRDAI COMPLIANCE
 app.include_router(medical_documents_router)                                                     # ← MDIS /v1
 app.include_router(claims_transparency_router)                                                   # ← CLAIMS TRANSPARENCY
+app.include_router(retention_router)                                                             # ← RETENTION ENGINE (Task 6)
 
 # Optional: reinsurance router (stub until V002 trigger is live)
 try:
