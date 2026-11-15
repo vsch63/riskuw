@@ -1,0 +1,67 @@
+{{- if .Values.podDisruptionBudgets.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "riskuw.fullname" . }}-backend
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudgets.minAvailable }}
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: backend
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "riskuw.fullname" . }}-worker
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudgets.minAvailable }}
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: worker
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "riskuw.fullname" . }}-frontend
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudgets.minAvailable }}
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: frontend
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "riskuw.fullname" . }}-postgres
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: postgres
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "riskuw.fullname" . }}-redis
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: redis
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "riskuw.fullname" . }}-vault
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: vault
+{{- end }}

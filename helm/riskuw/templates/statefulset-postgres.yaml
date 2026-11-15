@@ -1,0 +1,87 @@
+{{- if .Values.postgres.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "riskuw.fullname" . }}-postgres
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "riskuw.fullname" . }}-postgres
+  replicas: 1
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: postgres
+  template:
+    metadata:
+      labels: {{- include "riskuw.selectorLabels" . | nindent 8 }}
+        component: postgres
+    spec:
+      serviceAccountName: {{ include "riskuw.serviceAccountName" . }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: "{{ .Values.postgres.image }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          env:
+            - name: POSTGRES_USER
+              value: "uw_user"
+            - name: POSTGRES_DB
+              value: "uw_platform"
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "riskuw.fullname" . }}-secrets
+                  key: DB_PASSWORD
+          resources: {{- toYaml .Values.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+              subPath: postgres
+          livenessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - uw_user
+                - -d
+                - uw_platform
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - uw_user
+                - -d
+                - uw_platform
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: postgres-data
+          {{- if .Values.postgres.persistence.size }}
+          persistentVolumeClaim:
+            claimName: {{ include "riskuw.fullname" . }}-postgres-pvc
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+  {{- if .Values.postgres.persistence.size }}
+  volumeClaimTemplates:
+    - metadata:
+        name: postgres-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.postgres.persistence.storageClass }}
+        storageClassName: {{ .Values.postgres.persistence.storageClass }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgres.persistence.size }}
+  {{- end }}
+{{- end }}

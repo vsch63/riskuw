@@ -1,0 +1,139 @@
+global:
+  imageRegistry: "ghcr.io"
+  imagePullSecrets: []
+  domain: "test.riskuw.local"
+  tlsEnabled: false
+  environment: "test"
+
+backend:
+  replicaCount: 1
+  image: "riskuw-backend"
+  tag: "test"
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+  env:
+    ENVIRONMENT: "test"
+    LOG_FORMAT: "console"
+    PROMETHEUS_ENABLED: "false"
+    OTEL_EXPORTER_OTLP_ENDPOINT: ""
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 1
+    targetCPUUtilization: 70
+
+frontend:
+  replicaCount: 1
+  image: "riskuw-frontend"
+  tag: "test"
+  resources:
+    limits:
+      cpu: "250m"
+      memory: "256Mi"
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 1
+    targetCPUUtilization: 70
+
+worker:
+  replicaCount: 1
+  image: "riskuw-backend"
+  tag: "test"
+  command: ["python3", "-m", "services.job_queue"]
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 1
+    targetCPUUtilization: 70
+
+postgres:
+  enabled: true
+  image: "postgres:16-alpine"
+  persistence:
+    size: "1Gi"
+    storageClass: ""
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+
+redis:
+  enabled: true
+  image: "redis:7-alpine"
+  persistence:
+    size: "512Mi"
+    storageClass: ""
+
+vault:
+  enabled: false
+  image: "hashicorp/vault:1.17"
+  persistence:
+    size: "1Gi"
+    storageClass: ""
+  resources:
+    limits:
+      cpu: "250m"
+      memory: "512Mi"
+    requests:
+      cpu: "50m"
+      memory: "256Mi"
+  injector:
+    enabled: false
+
+prometheus:
+  enabled: false
+  retention: "1d"
+  storage: "1Gi"
+
+grafana:
+  enabled: false
+  persistence:
+    size: "1Gi"
+
+ingress:
+  className: "nginx"
+  annotations: {}
+  hosts:
+    - host: "test.riskuw.local"
+      paths:
+        - path: "/"
+          pathType: Prefix
+          service: frontend
+        - path: "/api"
+          pathType: Prefix
+          service: backend
+  tls: []
+
+networkPolicies:
+  enabled: false
+
+podDisruptionBudgets:
+  enabled: false
+  minAvailable: 1
+
+serviceAccount:
+  create: true
+  name: ""
+
+externalSecrets:
+  enabled: false
+  secretStore: "aws-secretsmanager"

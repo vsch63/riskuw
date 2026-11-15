@@ -1,0 +1,323 @@
+{{- if .Values.networkPolicies.enabled }}
+# Default deny all ingress
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-deny-all
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# Allow ingress to backend from frontend, ingress controller, and monitoring
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-backend-ingress
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      component: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    # From frontend
+    - from:
+        - podSelector:
+            matchLabels:
+              component: frontend
+      ports:
+        - protocol: TCP
+          port: 8000
+    # From ingress controller (nginx)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8000
+    # From Prometheus
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# Allow ingress to worker from backend and monitoring
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-worker-ingress
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      component: worker
+  policyTypes:
+    - Ingress
+  ingress:
+    # From backend (for job queue communication)
+    - from:
+        - podSelector:
+            matchLabels:
+              component: backend
+      ports:
+        - protocol: TCP
+          port: 8000
+    # From Prometheus
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# Allow ingress to frontend from ingress controller
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-frontend-ingress
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      component: frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    # From ingress controller (nginx)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# Allow PostgreSQL access from backend, worker, and vault
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-postgres-ingress
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      component: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    # From backend
+    - from:
+        - podSelector:
+            matchLabels:
+              component: backend
+      ports:
+        - protocol: TCP
+          port: 5432
+    # From worker
+    - from:
+        - podSelector:
+            matchLabels:
+              component: worker
+      ports:
+        - protocol: TCP
+          port: 5432
+    # From vault (for potential DB secrets)
+    - from:
+        - podSelector:
+            matchLabels:
+              component: vault
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+# Allow Redis access from backend and worker
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-redis-ingress
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      component: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    # From backend
+    - from:
+        - podSelector:
+            matchLabels:
+              component: backend
+      ports:
+        - protocol: TCP
+          port: 6379
+    # From worker
+    - from:
+        - podSelector:
+            matchLabels:
+              component: worker
+      ports:
+        - protocol: TCP
+          port: 6379
+---
+# Allow Vault access from backend, worker, and vault-init jobs
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-vault-ingress
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      component: vault
+  policyTypes:
+    - Ingress
+  ingress:
+    # From backend
+    - from:
+        - podSelector:
+            matchLabels:
+              component: backend
+      ports:
+        - protocol: TCP
+          port: 8200
+    # From worker
+    - from:
+        - podSelector:
+            matchLabels:
+              component: worker
+      ports:
+        - protocol: TCP
+          port: 8200
+---
+# Allow egress from backend to PostgreSQL, Redis, Vault, and external APIs
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-backend-egress
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      component: backend
+  policyTypes:
+    - Egress
+  egress:
+    # To PostgreSQL
+    - to:
+        - podSelector:
+            matchLabels:
+              component: postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    # To Redis
+    - to:
+        - podSelector:
+            matchLabels:
+              component: redis
+      ports:
+        - protocol: TCP
+          port: 6379
+    # To Vault
+    - to:
+        - podSelector:
+            matchLabels:
+              component: vault
+      ports:
+        - protocol: TCP
+          port: 8200
+    # To external (Ollama, Anthropic, SMTP, etc.) - allow all egress for external services
+    - to:
+        - namespaceSelector: {}
+    # DNS resolution
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Allow egress from worker to PostgreSQL, Redis, Vault
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-worker-egress
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      component: worker
+  policyTypes:
+    - Egress
+  egress:
+    # To PostgreSQL
+    - to:
+        - podSelector:
+            matchLabels:
+              component: postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    # To Redis
+    - to:
+        - podSelector:
+            matchLabels:
+              component: redis
+      ports:
+        - protocol: TCP
+          port: 6379
+    # To Vault
+    - to:
+        - podSelector:
+            matchLabels:
+              component: vault
+      ports:
+        - protocol: TCP
+          port: 8200
+    # DNS resolution
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Allow egress from frontend - minimal (only to backend via ingress)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "riskuw.fullname" . }}-frontend-egress
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      component: frontend
+  policyTypes:
+    - Egress
+  egress:
+    # DNS resolution
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- end }}

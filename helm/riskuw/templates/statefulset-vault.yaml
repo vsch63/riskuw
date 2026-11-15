@@ -1,0 +1,89 @@
+{{- if .Values.vault.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "riskuw.fullname" . }}-vault
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "riskuw.fullname" . }}-vault
+  replicas: 1
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: vault
+  template:
+    metadata:
+      labels: {{- include "riskuw.selectorLabels" . | nindent 8 }}
+        component: vault
+    spec:
+      serviceAccountName: {{ include "riskuw.serviceAccountName" . }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: vault
+          image: "{{ .Values.vault.image }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8200
+              protocol: TCP
+            - name: cluster
+              containerPort: 8201
+              protocol: TCP
+          env:
+            - name: VAULT_ADDR
+              value: "http://127.0.0.1:8200"
+          resources:
+            limits:
+              cpu: "{{ .Values.vault.resources.limits.cpu }}"
+              memory: "{{ .Values.vault.resources.limits.memory }}"
+            requests:
+              cpu: "{{ .Values.vault.resources.requests.cpu }}"
+              memory: "{{ .Values.vault.resources.requests.memory }}"
+          volumeMounts:
+            - name: vault-data
+              mountPath: /vault/file
+            - name: vault-config
+              mountPath: /vault/config
+          livenessProbe:
+            exec:
+              command:
+                - vault
+                - status
+                - -address=http://127.0.0.1:8200
+            initialDelaySeconds: 60
+            periodSeconds: 10
+          readinessProbe:
+            exec:
+              command:
+                - vault
+                - status
+                - -address=http://127.0.0.1:8200
+            initialDelaySeconds: 10
+            periodSeconds: 5
+      volumes:
+        - name: vault-data
+          {{- if .Values.vault.persistence.size }}
+          persistentVolumeClaim:
+            claimName: {{ include "riskuw.fullname" . }}-vault-pvc
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: vault-config
+          configMap:
+            name: {{ include "riskuw.fullname" . }}-vault-config
+  {{- if .Values.vault.persistence.size }}
+  volumeClaimTemplates:
+    - metadata:
+        name: vault-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.vault.persistence.storageClass }}
+        storageClassName: {{ .Values.vault.persistence.storageClass }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.vault.persistence.size }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,61 @@
+{{- if .Values.prometheus.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "riskuw.fullname" . }}-backend
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: backend
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scheme: http
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "riskuw.fullname" . }}-worker
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: worker
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scheme: http
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "riskuw.fullname" . }}-postgres
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: postgres
+  endpoints:
+    - port: postgres
+      path: /metrics
+      interval: 30s
+      scheme: http
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "riskuw.fullname" . }}-redis
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: redis
+  endpoints:
+    - port: redis
+      path: /metrics
+      interval: 30s
+      scheme: http
+{{- end }}

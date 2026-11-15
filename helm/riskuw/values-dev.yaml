@@ -1,0 +1,141 @@
+global:
+  imageRegistry: "ghcr.io"
+  imagePullSecrets: ["ghcr-secret"]
+  domain: "dev.riskuw.example.com"
+  tlsEnabled: false
+  environment: "development"
+
+backend:
+  replicaCount: 1
+  image: "riskuw-backend"
+  tag: "dev"
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+  env:
+    ENVIRONMENT: "development"
+    LOG_FORMAT: "console"
+    PROMETHEUS_ENABLED: "true"
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo:4317"
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilization: 70
+
+frontend:
+  replicaCount: 1
+  image: "riskuw-frontend"
+  tag: "dev"
+  resources:
+    limits:
+      cpu: "250m"
+      memory: "256Mi"
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilization: 70
+
+worker:
+  replicaCount: 1
+  image: "riskuw-backend"
+  tag: "dev"
+  command: ["python3", "-m", "services.job_queue"]
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilization: 70
+
+postgres:
+  enabled: true
+  image: "postgres:16-alpine"
+  persistence:
+    size: "5Gi"
+    storageClass: "standard"
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "1Gi"
+    requests:
+      cpu: "100m"
+      memory: "512Mi"
+
+redis:
+  enabled: true
+  image: "redis:7-alpine"
+  persistence:
+    size: "2Gi"
+    storageClass: "standard"
+
+vault:
+  enabled: true
+  image: "hashicorp/vault:1.17"
+  persistence:
+    size: "2Gi"
+    storageClass: "standard"
+  resources:
+    limits:
+      cpu: "250m"
+      memory: "512Mi"
+    requests:
+      cpu: "50m"
+      memory: "256Mi"
+  injector:
+    enabled: true
+
+prometheus:
+  enabled: true
+  retention: "7d"
+  storage: "10Gi"
+
+grafana:
+  enabled: true
+  persistence:
+    size: "2Gi"
+
+ingress:
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-staging"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  hosts:
+    - host: "dev.riskuw.example.com"
+      paths:
+        - path: "/"
+          pathType: Prefix
+          service: frontend
+        - path: "/api"
+          pathType: Prefix
+          service: backend
+  tls: []
+
+networkPolicies:
+  enabled: false
+
+podDisruptionBudgets:
+  enabled: true
+  minAvailable: 1
+
+serviceAccount:
+  create: true
+  name: ""
+
+externalSecrets:
+  enabled: false
+  secretStore: "aws-secretsmanager"

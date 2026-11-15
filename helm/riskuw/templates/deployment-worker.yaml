@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "riskuw.fullname" . }}-worker
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicaCount }}
+  selector:
+    matchLabels: {{- include "riskuw.selectorLabels" . | nindent 6 }}
+      component: worker
+  template:
+    metadata:
+      labels: {{- include "riskuw.selectorLabels" . | nindent 8 }}
+        component: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: {{ include "riskuw.serviceAccountName" . }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: worker
+          image: "{{ .Values.global.imageRegistry }}/{{ .Values.worker.image }}:{{ .Values.worker.tag }}"
+          imagePullPolicy: IfNotPresent
+          command: {{ .Values.worker.command | toJson }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "riskuw.fullname" . }}-config
+            - secretRef:
+                name: {{ include "riskuw.fullname" . }}-secrets
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          livenessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - |
+                  import os, redis, time
+                  r = redis.from_url(os.environ['REDIS_URL'])
+                  r.ping()
+                  hb = r.get('riskuw:worker:heartbeat')
+                  if hb and time.time() - float(hb) < 60:
+                    exit(0)
+                  else:
+                    exit(1)
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          readinessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - |
+                  import os, redis
+                  r = redis.from_url(os.environ['REDIS_URL'])
+                  r.ping()
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 10"]

@@ -1,0 +1,143 @@
+global:
+  imageRegistry: "ghcr.io"
+  imagePullSecrets: ["ghcr-secret"]
+  domain: "staging.riskuw.example.com"
+  tlsEnabled: true
+  environment: "staging"
+
+backend:
+  replicaCount: 2
+  image: "riskuw-backend"
+  tag: "staging"
+  resources:
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+  env:
+    ENVIRONMENT: "staging"
+    LOG_FORMAT: "json"
+    PROMETHEUS_ENABLED: "true"
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo:4317"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilization: 70
+
+frontend:
+  replicaCount: 2
+  image: "riskuw-frontend"
+  tag: "staging"
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilization: 70
+
+worker:
+  replicaCount: 2
+  image: "riskuw-backend"
+  tag: "staging"
+  command: ["python3", "-m", "services.job_queue"]
+  resources:
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilization: 70
+
+postgres:
+  enabled: true
+  image: "postgres:16-alpine"
+  persistence:
+    size: "20Gi"
+    storageClass: "fast-ssd"
+  resources:
+    limits:
+      cpu: "1000m"
+      memory: "2Gi"
+    requests:
+      cpu: "250m"
+      memory: "1Gi"
+
+redis:
+  enabled: true
+  image: "redis:7-alpine"
+  persistence:
+    size: "5Gi"
+    storageClass: "fast-ssd"
+
+vault:
+  enabled: true
+  image: "hashicorp/vault:1.17"
+  persistence:
+    size: "5Gi"
+    storageClass: "fast-ssd"
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "1Gi"
+    requests:
+      cpu: "100m"
+      memory: "512Mi"
+  injector:
+    enabled: true
+
+prometheus:
+  enabled: true
+  retention: "14d"
+  storage: "20Gi"
+
+grafana:
+  enabled: true
+  persistence:
+    size: "5Gi"
+
+ingress:
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-staging"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  hosts:
+    - host: "staging.riskuw.example.com"
+      paths:
+        - path: "/"
+          pathType: Prefix
+          service: frontend
+        - path: "/api"
+          pathType: Prefix
+          service: backend
+  tls:
+    - secretName: riskuw-tls-staging
+      hosts: ["staging.riskuw.example.com"]
+
+networkPolicies:
+  enabled: true
+
+podDisruptionBudgets:
+  enabled: true
+  minAvailable: 50%
+
+serviceAccount:
+  create: true
+  name: ""
+
+externalSecrets:
+  enabled: false
+  secretStore: "aws-secretsmanager"

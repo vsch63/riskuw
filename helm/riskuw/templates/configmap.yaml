@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "riskuw.fullname" . }}-config
+  labels: {{- include "riskuw.labels" . | nindent 4 }}
+data:
+  # Application
+  ENVIRONMENT: {{ .Values.global.environment | quote }}
+  PLATFORM_NAME: "RiskUW"
+  API_BASE: "http://{{ include "riskuw.fullname" . }}-backend:8000"
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: {{ .Values.backend.env.LOG_FORMAT | default "json" | quote }}
+  PROMETHEUS_ENABLED: {{ .Values.backend.env.PROMETHEUS_ENABLED | default "true" | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.backend.env.OTEL_EXPORTER_OTLP_ENDPOINT | default "http://tempo:4317" | quote }}
+  OTEL_SERVICE_NAME: "riskuw-api"
+  OTEL_SAMPLING_RATE: "1.0"
+
+  # Database
+  DB_USER: "uw_user"
+  DB_NAME: "uw_platform"
+  DB_POOL_MIN: "2"
+  DB_POOL_MAX: "10"
+
+  # JWT
+  JWT_ALGORITHM: "HS256"
+  JWT_EXPIRE_MINUTES: "480"
+
+  # Rate Limiting
+  RATE_PER_MINUTE: "120"
+  RATE_WINDOW_SECONDS: "60"
+  RATE_TENANT_DAILY_QUOTA: "0"
+  RATE_LIMIT_ENABLED: "true"
+
+  # Redis
+  REDIS_URL: "redis://{{ include "riskuw.fullname" . }}-redis:6379/0"
+
+  # Vault
+  VAULT_ADDR: "http://{{ include "riskuw.fullname" . }}-vault:8200"
+  VAULT_KV_MOUNT: "secret"
+  VAULT_KV_PATH_PREFIX: "riskuw"
+
+  # AI/ML
+  MEDICAL_DOCUMENT_MODEL: "claude-sonnet-4-20250514"
+  MEDICAL_DOCUMENT_STORAGE_DIR: "var/medical_documents"
+  MEDICAL_DOCUMENT_MAX_BYTES: "10485760"
+
+  # SMTP
+  SMTP_HOST: "smtp.gmail.com"
+  SMTP_PORT: "587"
+  SMTP_TLS: "true"
+  SMTP_FROM: "noreply@riskuw.online"
+
+  # Security
+  MFA_ENFORCED: "false"
+  API_KEY_ENVIRONMENT: "live"
+
+  # Sentry
+  SENTRY_DSN: ""
+  SENTRY_ENVIRONMENT: {{ .Values.global.environment | quote }}
+  SENTRY_TRACES_SAMPLE_RATE: "0.1"
+  SENTRY_PROFILES_SAMPLE_RATE: "0.1"
