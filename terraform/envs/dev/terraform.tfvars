@@ -1,0 +1,13 @@
+# Test values for terraform plan (dry-run)
+hcloud_token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ssh_public_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQTest"
+db_password = "test-db-password"
+redis_password = "test-redis-password"
+vault_token = "test-vault-token"
+grafana_admin_password = "test-grafana-password"
+jwt_secret = "test-jwt-secret-32-characters-long!!"
+cloudflare_api_token = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+cloudflare_zone_id = "test-zone-id"
+s3_access_key = ""
+s3_secret_key = ""
+s3_endpoint = "https://s3.eu-central-1.amazonaws.com"

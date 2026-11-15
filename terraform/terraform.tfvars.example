@@ -1,0 +1,31 @@
+# Terraform variables for RiskUW infrastructure
+# Copy this file to terraform.tfvars and fill in the values
+# NEVER commit terraform.tfvars to version control!
+
+# Hetzner Cloud API token (required)
+hcloud_token = "your-hcloud-api-token"
+
+# SSH public key for server access (required)
+ssh_public_key = "ssh-rsa AAAAB3NzaC1yc2E..."
+
+# Database passwords (required)
+db_password = "your-secure-db-password"
+redis_password = "your-secure-redis-password"
+
+# Vault root token (required)
+vault_token = "your-vault-root-token"
+
+# Grafana admin password (required)
+grafana_admin_password = "your-grafana-admin-password"
+
+# JWT secret for authentication (required - generate with: python3 -c "import secrets; print(secrets.token_hex(32))")
+jwt_secret = "your-jwt-secret"
+
+# Cloudflare API token and zone ID for DNS (optional)
+cloudflare_api_token = "your-cloudflare-api-token"
+cloudflare_zone_id = "your-cloudflare-zone-id"
+
+# S3-compatible storage credentials (optional - for backups/artifacts)
+s3_access_key = "your-s3-access-key"
+s3_secret_key = "your-s3-secret-key"
+s3_endpoint = "https://s3.eu-central-1.amazonaws.com"

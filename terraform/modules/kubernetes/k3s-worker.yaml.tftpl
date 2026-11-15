@@ -1,0 +1,44 @@
+#cloud-config
+package_update: true
+packages:
+  - curl
+  - jq
+  - vim
+  - htop
+
+write_files:
+  - path: /etc/systemd/system/k3s-agent.service
+    content: |
+      [Unit]
+      Description=Lightweight Kubernetes Agent
+      Documentation=https://k3s.io
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=notify
+      EnvironmentFile=-/etc/default/k3s-agent
+      ExecStartPre=-/sbin/modprobe br_netfilter
+      ExecStartPre=-/sbin/modprobe overlay
+      ExecStart=/usr/local/bin/k3s agent $${K3S_ARGS}
+      KillMode=process
+      Delegate=yes
+      LimitNOFILE=infinity
+      LimitNPROC=infinity
+      LimitCORE=infinity
+      TasksMax=infinity
+      TimeoutStartSec=0
+      Restart=always
+      RestartSec=5s
+
+      [Install]
+      WantedBy=multi-user.target
+
+  - path: /etc/default/k3s-agent
+    content: |
+      K3S_ARGS="--server ${server_url} --token ${token}"
+
+runcmd:
+  - curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -
+  - systemctl enable k3s-agent
+  - systemctl start k3s-agent

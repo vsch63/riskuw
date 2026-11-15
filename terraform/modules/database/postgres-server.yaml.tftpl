@@ -1,0 +1,91 @@
+#cloud-config
+package_update: true
+packages:
+  - postgresql-${postgres_version}
+  - postgresql-client-${postgres_version}
+  - postgresql-${postgres_version}-pgcrypto
+  - cron
+  - gzip
+  - awscli
+
+write_files:
+  - path: /etc/postgresql/${postgres_version}/main/pg_hba.conf
+    content: |
+      # TYPE  DATABASE        USER            ADDRESS                 METHOD
+      local   all             all                                     peer
+      host    all             all             10.0.0.0/16             md5
+      host    all             all             127.0.0.1/32            md5
+      host    all             all             ::1/128                 md5
+
+  - path: /etc/postgresql/${postgres_version}/main/postgresql.conf
+    content: |
+      listen_addresses = '*'
+      port = 5432
+      max_connections = 200
+      shared_buffers = 1GB
+      effective_cache_size = 3GB
+      maintenance_work_mem = 256MB
+      checkpoint_completion_target = 0.9
+      wal_buffers = 16MB
+      default_statistics_target = 100
+      random_page_cost = 1.1
+      effective_io_concurrency = 200
+      work_mem = 4MB
+      min_wal_size = 1GB
+      max_wal_size = 4GB
+      log_destination = 'stderr'
+      logging_collector = on
+      log_directory = 'log'
+      log_filename = 'postgresql-%Y-%m-%d_%H%M%S.log'
+      log_rotation_age = 1d
+      log_rotation_size = 100MB
+      log_min_duration_statement = 1000
+
+  - path: /scripts/backup.sh
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -e
+      BACKUP_DIR="${backup_dir}"
+      DATE=$$(date +%Y%m%d_%H%M%S)
+      BACKUP_FILE="$${BACKUP_DIR}/postgres_$${DATE}.sql.gz"
+
+      PGPASSWORD="${db_password}" pg_dump -h localhost -U uw_user -d uw_platform | gzip > "$${BACKUP_FILE}"
+
+      # Upload to S3 if configured
+      if [ -n "${s3_bucket}" ] && [ -n "${s3_endpoint}" ]; then
+        aws s3 cp "$${BACKUP_FILE}" "s3://${s3_bucket}/postgres/$${DATE}.sql.gz" --endpoint-url "${s3_endpoint}"
+      fi
+
+      # Cleanup old backups
+      find "$${BACKUP_DIR}" -name "postgres_*.sql.gz" -mtime +${backup_retention} -delete
+
+      echo "Backup completed: $${BACKUP_FILE}"
+
+  - path: /etc/cron.d/postgres-backup
+    content: |
+      ${backup_schedule} root /scripts/backup.sh >> /var/log/postgres-backup.log 2>&1
+
+runcmd:
+  - systemctl enable postgresql
+  - systemctl start postgresql
+  - |
+    # Wait for PostgreSQL to start
+    sleep 5
+
+    # Create database and user
+    sudo -u postgres psql -c "CREATE USER uw_user WITH ENCRYPTED PASSWORD '${db_password}';"
+    sudo -u postgres psql -c "CREATE DATABASE uw_platform OWNER uw_user;"
+    sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE uw_platform TO uw_user;"
+    sudo -u postgres psql -d uw_platform -c "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
+
+    # Run migrations if available
+    if [ -d /docker-entrypoint-initdb.d ]; then
+      for f in /docker-entrypoint-initdb.d/*.sql; do
+        sudo -u postgres psql -d uw_platform -f "$f"
+      done
+    fi
+  - mkdir -p /backups
+  - chown postgres:postgres /backups
+  - systemctl enable cron
+  - systemctl start cron

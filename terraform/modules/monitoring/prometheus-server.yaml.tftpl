@@ -1,0 +1,176 @@
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - docker-compose
+  - jq
+  - vim
+
+write_files:
+  - path: /opt/prometheus/prometheus.yml
+    content: |
+      global:
+        scrape_interval: 15s
+        evaluation_interval: 15s
+        external_labels:
+          cluster: '${cluster_name}'
+          environment: '${environment}'
+
+      alerting:
+        alertmanagers:
+          - static_configs:
+              - targets: []
+
+      rule_files: []
+
+      scrape_configs:
+        - job_name: 'prometheus'
+          static_configs:
+            - targets: ['localhost:9090']
+
+        - job_name: 'kubernetes-apiservers'
+          kubernetes_sd_configs:
+            - role: endpoints
+          scheme: https
+          tls_config:
+            ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+              action: keep
+              regex: default;kubernetes;https
+
+        - job_name: 'kubernetes-nodes'
+          kubernetes_sd_configs:
+            - role: node
+          scheme: https
+          tls_config:
+            ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+          relabel_configs:
+            - action: labelmap
+              regex: __meta_kubernetes_node_label_(.+)
+
+        - job_name: 'kubernetes-pods'
+          kubernetes_sd_configs:
+            - role: pod
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+              action: keep
+              regex: true
+            - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+              action: replace
+              target_label: __metrics_path__
+              regex: (.+)
+            - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+              action: replace
+              regex: ([^:]+)(?::\d+)?;(\d+)
+              replacement: $1:$2
+              target_label: __address__
+            - action: labelmap
+              regex: __meta_kubernetes_pod_label_(.+)
+            - source_labels: [__meta_kubernetes_namespace]
+              action: replace
+              target_label: kubernetes_namespace
+            - source_labels: [__meta_kubernetes_pod_name]
+              action: replace
+              target_label: kubernetes_pod_name
+
+        - job_name: 'kubernetes-cadvisor'
+          kubernetes_sd_configs:
+            - role: node
+          scheme: https
+          tls_config:
+            ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+          relabel_configs:
+            - action: labelmap
+              regex: __meta_kubernetes_node_label_(.+)
+            - target_label: __address__
+              replacement: kubernetes.default.svc:443
+            - source_labels: [__meta_kubernetes_node_name]
+              regex: (.+)
+              target_label: __metrics_path__
+              replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
+
+  - path: /opt/prometheus/docker-compose.yml
+    content: |
+      version: '3.8'
+      services:
+        prometheus:
+          image: prom/prometheus:v2.54.1
+          container_name: prometheus
+          restart: unless-stopped
+          command:
+            - '--config.file=/etc/prometheus/prometheus.yml'
+            - '--storage.tsdb.path=/prometheus'
+            - '--storage.tsdb.retention.time=${retention_days}d'
+            - '--web.enable-lifecycle'
+            - '--web.enable-admin-api'
+          ports:
+            - "9090:9090"
+          volumes:
+            - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+            - prometheus_data:/prometheus
+          healthcheck:
+            test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+            interval: 30s
+            timeout: 10s
+            retries: 3
+      volumes:
+        prometheus_data:
+
+  - path: /opt/prometheus/alerting-rules.yml
+    content: |
+      groups:
+        - name: riskuw-alerts
+          rules:
+            - alert: HighErrorRate
+              expr: |
+                sum(rate(http_requests_total{status=~"5.."}[5m])) by (service)
+                /
+                sum(rate(http_requests_total[5m])) by (service)
+                > 0.05
+              for: 5m
+              labels:
+                severity: critical
+              annotations:
+                summary: "High error rate on {{ $labels.service }}"
+                description: "{{ $labels.service }} has {{ $value | humanizePercentage }} error rate"
+
+            - alert: HighLatency
+              expr: |
+                histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))
+                > 2
+              for: 5m
+              labels:
+                severity: warning
+              annotations:
+                summary: "High latency on {{ $labels.service }}"
+                description: "{{ $labels.service }} p95 latency is {{ $value }}s"
+
+            - alert: PodOOMKilled
+              expr: |
+                kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+              for: 1m
+              labels:
+                severity: critical
+              annotations:
+                summary: "Pod OOM killed"
+                description: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} was OOM killed"
+
+            - alert: DiskSpaceLow
+              expr: |
+                (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.1
+              for: 5m
+              labels:
+                severity: warning
+              annotations:
+                summary: "Disk space low on {{ $labels.instance }}"
+                description: "{{ $labels.device }} on {{ $labels.instance }} has less than 10% free"
+
+runcmd:
+  - mkdir -p /opt/prometheus
+  - cd /opt/prometheus && docker compose up -d
+  - systemctl enable docker
+  - systemctl start docker

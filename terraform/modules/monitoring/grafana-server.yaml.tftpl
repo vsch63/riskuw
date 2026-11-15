@@ -1,0 +1,137 @@
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - docker-compose
+  - jq
+  - vim
+
+write_files:
+  - path: /opt/grafana/docker-compose.yml
+    content: |
+      version: '3.8'
+      services:
+        grafana:
+          image: grafana/grafana:11.2.1
+          container_name: grafana
+          restart: unless-stopped
+          environment:
+            - GF_SECURITY_ADMIN_USER=admin
+            - GF_SECURITY_ADMIN_PASSWORD=${admin_password}
+            - GF_USERS_ALLOW_SIGN_UP=false
+            - GF_ANONYMOUS_ENABLED=false
+            - GF_SERVER_ROOT_URL=http://localhost:3000
+            - GF_INSTALL_PLUGINS=grafana-piechart-panel
+          ports:
+            - "3000:3000"
+          volumes:
+            - grafana_data:/var/lib/grafana
+            - ./provisioning:/etc/grafana/provisioning:ro
+          healthcheck:
+            test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+            interval: 30s
+            timeout: 10s
+            retries: 3
+      volumes:
+        grafana_data:
+
+  - path: /opt/grafana/provisioning/datasources/datasources.yml
+    content: |
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          access: proxy
+          url: http://${prometheus_host}:9090
+          isDefault: true
+          editable: false
+
+  - path: /opt/grafana/provisioning/dashboards/dashboards.yml
+    content: |
+      apiVersion: 1
+      providers:
+        - name: 'RiskUW Dashboards'
+          orgId: 1
+          folder: 'RiskUW'
+          type: file
+          disableDeletion: false
+          updateIntervalSeconds: 10
+          allowUiUpdates: true
+          options:
+            path: /var/lib/grafana/dashboards
+
+  - path: /opt/grafana/provisioning/dashboards/riskuw-overview.json
+    content: |
+      {
+        "dashboard": {
+          "title": "RiskUW Overview",
+          "tags": ["riskuw", "overview"],
+          "timezone": "browser",
+          "panels": [
+            {
+              "title": "Request Rate",
+              "type": "graph",
+              "datasource": "Prometheus",
+              "targets": [
+                {
+                  "expr": "sum(rate(http_requests_total[5m])) by (service)",
+                  "legendFormat": "{{service}}"
+                }
+              ]
+            },
+            {
+              "title": "Error Rate",
+              "type": "graph",
+              "datasource": "Prometheus",
+              "targets": [
+                {
+                  "expr": "sum(rate(http_requests_total{status=~\"5..\"}[5m])) by (service)",
+                  "legendFormat": "{{service}}"
+                }
+              ]
+            },
+            {
+              "title": "Latency (p95)",
+              "type": "graph",
+              "datasource": "Prometheus",
+              "targets": [
+                {
+                  "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))",
+                  "legendFormat": "{{service}}"
+                }
+              ]
+            },
+            {
+              "title": "Pod Status",
+              "type": "stat",
+              "datasource": "Prometheus",
+              "targets": [
+                {
+                  "expr": "kube_pod_status_phase{phase=\"Running\"}",
+                  "legendFormat": "Running"
+                },
+                {
+                  "expr": "kube_pod_status_phase{phase=\"Pending\"}",
+                  "legendFormat": "Pending"
+                },
+                {
+                  "expr": "kube_pod_status_phase{phase=\"Failed\"}",
+                  "legendFormat": "Failed"
+                }
+              ]
+            }
+          ],
+          "time": {
+            "from": "now-1h",
+            "to": "now"
+          },
+          "refresh": "30s"
+        },
+        "overwrite": true
+      }
+
+runcmd:
+  - mkdir -p /opt/grafana/provisioning/datasources /opt/grafana/provisioning/dashboards
+  - cd /opt/grafana && docker compose up -d
+  - systemctl enable docker
+  - systemctl start docker
