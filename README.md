@@ -137,3 +137,71 @@ riskuw.online (HTTPS)
 | `ri_cession` · `ri_reinsurer` | `routers/reinsurance.py` |
 | `user_authority_limits` | `routers/users.py` |
 | `rule_bundle` · `rule_bundle_rule` | `routers/bundles.py` |
+
+---
+
+## Tier 3 Platform (Kubernetes, GitOps, IaC)
+
+The platform now supports production-grade Kubernetes deployment with full GitOps, Infrastructure as Code, and observability.
+
+### Quick Links
+
+| Component | Documentation |
+|-----------|---------------|
+| **Architecture Overview** | [docs/architecture/tier3-platform.md](docs/architecture/tier3-platform.md) |
+| **Kubernetes Deployment** | [docs/deployment/kubernetes.md](docs/deployment/kubernetes.md) |
+| **Terraform IaC (Hetzner Cloud)** | [docs/deployment/terraform.md](docs/deployment/terraform.md) |
+| **GitOps CD (ArgoCD + Argo Rollouts)** | [docs/deployment/gitops.md](docs/deployment/gitops.md) |
+| **Operational Runbooks** | [docs/operations/runbooks.md](docs/operations/runbooks.md) |
+| **API Versioning Policy** | [docs/api/versioning.md](docs/api/versioning.md) |
+| **Security Scanning & SBOM** | [.github/workflows/security-scan.yml](.github/workflows/security-scan.yml) |
+| **Helm Charts** | [helm/riskuw/](helm/riskuw/) |
+| **Terraform Modules** | [terraform/modules/](terraform/modules/) |
+| **ArgoCD Applications** | [argocd/applications/](argocd/applications/) |
+
+### Quick Start (Kubernetes)
+
+```bash
+# 1. Provision infrastructure (Hetzner Cloud)
+cd terraform/envs/prod
+terraform init -backend-config=../../backend.hcl
+terraform apply -var-file=terraform.tfvars
+
+# 2. Get kubeconfig
+terraform output -raw kubeconfig > kubeconfig.yaml
+export KUBECONFIG=kubeconfig.yaml
+
+# 3. Deploy RiskUW via Helm
+cd ../../helm/riskuw
+helm upgrade --install riskuw . \
+  -f values-prod.yaml \
+  --namespace riskuw \
+  --create-namespace
+
+# 4. Verify deployment
+kubectl get pods -n riskuw
+./scripts/cd/verify-health.sh production
+```
+
+### CI/CD Pipeline
+
+```yaml
+# Triggered on tag push (v*)
+# .github/workflows/cd.yml
+# 1. Build & Security Scan (Trivy, Syft, Cosign)
+# 2. Deploy to Staging (ArgoCD auto-sync)
+# 3. Canary Analysis (Argo Rollouts)
+# 4. Manual Approval Gate
+# 5. Promote to Production (Canary with 5% → 100%)
+```
+
+### Key Features
+
+- **Multi-environment**: Dev (K3s), Staging (Managed K8s), Prod (Managed K8s HA)
+- **Zero-trust networking**: NetworkPolicies, private subnets, mTLS ready
+- **Progressive delivery**: Canary with automated metric analysis
+- **Security**: Trivy + Grype scanning, Cosign signing, SBOM generation, license compliance
+- **Observability**: Prometheus/Grafana, OpenTelemetry, structured JSON logging, Sentry
+- **Disaster Recovery**: Velero backups, RTO 1hr / RPO 1hr (prod), monthly restore drills
+- **Feature Flags**: Boolean, percentage rollout, user/tenant/role targeting
+- **API Versioning**: URL-based (/api/v1/, /api/v2/), 12-month deprecation policy
