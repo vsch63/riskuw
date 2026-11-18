@@ -1,12 +1,16 @@
 """Shared tenant boundary for queue/workbench parent and child records."""
-from fastapi import HTTPException
+from backend.services.error_handler import (
+    raise_insufficient_permissions,
+    raise_not_found_error,
+    raise_unprocessable_error,
+)
 
 UNDERWRITER_ROLES = {"underwriter", "senior_underwriter", "admin", "super_admin"}
 
 
 def require_underwriter(current):
     if current.role not in UNDERWRITER_ROLES:
-        raise HTTPException(403, "Underwriter role required")
+        raise_insufficient_permissions("Underwriter role required")
 
 
 def require_case_access(cur, current, case_id, *, write=False):
@@ -17,7 +21,7 @@ def require_case_access(cur, current, case_id, *, write=False):
         (case_id, current.tenant_id),
     )
     if not cur.fetchone():
-        raise HTTPException(404, "Case not found")
+        raise_not_found_error("UW_CASE_NOT_FOUND", f"Case not found: {case_id}")
 
 
 def require_assignee(cur, current, username):
@@ -28,4 +32,4 @@ def require_assignee(cur, current, username):
         (username, current.tenant_id),
     )
     if not cur.fetchone():
-        raise HTTPException(400, "Assignee must be an active underwriter in this tenant")
+        raise_unprocessable_error("VALIDATION_INVALID_ENUM", "Assignee must be an active underwriter in this tenant")

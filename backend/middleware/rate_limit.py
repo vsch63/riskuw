@@ -16,7 +16,7 @@ from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
-from config import cfg
+from backend.config import cfg
 
 logger = logging.getLogger("uw_platform")
 

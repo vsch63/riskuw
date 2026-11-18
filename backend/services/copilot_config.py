@@ -3,8 +3,11 @@ backend/services/copilot_config.py
 Copilot configuration service.
 """
 from uuid import UUID
+from typing import Annotated
 
+from fastapi import Depends
 from backend.services.feature_flags import FeatureFlagService, FlagContext
+from backend.database import get_db
 
 
 class CopilotConfig:
@@ -49,3 +52,16 @@ class CopilotConfig:
             "similarity_threshold": 0.7,
             "hybrid_weight": 0.5,
         }
+
+
+async def get_feature_flag_service(db=Depends(get_db)) -> FeatureFlagService:
+    """Get FeatureFlagService instance."""
+    from backend.services.feature_flags import get_feature_flag_service as _get_ffs
+    return await _get_ffs(db)
+
+
+async def get_copilot_config(
+    flag_service: FeatureFlagService = Depends(get_feature_flag_service),
+) -> CopilotConfig:
+    """FastAPI dependency to get CopilotConfig instance."""
+    return CopilotConfig(flag_service)

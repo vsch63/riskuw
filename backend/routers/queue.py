@@ -13,10 +13,15 @@ GET  /queue/underwriters   — list eligible UW users
 Tables: policy_admin_queue · aps_request · uw_user · audit_trail
 """
 from __future__ import annotations
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel
 from deps import CurrentUser
 from services.case_access import require_case_access, require_assignee, require_underwriter
+from backend.services.error_handler import (
+    raise_not_found_error,
+    raise_unprocessable_error,
+    raise_insufficient_permissions,
+)
 
 router = APIRouter(prefix="/queue", tags=["queue"])
 
@@ -122,7 +127,7 @@ def get_case(case_id: str, current: CurrentUser):
         row = cur.fetchone()
         cur.close()
         if not row:
-            raise HTTPException(404, "Case not found")
+            raise_not_found_error("UW_CASE_NOT_FOUND", f"Case not found: {case_id}")
         return _row(row)
     finally:
         release(conn)
@@ -173,9 +178,9 @@ class DecideRequest(BaseModel):
 def decide_case(body: DecideRequest, current: CurrentUser):
     require_underwriter(current)
     if body.outcome not in {"APPROVED", "APPROVED_STP", "APPROVED_RATED", "REFERRED", "DECLINED", "POSTPONED"}:
-        raise HTTPException(400, "Invalid final outcome")
+        raise_unprocessable_error("VALIDATION_INVALID_ENUM", "Invalid final outcome")
     if not (body.notes or "").strip():
-        raise HTTPException(400, "A reason is required for the final decision")
+        raise_unprocessable_error("VALIDATION_MISSING_FIELD", "A reason is required for the final decision")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -183,7 +188,7 @@ def decide_case(body: DecideRequest, current: CurrentUser):
         cur.execute("SELECT COUNT(*) AS count FROM case_requirements WHERE case_ref_id=%s AND status='REQUESTED'", (body.case_id,))
         pending = cur.fetchone()
         if body.outcome in {"APPROVED", "APPROVED_STP", "APPROVED_RATED", "DECLINED"} and (pending[0] if isinstance(pending, tuple) else pending["count"]):
-            raise HTTPException(400, "Resolve pending requirements before deciding")
+            raise_unprocessable_error("UW_REQUIREMENTS_OUTSTANDING", "Resolve pending requirements before deciding")
         tenant_id = current.tenant_id if current else "00000000-0000-0000-0000-000000000001"
         cur.execute(
             "UPDATE policy_admin_queue SET outcome=%s, risk_class=%s, reason=%s, status='PROCESSED', processed_at=now() WHERE id=%s AND tenant_id = %s",
@@ -210,7 +215,7 @@ def _aps_case(cur, current, identifier):
     )
     row = cur.fetchone()
     if not row:
-        raise HTTPException(404, "Linked underwriting case not found")
+        raise_not_found_error("UW_CASE_NOT_FOUND", "Linked underwriting case not found")
     return dict(row) if hasattr(row, "keys") else dict(zip(["case_id", "application_id"], row))
 
 
@@ -280,7 +285,7 @@ class APSUpdate(BaseModel):
 def update_aps(body: APSUpdate, current: CurrentUser):
     require_underwriter(current)
     if body.status not in {"PENDING", "RECEIVED", "WAIVED", "CANCELLED"}:
-        raise HTTPException(400, "Invalid APS status")
+        raise_unprocessable_error("VALIDATION_INVALID_ENUM", "Invalid APS status")
     conn, release = _get_db()
     try:
         cur = conn.cursor()
@@ -291,7 +296,7 @@ def update_aps(body: APSUpdate, current: CurrentUser):
             (body.status, body.notes, body.document_ref, body.status, body.aps_id, current.tenant_id),
         )
         if not cur.fetchone():
-            raise HTTPException(404, "APS request not found")
+            raise_not_found_error("DB_RECORD_NOT_FOUND", "APS request not found")
         conn.commit()
         cur.close()
         return {"status": "updated", "aps_id": body.aps_id}

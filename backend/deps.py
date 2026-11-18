@@ -12,17 +12,27 @@ from __future__ import annotations
 import os
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel, ValidationError
+
+# ── Error handler ──────────────────────────────────────────────────
+from backend.services.error_handler import (  # noqa: E402
+    raise_invalid_credentials,
+    raise_token_expired,
+    raise_token_invalid,
+    raise_user_inactive,
+    raise_tenant_mismatch,
+    raise_insufficient_permissions,
+)
 
 # ── JWT config ────────────────────────────────────────────────────
 # The signing key must be configured — refusing to boot with the old
 # placeholder means a mis-deployed instance fails loudly instead of issuing
 # tokens signed with a public, guessable key.
 # Resolved from Vault (if enabled) → env (.env) → fail fast if still empty.
-from config import cfg  # noqa: E402
+from backend.config import cfg  # noqa: E402
 
 SECRET_KEY = cfg.jwt_secret
 if not SECRET_KEY or SECRET_KEY == "CHANGE_ME_IN_PRODUCTION":
@@ -56,21 +66,16 @@ def _get_db():
 
 
 def decode_token(token: str, *, allow_mfa_challenge: bool = False) -> TokenData:
-    credentials_exc = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"require_exp": True})
         username: str | None = payload.get("sub")
         if not username:
-            raise credentials_exc
+            raise_invalid_credentials("Missing subject in token")
         # Legacy tokens had no purpose and may be password-only MFA sessions.
         # Require reauthentication rather than accepting ambiguous credentials.
         token_kind = payload.get("token_kind")
         if token_kind != "access" and not (allow_mfa_challenge and token_kind == "mfa_challenge"):
-            raise credentials_exc
+            raise_token_invalid("Invalid token kind")
         return TokenData(
             username=username,
             role=payload.get("role", "viewer"),
@@ -78,16 +83,24 @@ def decode_token(token: str, *, allow_mfa_challenge: bool = False) -> TokenData:
             token_kind=token_kind,
             session_version=payload.get("session_version"),
         )
-    except (JWTError, ValidationError, TypeError, ValueError):
-        raise credentials_exc
+    except (JWTError, ValidationError, TypeError, ValueError) as e:
+        if "expired" in str(e).lower():
+            raise_token_expired()
+        raise_invalid_credentials(str(e))
 
 
 def load_active_identity(username: str, conn=None) -> dict:
-    """Resolve current privileges and revocation state, never trusting JWT roles alone."""
+    """Resolve current privileges and revocation state, never trusting JWT roles alone.
+
+    Uses a fresh connection from the pool (not request-scoped) to avoid
+    interfering with the request's transaction state.
+    """
+    from backend.services.error_handler import raise_user_inactive, raise_tenant_mismatch
     get_conn, release_conn = _get_db()
     owned = conn is None
     if owned:
-        conn = get_conn()
+        # Use a fresh connection to avoid transaction conflicts with request-scoped connection
+        conn = get_conn(use_request_conn=False)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -101,12 +114,12 @@ def load_active_identity(username: str, conn=None) -> dict:
             ["username", "role", "tenant_id", "version", "is_active", "is_deleted", "tenant_status"], row
         ))) if row else {}
         if not data or not data.get("is_active") or data.get("is_deleted"):
-            raise HTTPException(401, "Account is unavailable")
+            raise_user_inactive(f"User {username} is inactive or deleted")
         if data.get("tenant_id"):
             if data.get("tenant_status") not in {"ACTIVE", "TRIAL"}:
-                raise HTTPException(403, "Tenant is unavailable")
+                raise_tenant_mismatch(f"Tenant status: {data.get('tenant_status')}")
         elif data.get("role") != "super_admin":
-            raise HTTPException(403, "A tenant is required")
+            raise_tenant_mismatch("User has no tenant assigned")
         return data
     finally:
         if owned:
@@ -114,11 +127,12 @@ def load_active_identity(username: str, conn=None) -> dict:
 
 
 def authenticate_token(token: str, *, allow_mfa_challenge: bool = False) -> TokenData:
+    from backend.services.error_handler import raise_token_invalid
     user = decode_token(token, allow_mfa_challenge=allow_mfa_challenge)
     live = load_active_identity(user.username)
     if (user.session_version is None or user.session_version != live["version"]
             or user.role != live["role"] or user.tenant_id != live["tenant_id"]):
-        raise HTTPException(401, "Session revoked; sign in again")
+        raise_token_invalid("Session revoked; sign in again")
     return user
 
 
@@ -136,12 +150,10 @@ def require_role(*allowed: str):
     Usage:
         @router.post("/...", dependencies=[Depends(require_role("admin", "senior_underwriter"))])
     """
+    from backend.services.error_handler import raise_insufficient_permissions
     async def _check(user: Annotated[TokenData, Depends(get_current_user)]):
         if user.role not in allowed:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Role '{user.role}' is not permitted. Required: {list(allowed)}",
-            )
+            raise_insufficient_permissions(f"Role '{user.role}' not permitted. Required: {list(allowed)}")
         return user
     return _check
 

@@ -18,7 +18,7 @@ from typing import Optional
 logger = logging.getLogger("uw_platform")
 
 # Import config singleton (must be after logger def to avoid circular import issues)
-from config import cfg  # noqa: E402
+from backend.config import cfg  # noqa: E402
 
 # ── Notification error codes (error_codes table, 5001-5008) ──────────────────
 NOTIF_SMTP_NOT_CONFIGURED = "NOTIF_SMTP_NOT_CONFIGURED"   # 5001

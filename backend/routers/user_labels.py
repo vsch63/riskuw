@@ -13,10 +13,18 @@ import uuid
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel
 
 from deps import CurrentUser
+from backend.services.error_handler import (
+    raise_tenant_mismatch,
+    raise_insufficient_permissions,
+    raise_unprocessable_error,
+    raise_conflict_error,
+    raise_internal_error,
+    raise_not_found_error,
+)
 
 router = APIRouter(tags=["User Labels"])
 
@@ -53,7 +61,7 @@ def _get_tenant(conn, username: str) -> str:
     row = cur.fetchone()
     cur.close()
     if not row:
-        raise HTTPException(status_code=403, detail="User tenant not found")
+        raise_tenant_mismatch("User tenant not found")
     return str(row["tenant_id"])
 
 
@@ -147,9 +155,9 @@ def list_label_keys(user: CurrentUser = CurrentUser):
 @router.post("/system/user-labels", status_code=201)
 def create_user_label(body: UserLabelIn, user: CurrentUser = CurrentUser):
     if user.role not in ADMIN_ROLES:
-        raise HTTPException(status_code=403, detail="Admins only")
+        raise_insufficient_permissions("Admins only")
     if body.data_type not in VALID_TYPES:
-        raise HTTPException(status_code=422, detail=f"data_type must be one of {VALID_TYPES}")
+        raise_unprocessable_error("VALIDATION_INVALID_ENUM", f"data_type must be one of {VALID_TYPES}")
 
     # Auto-set prefix/suffix from type if not provided
     defaults = TYPE_DEFAULTS[body.data_type]
@@ -185,9 +193,8 @@ def create_user_label(body: UserLabelIn, user: CurrentUser = CurrentUser):
     except Exception as exc:
         conn.rollback()
         if "unique" in str(exc).lower():
-            raise HTTPException(status_code=409,
-                detail=f"Label key '{body.label_key}' already exists")
-        raise HTTPException(status_code=500, detail=str(exc))
+            raise_conflict_error("VALIDATION_DUPLICATE_VALUE", f"Label key '{body.label_key}' already exists")
+        raise_internal_error(str(exc))
     finally:
         release(conn)
 
@@ -197,7 +204,7 @@ def update_user_label(
     label_id: str, body: UserLabelIn, user: CurrentUser = CurrentUser
 ):
     if user.role not in ADMIN_ROLES:
-        raise HTTPException(status_code=403, detail="Admins only")
+        raise_insufficient_permissions("Admins only")
 
     defaults = TYPE_DEFAULTS.get(body.data_type, {})
     prefix = body.prefix if body.prefix is not None else defaults.get("prefix")
@@ -227,13 +234,13 @@ def update_user_label(
             ),
         )
         if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Label not found")
+            raise_not_found_error("DB_RECORD_NOT_FOUND", "Label not found")
         conn.commit()
         cur.close()
         return {"message": "Label updated"}
     except HTTPException: raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise_internal_error(str(exc))
     finally:
         release(conn)
 
@@ -241,7 +248,7 @@ def update_user_label(
 @router.delete("/system/user-labels/{label_id}")
 def delete_user_label(label_id: str, user: CurrentUser = CurrentUser):
     if user.role not in ADMIN_ROLES:
-        raise HTTPException(status_code=403, detail="Admins only")
+        raise_insufficient_permissions("Admins only")
     conn, release = _get_db()
     try:
         tenant_id = _get_tenant(conn, user.username)
@@ -251,13 +258,13 @@ def delete_user_label(label_id: str, user: CurrentUser = CurrentUser):
             (label_id, tenant_id),
         )
         if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Label not found")
+            raise_not_found_error("DB_RECORD_NOT_FOUND", "Label not found")
         conn.commit()
         cur.close()
         return {"message": "Label deleted"}
     except HTTPException: raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise_internal_error(str(exc))
     finally:
         release(conn)
 

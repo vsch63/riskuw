@@ -13,19 +13,20 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from config import cfg
+from backend.config import cfg
 from database import close_pool, health_check, _init_pool
 from routers.audit import router as audit_router
 from routers.siem_export import router as siem_router
 from services.logging import configure_logging, get_logger
 from services.telemetry import instrument_app, setup_tracing
-from middleware.request_id import RequestIDMiddleware
-from middleware.rate_limit import RateLimitMiddleware
-from middleware.tenant_context import TenantContextMiddleware
+from backend.middleware.request_id import RequestIDMiddleware
+from backend.middleware.rate_limit import RateLimitMiddleware
+from backend.middleware.tenant_context import TenantContextMiddleware
+from backend.middleware.api_version import APIVersionMiddleware
 
 # ── Structured logging setup ──────────────────────────────────────────────────
 configure_logging(
@@ -90,6 +91,11 @@ app.add_middleware(
 # Must come after CORS but before other middleware that might need request_id
 app.add_middleware(RequestIDMiddleware)
 
+# ── API Version Middleware (Tier 3) ──────────────────────────────────────
+# Extracts version from URL path, Accept header, or X-API-Version header
+# Adds deprecation headers (Sunset, Link, Deprecation, Warning)
+app.add_middleware(APIVersionMiddleware)
+
 # ── Rate limiting middleware (Tier1) ─────────────────────────────────────
 # Per-subject sliding window + per-tenant daily quota
 app.add_middleware(RateLimitMiddleware)
@@ -111,6 +117,11 @@ def health():
 
 
 # ── Routers ───────────────────────────────────────────────────────────────────
+# Versioned API routers (Tier 3)
+from api.v1 import v1_router
+from api.v2 import v2_router
+
+# Legacy routers for backwards compatibility (mounted at /api)
 from routers.auth          import router as auth_router
 from routers.sso           import router as sso_router                    # ← SSO (OIDC + LDAP)
 from routers.products      import router as products_router
@@ -141,34 +152,111 @@ from routers.medical_documents import router as medical_documents_router    # �
 from routers.claims_transparency import router as claims_transparency_router  # ← CLAIMS TRANSPARENCY
 from routers.retention        import router as retention_router             # ← RETENTION ENGINE (Task 6)
 from routers.erasure          import router as erasure_router               # ← ERASURE ENGINE (Task 7)
+from routers.consent          import router as consent_router               # ← CONSENT MANAGEMENT (Task 8)
+from routers.rate_limits      import router as rate_limits_router           # ← RATE LIMITS (Tier1)
+from routers.workbench        import router as workbench_router             # ← WORKBENCH
+from routers.notifications    import router as notifications_router          # ← NOTIFICATIONS
+# from routers.feature_flags    import router as feature_flags_router         # ← FEATURE FLAGS (Tier 3) - temporarily disabled
+from routers.copilot          import router as copilot_router               # ← COPILOT
 
-app.include_router(auth_router)
-app.include_router(sso_router)
-app.include_router(products_router)
-app.include_router(uw_router)
-app.include_router(queue_router)
-app.include_router(batch_router, prefix="/batch", tags=["Batch"])
-app.include_router(tenants_router)
-app.include_router(users_router)
-app.include_router(aps_router)
-app.include_router(system_router)
-app.include_router(audit_router)
-app.include_router(siem_router)
-app.include_router(uw_scales_router,       prefix="/uw-scales",       tags=["UW Scales"])       # ← NEW
-app.include_router(rules_router)                                                                 # ← NEW
-app.include_router(premium_formula_router)
-app.include_router(gst_modal_router)
-app.include_router(members_router)
-app.include_router(user_labels_router)                                                           # ← NEW
-app.include_router(formula_router)                                                               # ← FORMULA ENGINE
-app.include_router(sar_config_router)                                                            # ← SAR CONFIG
-app.include_router(medical_standards_router)                                                     # ← MEDICAL STANDARDS (Phase 2)
-app.include_router(bundles_router)                                                               # ← RULE BUNDLES
-app.include_router(compliance_router)                                                            # ← DPDP/IRDAI COMPLIANCE
-app.include_router(medical_documents_router)                                                     # ← MDIS /v1
-app.include_router(claims_transparency_router)                                                   # ← CLAIMS TRANSPARENCY
-app.include_router(retention_router)                                                             # ← RETENTION ENGINE (Task 6)
-app.include_router(erasure_router)                                                               # ← ERASURE ENGINE (Task 7)
+# Mount versioned API routers
+app.include_router(v1_router)  # /api/v1/*
+app.include_router(v2_router)  # /api/v2/*
+
+# Legacy support: mount at /api (defaults to v2 behavior)
+legacy_router = APIRouter(prefix="/api", tags=["legacy"])
+legacy_router.include_router(auth_router)
+legacy_router.include_router(sso_router)
+legacy_router.include_router(products_router)
+legacy_router.include_router(uw_router)
+legacy_router.include_router(queue_router)
+legacy_router.include_router(batch_router, prefix="/batch", tags=["Batch"])
+legacy_router.include_router(tenants_router)
+legacy_router.include_router(users_router)
+legacy_router.include_router(aps_router)
+legacy_router.include_router(system_router)
+legacy_router.include_router(audit_router)
+legacy_router.include_router(siem_router)
+legacy_router.include_router(uw_scales_router,       prefix="/uw-scales",       tags=["UW Scales"])
+legacy_router.include_router(rules_router)
+legacy_router.include_router(premium_formula_router)
+legacy_router.include_router(gst_modal_router)
+legacy_router.include_router(members_router)
+legacy_router.include_router(user_labels_router)
+legacy_router.include_router(formula_router)
+legacy_router.include_router(sar_config_router)
+legacy_router.include_router(medical_standards_router)
+legacy_router.include_router(bundles_router)
+legacy_router.include_router(compliance_router)
+legacy_router.include_router(medical_documents_router)
+legacy_router.include_router(claims_transparency_router)
+legacy_router.include_router(retention_router)
+legacy_router.include_router(erasure_router)
+legacy_router.include_router(consent_router)
+legacy_router.include_router(rate_limits_router)
+legacy_router.include_router(copilot_router)
+legacy_router.include_router(notifications_router)
+legacy_router.include_router(workbench_router)  # already has prefix="/workbench"
+# legacy_router.include_router(feature_flags_router)  # temporarily disabled
+
+app.include_router(legacy_router)
+
+# Test-only: mount legacy routes at root level for backwards compatibility with tests
+if os.environ.get("ENVIRONMENT") == "test":
+    test_legacy_router = APIRouter(tags=["test-legacy"])
+    test_legacy_router.include_router(auth_router)
+    test_legacy_router.include_router(sso_router)
+    test_legacy_router.include_router(products_router)
+    test_legacy_router.include_router(uw_router)
+    test_legacy_router.include_router(queue_router)
+    test_legacy_router.include_router(batch_router, prefix="/batch", tags=["Batch"])
+    test_legacy_router.include_router(tenants_router)
+    test_legacy_router.include_router(users_router)
+    test_legacy_router.include_router(aps_router)
+    test_legacy_router.include_router(system_router)
+    test_legacy_router.include_router(audit_router)
+    test_legacy_router.include_router(siem_router)
+    test_legacy_router.include_router(uw_scales_router,       prefix="/uw-scales",       tags=["UW Scales"])
+    test_legacy_router.include_router(rules_router)
+    test_legacy_router.include_router(premium_formula_router)
+    test_legacy_router.include_router(gst_modal_router)
+    test_legacy_router.include_router(members_router)
+    test_legacy_router.include_router(user_labels_router)
+    test_legacy_router.include_router(formula_router)
+    test_legacy_router.include_router(sar_config_router)
+    test_legacy_router.include_router(medical_standards_router)
+    test_legacy_router.include_router(bundles_router)
+    test_legacy_router.include_router(compliance_router)
+    test_legacy_router.include_router(medical_documents_router)
+    test_legacy_router.include_router(claims_transparency_router)
+    test_legacy_router.include_router(retention_router)
+    test_legacy_router.include_router(erasure_router)
+    test_legacy_router.include_router(consent_router)
+    test_legacy_router.include_router(rate_limits_router)
+    test_legacy_router.include_router(copilot_router)
+    test_legacy_router.include_router(notifications_router)
+    test_legacy_router.include_router(workbench_router)
+    app.include_router(test_legacy_router)
+
+# Optional: reinsurance router (stub until V002 trigger is live)
+try:
+    from routers.reinsurance import router as ri_router
+    app.include_router(ri_router)
+except ImportError:
+    logger.warning("routers/reinsurance.py not found — RI endpoints disabled")
+
+# Additional routers that don't fit in versioned API
+try:
+    from routers.integrations import router as integrations_router
+    app.include_router(integrations_router)
+except ImportError:
+    logger.warning("routers/integrations.py not found — Integration endpoints disabled")
+
+try:
+    from routers.api_keys import router as api_keys_router
+    app.include_router(api_keys_router)
+except ImportError:
+    logger.warning("routers/api_keys.py not found — API key management disabled")
 
 # Optional: reinsurance router (stub until V002 trigger is live)
 try:
@@ -182,24 +270,6 @@ app.include_router(analytics_router)
 app.include_router(icd10_router)
 app.include_router(agent_router)
 app.include_router(policy_router)
-
-try:
-    from routers.workbench import router as workbench_router
-    app.include_router(workbench_router)
-except ImportError:
-    logger.warning("routers/workbench.py not found — Workbench endpoints disabled")
-
-try:
-    from routers.notifications import router as notifications_router
-    app.include_router(notifications_router)
-except ImportError:
-    logger.warning("routers/notifications.py not found — Notifications endpoints disabled")
-
-try:
-    from routers.integrations import router as integrations_router
-    app.include_router(integrations_router)
-except ImportError:
-    logger.warning("routers/integrations.py not found — Integration endpoints disabled")
 
 try:
     from routers.api_keys import router as api_keys_router

@@ -2,7 +2,7 @@
 backend/config.py
 ──────────────────
 Single source of truth for all environment-driven configuration.
-Imported as:  from config import cfg
+Imported as:  from backend.config import cfg
 """
 from __future__ import annotations
 
@@ -174,7 +174,7 @@ def _validate_vault() -> None:
     if cfg.environment == "test":
         return
     # Lazy import to avoid import cycle
-    from vaultmgr.vault_client import get_vault_status, vault
+    from backend.vaultmgr.vault_client import get_vault_status, vault
 
     status = get_vault_status()
     if not status["enabled"]:
@@ -194,7 +194,7 @@ def _resolve_secrets() -> None:
     if cfg.environment == "test":
         return
     # Lazy import to avoid import cycle (vault_client imports nothing from config at module level)
-    from vaultmgr.vault_client import resolve_secret, vault
+    from backend.vaultmgr.vault_client import resolve_secret, vault
 
     env = cfg.environment or "development"
 

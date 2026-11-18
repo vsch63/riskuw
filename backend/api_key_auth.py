@@ -20,8 +20,15 @@ import secrets
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, Header, Request
 from pydantic import BaseModel
+
+from backend.services.error_handler import (  # noqa: E402
+    raise_invalid_credentials,
+    raise_token_expired,
+    raise_token_invalid,
+    raise_tenant_mismatch,
+)
 
 
 class APIKeyContext(BaseModel):
@@ -56,10 +63,7 @@ async def verify_api_key(
     Updates last_used_at/last_used_ip/request_count on successful auth.
     """
     if not x_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing X-API-Key header. Generate a key in the Developer Portal.",
-        )
+        raise_invalid_credentials("Missing X-API-Key header. Generate a key in the Developer Portal.")
 
     key_hash = hash_key(x_api_key)
 
@@ -76,22 +80,22 @@ async def verify_api_key(
         row = cur.fetchone()
 
         if not row:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid API key")
+            raise_invalid_credentials("Invalid API key")
 
         d = dict(row) if hasattr(row, "keys") else dict(zip(
             ["id", "tenant_id", "environment", "is_active", "expires_at", "tenant_status", "api_enabled"], row))
 
         if not d["is_active"]:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This API key has been revoked")
+            raise_token_invalid("This API key has been revoked")
 
         if d.get("expires_at") and d["expires_at"] < datetime.now(timezone.utc):
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "This API key has expired")
+            raise_token_expired("This API key has expired")
 
-        from config import cfg
+        from backend.config import cfg
         if d.get("tenant_status") not in {"ACTIVE", "TRIAL"} or not d.get("api_enabled"):
-            raise HTTPException(403, "Tenant API access is unavailable")
+            raise_tenant_mismatch("Tenant API access is unavailable")
         if d["environment"] != cfg.api_key_environment:
-            raise HTTPException(403, "API key environment does not match this service")
+            raise_tenant_mismatch("API key environment does not match this service")
 
         # Update usage tracking (best-effort, non-blocking)
         try:
@@ -166,6 +170,7 @@ async def verify_jwt_or_api_key(
     web UI (JWT) and external API integrations (API key).
     Tries API key first if present, else falls back to JWT.
     """
+    from backend.services.error_handler import raise_invalid_credentials
     # Path 1: API key
     if x_api_key:
         ctx = await verify_api_key(request, x_api_key)
@@ -189,10 +194,7 @@ async def verify_jwt_or_api_key(
             auth_method="jwt",
         )
 
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Provide either an X-API-Key header or a Bearer JWT token",
-    )
+    raise_invalid_credentials("Provide either an X-API-Key header or a Bearer JWT token")
 
 
 FlexibleAuth = Annotated[ResolvedAuth, Depends(verify_jwt_or_api_key)]

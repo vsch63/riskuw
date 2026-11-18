@@ -12,6 +12,8 @@ httpx==0.28.0                   # async HTTP client (healthchecks, webhooks)
 # ── Database ─────────────────────────────────────────────────────────────────
 psycopg2-binary==2.9.10         # PostgreSQL adapter
 # psycopg2==2.9.10              # use this (not binary) in production for perf
+asyncpg==0.30.0                 # Async PostgreSQL adapter for SQLAlchemy async engine
+sqlalchemy==2.0.34              # SQL toolkit & ORM
 
 # ── Auth ─────────────────────────────────────────────────────────────────────
 bcrypt==4.2.1

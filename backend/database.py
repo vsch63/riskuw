@@ -17,18 +17,23 @@ matching the existing Streamlit code's pattern.
 Supports request-scoped connections via request.state (primary) and
 contextvars (fallback for dependencies without request access) for
 middleware that needs to set session variables (e.g., RLS tenant isolation).
+
+Also provides SQLAlchemy async engine and session for new routers.
 """
 from __future__ import annotations
 
 import contextvars
 import logging
 import threading
+from typing import AsyncGenerator
 
 import psycopg2
 import psycopg2.extras
 import psycopg2.pool
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
-from config import cfg
+from backend.config import cfg
 
 logger = logging.getLogger("uw_platform")
 
@@ -39,6 +44,53 @@ _lock = threading.Lock()
 _request_conn: contextvars.ContextVar[psycopg2.extensions.connection | None] = contextvars.ContextVar(
     "_request_conn", default=None
 )
+
+# SQLAlchemy async engine and session factory
+_async_engine = None
+_async_session_factory = None
+
+
+def _get_async_engine():
+    """Get or create the SQLAlchemy async engine."""
+    global _async_engine
+    if _async_engine is None:
+        # Convert postgresql:// to postgresql+asyncpg://
+        dsn = cfg.database_url
+        if dsn.startswith("postgresql://"):
+            dsn = dsn.replace("postgresql://", "postgresql+asyncpg://", 1)
+        _async_engine = create_async_engine(
+            dsn,
+            echo=False,
+            poolclass=NullPool,  # Use NullPool for async; connection pooling handled by psycopg2
+        )
+        logger.info("SQLAlchemy async engine created")
+    return _async_engine
+
+
+def _get_async_session_factory():
+    """Get or create the SQLAlchemy async session factory."""
+    global _async_session_factory
+    if _async_session_factory is None:
+        _async_session_factory = async_sessionmaker(
+            _get_async_engine(),
+            class_=AsyncSession,
+            expire_on_commit=False,
+        )
+    return _async_session_factory
+
+
+async def get_db() -> AsyncGenerator[AsyncSession, None]:
+    """FastAPI dependency that provides an AsyncSession."""
+    factory = _get_async_session_factory()
+    async with factory() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise
+        finally:
+            await session.close()
 
 
 def _init_pool() -> psycopg2.pool.ThreadedConnectionPool:
@@ -60,24 +112,31 @@ def _init_pool() -> psycopg2.pool.ThreadedConnectionPool:
     return _pool
 
 
-def get_conn(request=None) -> psycopg2.extensions.connection:
+def get_conn(request=None, *, use_request_conn: bool = True) -> psycopg2.extensions.connection:
     """Borrow a connection from the pool.
 
     Priority:
     1. Request-scoped connection on request.state (set by middleware)
     2. Request-scoped connection in context variable (fallback for dependencies)
     3. New connection from pool
+
+    Args:
+        request: FastAPI request object (optional)
+        use_request_conn: If False, skip request-scoped connections and get a fresh one from pool.
+                         Use for background tasks or dependency resolution that shouldn't
+                         share the request's transaction.
     """
     # 1. Check request.state (primary - set by middleware)
-    if request is not None:
+    if use_request_conn and request is not None:
         req_conn = getattr(request.state, "db_conn", None)
         if req_conn is not None and not req_conn.closed:
             return req_conn
 
     # 2. Check context variable (fallback for dependencies without request)
-    req_conn = _request_conn.get()
-    if req_conn is not None and not req_conn.closed:
-        return req_conn
+    if use_request_conn:
+        req_conn = _request_conn.get()
+        if req_conn is not None and not req_conn.closed:
+            return req_conn
 
     # 3. Get new connection from pool
     pool = _pool or _init_pool()

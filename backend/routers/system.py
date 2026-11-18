@@ -368,6 +368,50 @@ def load_state_preset(body: dict, current: CurrentUser):
             ("TG","Telangana"),("TR","Tripura"),("UP","Uttar Pradesh"),
             ("UT","Uttarakhand"),("WB","West Bengal"),
         ],
+        "US": [
+            ("AL","Alabama"),("AK","Alaska"),("AZ","Arizona"),("AR","Arkansas"),
+            ("CA","California"),("CO","Colorado"),("CT","Connecticut"),("DE","Delaware"),
+            ("FL","Florida"),("GA","Georgia"),("HI","Hawaii"),("ID","Idaho"),
+            ("IL","Illinois"),("IN","Indiana"),("IA","Iowa"),("KS","Kansas"),
+            ("KY","Kentucky"),("LA","Louisiana"),("ME","Maine"),("MD","Maryland"),
+            ("MA","Massachusetts"),("MI","Michigan"),("MN","Minnesota"),("MS","Mississippi"),
+            ("MO","Missouri"),("MT","Montana"),("NE","Nebraska"),("NV","Nevada"),
+            ("NH","New Hampshire"),("NJ","New Jersey"),("NM","New Mexico"),("NY","New York"),
+            ("NC","North Carolina"),("ND","North Dakota"),("OH","Ohio"),("OK","Oklahoma"),
+            ("OR","Oregon"),("PA","Pennsylvania"),("RI","Rhode Island"),("SC","South Carolina"),
+            ("SD","South Dakota"),("TN","Tennessee"),("TX","Texas"),("UT","Utah"),
+            ("VT","Vermont"),("VA","Virginia"),("WA","Washington"),("WV","West Virginia"),
+            ("WI","Wisconsin"),("WY","Wyoming"),("DC","District of Columbia"),
+            ("PR","Puerto Rico"),("GU","Guam"),("VI","U.S. Virgin Islands"),
+        ],
+        "GB": [
+            ("ENG","England"),("SCT","Scotland"),("WLS","Wales"),("NIR","Northern Ireland"),
+        ],
+        "AE": [
+            ("AZ","Abu Dhabi"),("AJ","Ajman"),("DU","Dubai"),("FU","Fujairah"),
+            ("RA","Ras Al Khaimah"),("SH","Sharjah"),("UQ","Umm Al Quwain"),
+        ],
+        "SG": [
+            ("01","Central Singapore"),("02","North East"),("03","North West"),
+            ("04","South East"),("05","South West"),
+        ],
+        "AU": [
+            ("NSW","New South Wales"),("VIC","Victoria"),("QLD","Queensland"),
+            ("WA","Western Australia"),("SA","South Australia"),("TAS","Tasmania"),
+            ("ACT","Australian Capital Territory"),("NT","Northern Territory"),
+        ],
+        "CA": [
+            ("AB","Alberta"),("BC","British Columbia"),("MB","Manitoba"),
+            ("NB","New Brunswick"),("NL","Newfoundland and Labrador"),("NS","Nova Scotia"),
+            ("ON","Ontario"),("PE","Prince Edward Island"),("QC","Quebec"),
+            ("SK","Saskatchewan"),("NT","Northwest Territories"),("NU","Nunavut"),
+            ("YT","Yukon"),
+        ],
+        "ZA": [
+            ("EC","Eastern Cape"),("FS","Free State"),("GP","Gauteng"),
+            ("KZN","KwaZulu-Natal"),("LP","Limpopo"),("MP","Mpumalanga"),
+            ("NW","North West"),("NC","Northern Cape"),("WC","Western Cape"),
+        ],
     }
     states = PRESETS.get(country, [])
     if not states:
@@ -418,6 +462,14 @@ class ErrorCodeCreate(BaseModel):
     resolution: Optional[str] = None
 
 
+class ErrorCodeUpdate(BaseModel):
+    category:   Optional[str] = None
+    severity:   Optional[str] = None
+    message:    Optional[str] = None
+    resolution: Optional[str] = None
+    is_active:  Optional[bool] = None
+
+
 @router.post("/error-codes", status_code=201)
 def create_error_code(body: ErrorCodeCreate, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
@@ -438,6 +490,49 @@ def create_error_code(body: ErrorCodeCreate, current: CurrentUser):
         conn.commit()
         cur.close()
         return {"status": "saved", "code": body.code.upper()}
+    finally:
+        release(conn)
+
+
+@router.put("/error-codes/{code}")
+def update_error_code(code: str, body: ErrorCodeUpdate, current: CurrentUser):
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Admins only")
+    conn, release = _get_db()
+    try:
+        cur = conn.cursor()
+        # Build dynamic update query
+        updates = []
+        params = []
+        if body.category is not None:
+            updates.append("category = %s")
+            params.append(body.category)
+        if body.severity is not None:
+            updates.append("severity = %s")
+            params.append(body.severity)
+        if body.message is not None:
+            updates.append("description = %s")
+            params.append(body.message)
+        if body.resolution is not None:
+            updates.append("resolution_hint = %s")
+            params.append(body.resolution)
+        if body.is_active is not None:
+            updates.append("is_active = %s")
+            params.append(body.is_active)
+
+        if not updates:
+            raise HTTPException(400, "No fields to update")
+
+        params.append(code.upper())
+        cur.execute(
+            f"UPDATE error_codes SET {', '.join(updates)} WHERE error_code = %s",
+            params,
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(404, "Error code not found")
+        conn.commit()
+        cur.close()
+        return {"status": "updated", "code": code.upper()}
     finally:
         release(conn)
 

@@ -23,13 +23,24 @@ from typing import Any
 
 import bcrypt
 import pyotp
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request
 from jose import jwt
 from deps import CurrentUser, AdminOnly, TokenData, get_current_user, SECRET_KEY, ALGORITHM
-from config import cfg
+from backend.config import cfg
 from schemas.auth import (
     LoginRequest, MFAVerifyRequest, MFASetupRequest, MFAVerifySetupRequest,
     TokenResponse, UserCreate, UserOut, PasswordReset,
+)
+from backend.services.error_handler import (
+    raise_invalid_credentials,
+    raise_account_locked,
+    raise_mfa_required,
+    raise_mfa_invalid,
+    raise_token_invalid,
+    raise_not_found_error,
+    raise_insufficient_permissions,
+    raise_unprocessable_error,
+    raise_conflict_error,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -53,7 +64,7 @@ def _assert_admin_target(cur, current: TokenData, username: str, new_role: str |
     )
     row = cur.fetchone()
     if not row:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise_not_found_error("AUTH_USER_INACTIVE", f"User not found: {username}")
     target = dict(row) if hasattr(row, "keys") else dict(zip(["username", "role", "tenant_id"], row))
 
     if current.role == "admin":
@@ -167,10 +178,7 @@ async def login(body: LoginRequest, request: Request):
         if row:
             locked = row[0] if isinstance(row, tuple) else row.get("locked_until")
             if locked and locked > datetime.now(timezone.utc):
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=f"Account locked until {locked.isoformat()}. Too many failed attempts.",
-                )
+                raise_account_locked(f"Account locked until {locked.isoformat()}. Too many failed attempts.")
 
         # Fetch user — accept both username and email (industry standard)
         cur.execute(
@@ -199,11 +207,11 @@ async def login(body: LoginRequest, request: Request):
 
         if not user or not user_dict.get("is_active"):
             _record_failed(conn, body.username, ip)
-            raise HTTPException(status_code=401, detail="Invalid username or password")
+            raise_invalid_credentials("Invalid username or password")
 
         if not _verify(body.password, user_dict["hashed_password"] or ""):
             _record_failed(conn, body.username, ip)
-            raise HTTPException(status_code=401, detail="Invalid username or password")
+            raise_invalid_credentials("Invalid username or password")
 
         # Email login must resolve to the canonical username before MFA lookup.
         body.username = user_dict["username"]
@@ -324,10 +332,10 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request):
     try:
         token_data = authenticate_token(body.session_token or "", allow_mfa_challenge=True)
     except HTTPException:
-        raise HTTPException(status_code=401, detail="MFA session expired or invalid")
+        raise_mfa_invalid("MFA session expired or invalid")
 
     if token_data.username != body.username or token_data.token_kind != "mfa_challenge":
-        raise HTTPException(status_code=401, detail="Invalid MFA challenge")
+        raise_mfa_invalid("Invalid MFA challenge")
 
     conn, release = _get_db()
     try:
@@ -338,12 +346,12 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request):
         )
         row = cur.fetchone()
         if not row:
-            raise HTTPException(status_code=401, detail="MFA not configured for this user")
+            raise_mfa_invalid("MFA not configured for this user")
 
         secret = row[0] if isinstance(row, tuple) else row.get("totp_secret")
         totp = pyotp.TOTP(secret)
         if not totp.verify(body.totp_code.strip(), valid_window=1):
-            raise HTTPException(status_code=401, detail="Invalid or expired code")
+            raise_mfa_invalid("Invalid or expired code")
 
         # Fetch role + tenant for full token
         cur.execute(

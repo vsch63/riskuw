@@ -19,11 +19,18 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, Header
 from pydantic import BaseModel, model_validator
 
 from deps import CurrentUser
 from api_key_auth import FlexibleAuth
+from backend.services.error_handler import (
+    raise_insufficient_permissions,
+    raise_service_unavailable,
+    raise_conflict_error,
+    raise_internal_error,
+    raise_unprocessable_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +90,8 @@ class EvaluateRequest(BaseModel):
     product_code: str
     face_amount: float = 0
     coverage_term_yrs: int = 20
+    benefit_term_yrs: int | None = None
+    premium_term_yrs: int | None = None
     # Explicit group-life inputs used by product-scoped BENEFIT formulas.
     # Extra fields remain allowed for carrier-specific USER_LABEL inputs.
     annual_salary: float | None = None
@@ -351,12 +360,57 @@ def evaluate(
     otherwise uses the built-in fallback engine with UW scale integration.
     """
     if current.role not in ("underwriter","senior_underwriter","admin","super_admin","api_client"):
-        raise HTTPException(403, "Underwriters only")
+        raise_insufficient_permissions("Underwriter role required")
+    # Load product terms to use as defaults if not provided
+    # Use new integer columns (benefit_term_yrs, premium_term_yrs) as primary,
+    # fall back to legacy text columns (benefit_terms, premium_terms) for backward compatibility
+    conn_prod, release_prod = _get_db()
+    try:
+        import psycopg2.extras
+        conn_prod.cursor_factory = psycopg2.extras.RealDictCursor
+        cur_prod = conn_prod.cursor()
+        cur_prod.execute(
+            "SELECT benefit_term_yrs, premium_term_yrs, benefit_terms, premium_terms FROM products WHERE product_code=%s AND tenant_id=%s::uuid AND is_active=true",
+            (body.product_code, current.tenant_id)
+        )
+        prod_row = cur_prod.fetchone()
+        cur_prod.close()
+        prod_terms = dict(prod_row) if prod_row else {}
+    finally:
+        release_prod(conn_prod)
+
+    # Use new integer columns first, then fall back to parsing legacy text columns
+    benefit_term_default = prod_terms.get('benefit_term_yrs')
+    if benefit_term_default is None:
+        benefit_terms_text = prod_terms.get('benefit_terms')
+        if benefit_terms_text:
+            try:
+                benefit_term_default = int(benefit_terms_text.split(',')[0].strip())
+            except (ValueError, IndexError):
+                pass
+
+    premium_term_default = prod_terms.get('premium_term_yrs')
+    if premium_term_default is None:
+        premium_terms_text = prod_terms.get('premium_terms')
+        if premium_terms_text:
+            try:
+                premium_term_default = int(premium_terms_text.split(',')[0].strip())
+            except (ValueError, IndexError):
+                pass
+
+    # Use provided values or fall back to product defaults, then to coverage_term_yrs
+    benefit_term = body.benefit_term_yrs or benefit_term_default or body.coverage_term_yrs
+    premium_term = body.premium_term_yrs or premium_term_default or body.coverage_term_yrs
+
+    # Update body for downstream processing
+    body.benefit_term_yrs = benefit_term
+    body.premium_term_yrs = premium_term
+
     try:
         from services.uw_engine import run_evaluation
         result = run_evaluation(body.model_dump(), current.username, current.tenant_id)
     except ImportError as exc:
-        raise HTTPException(503, "Underwriting engine unavailable; no decision issued") from exc
+        raise_service_unavailable("Underwriting engine", "Underwriting engine unavailable; no decision issued")
 
     # Apply ICD-10 extra debit points
     extra_debits = getattr(body, 'extra_debit_points', 0) or 0
@@ -392,6 +446,10 @@ def evaluate(
         elif new_debits > stp:
             result["outcome"] = "APPROVED_RATED"
 
+    # Add policy term and premium term to result for frontend display
+    result["benefit_term_yrs"] = benefit_term
+    result["premium_term_yrs"] = premium_term
+
 
     # Echo request context so the letter/PDF generators can render it. The
     # engine already returns product_code/face_amount on the normal path; this
@@ -416,12 +474,9 @@ def evaluate(
     except Exception as exc:
         from services.canonical_case import IdempotencyConflict
         if isinstance(exc, IdempotencyConflict):
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise_conflict_error(str(exc))
         logger.error("Canonical evaluation persistence failed", exc_info=exc)
-        raise HTTPException(
-            status_code=503,
-            detail="Underwriting decision could not be committed. No case was issued.",
-        ) from exc
+        raise_service_unavailable("Underwriting persistence", "Underwriting decision could not be committed. No case was issued.")
 
     # ── Send decision email if applicant email is available ───────────────────
     try:
@@ -1368,7 +1423,7 @@ def ai_audit(
         }
     except Exception as e:
         logger.error(f"ai_audit failed: {e}", exc_info=True)
-        raise HTTPException(500, f"Failed to load AI audit log: {e}")
+        raise_internal_error(f"Failed to load AI audit log: {e}")
     finally:
         release(conn)
 
@@ -1453,7 +1508,7 @@ def get_rider_config(base_product_code: str, current: CurrentUser):
             result.append(d)
         return result
     except Exception as e:
-        raise HTTPException(500, f"Rider config lookup failed: {e}")
+        raise_internal_error(f"Rider config lookup failed: {e}")
     finally:
         release(conn)
 
@@ -1467,14 +1522,14 @@ def evaluate_proposal(body: ProposalRequest, current: FlexibleAuth):
     Returns per-benefit decisions + composite overall_status + total premium.
     """
     if current.role not in ("underwriter","senior_underwriter","admin","super_admin","api_client"):
-        raise HTTPException(403, "Underwriters only")
+        raise_insufficient_permissions("Underwriter role required")
 
     if not body.benefits:
-        raise HTTPException(400, "At least one benefit (BASE) is required")
+        raise_unprocessable_error("VALIDATION_MISSING_FIELD", "At least one benefit (BASE) is required")
 
     base = next((b for b in body.benefits if b.benefit_type == "BASE"), None)
     if not base:
-        raise HTTPException(400, "First benefit must have benefit_type='BASE'")
+        raise_unprocessable_error("VALIDATION_CROSS_FIELD", "First benefit must have benefit_type='BASE'")
 
     import time
     conn, release = _get_db()
@@ -1665,7 +1720,7 @@ def evaluate_proposal(body: ProposalRequest, current: FlexibleAuth):
                 from services.uw_engine import run_evaluation
                 uw_result = run_evaluation(payload, current.username, current.tenant_id)
             except ImportError as exc:
-                raise HTTPException(503, "Underwriting engine unavailable; no decision issued") from exc
+                raise_service_unavailable("Underwriting engine", "Underwriting engine unavailable; no decision issued")
 
             outcome          = uw_result.get("outcome", "ERROR")
             net_debits       = uw_result.get("net_debit_points", 0)
@@ -1855,6 +1910,6 @@ def evaluate_proposal(body: ProposalRequest, current: FlexibleAuth):
         raise
     except Exception as e:
         logger.error(f"evaluate_proposal failed: {e}", exc_info=True)
-        raise HTTPException(500, f"Proposal evaluation failed: {e}")
+        raise_internal_error(f"Proposal evaluation failed: {e}")
     finally:
         release(conn)

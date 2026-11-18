@@ -69,7 +69,7 @@ def _configuration_referral(product_code: str, applicant_ref: str, reason: str,
 def _get_thresholds(product_code: str, tenant_id=None) -> dict:
     conn = None
     try:
-        from database import get_conn, release_conn
+        from backend.database import get_conn, release_conn
         conn = get_conn()
         cur = conn.cursor()
         row = None
@@ -95,6 +95,10 @@ def _get_thresholds(product_code: str, tenant_id=None) -> dict:
                 (product_code, tenant_id),
             )
             row = cur.fetchone()
+
+        # If tenant_id is provided but no tenant-specific thresholds found, return config error
+        if tenant_id and not row:
+            return {"_configuration_error": f"No decision thresholds configured for product '{product_code}' in tenant"}
 
         # Priority 3: product_decision_thresholds without tenant_id (system default for product)
         if not row:
@@ -133,7 +137,9 @@ def _get_thresholds(product_code: str, tenant_id=None) -> dict:
         if conn is not None:
             release_conn(conn)
 
-    # Fallback: system-wide defaults (used when no product-specific config exists)
+    # Fallback: system-wide defaults (used when no product-specific config exists and no tenant_id)
+    if tenant_id:
+        return {"_configuration_error": f"No decision thresholds configured for product '{product_code}' in tenant"}
     return {
         "stp_threshold":     DEFAULT_STP_THRESHOLD,
         "refer_threshold":   DEFAULT_REFER_THRESHOLD,
@@ -152,7 +158,7 @@ def _get_product(product_code: str, tenant_id=None) -> dict:
     # Priority: tenant-specific > system default (no tenant_id)
     conn = None
     try:
-        from database import get_conn, release_conn
+        from backend.database import get_conn, release_conn
         conn = get_conn()
         cur = conn.cursor()
         row = None
@@ -163,31 +169,35 @@ def _get_product(product_code: str, tenant_id=None) -> dict:
         if tenant_id:
             try:
                 cur.execute(
-                    f"SELECT {base_cols}, available_terms "
+                    f"SELECT {base_cols}, available_terms, benefit_terms, premium_terms "
                     "FROM products WHERE product_code=%s AND tenant_id=%s::uuid AND is_active=true LIMIT 1",
                     (product_code, tenant_id),
                 )
             except Exception:
                 conn.rollback()
                 cur.execute(
-                    f"SELECT {base_cols} "
+                    f"SELECT {base_cols}, benefit_terms, premium_terms "
                     "FROM products WHERE product_code=%s AND tenant_id=%s::uuid AND is_active=true LIMIT 1",
                     (product_code, tenant_id),
                 )
             row = cur.fetchone()
 
+        # If tenant_id is provided but no tenant-specific product found, return config error
+        if tenant_id and not row:
+            return {"_configuration_error": f"Product '{product_code}' not found in tenant catalog"}
+
         # Priority 2: system default product (no tenant_id)
         if not row:
             try:
                 cur.execute(
-                    f"SELECT {base_cols}, available_terms "
+                    f"SELECT {base_cols}, available_terms, benefit_terms, premium_terms "
                     "FROM products WHERE product_code=%s AND is_active=true LIMIT 1",
                     (product_code,),
                 )
             except Exception:
                 conn.rollback()
                 cur.execute(
-                    f"SELECT {base_cols} "
+                    f"SELECT {base_cols}, benefit_terms, premium_terms "
                     "FROM products WHERE product_code=%s AND is_active=true LIMIT 1",
                     (product_code,),
                 )
@@ -195,9 +205,10 @@ def _get_product(product_code: str, tenant_id=None) -> dict:
 
         cur.close()
         if row:
-            return dict(row) if hasattr(row, "keys") else dict(
-                zip(["min_age","max_age","min_face","max_face","available_terms","is_gi"], row)
+            d = dict(row) if hasattr(row, "keys") else dict(
+                zip(["min_age","max_age","min_face","max_face","available_terms","is_gi","benefit_terms","premium_terms"], row)
             )
+            return d
     except Exception as exc:
         logger.warning("Could not load product from DB", exc_info=exc)
         # Fall through to system defaults on DB error
@@ -205,10 +216,13 @@ def _get_product(product_code: str, tenant_id=None) -> dict:
         if conn is not None:
             release_conn(conn)
 
-    # Fallback: system-wide defaults (used when no product-specific config exists)
+    # Fallback: system-wide defaults (used when no product-specific config exists and no tenant_id)
+    if tenant_id:
+        return {"_configuration_error": f"Product '{product_code}' not found in tenant catalog"}
     return {
         "min_age": 18, "max_age": 70, "min_face": 0, "max_face": 0,
         "available_terms": None, "is_gi": False,
+        "benefit_terms": None, "premium_terms": None,
     }
 
 
@@ -468,7 +482,7 @@ _BUILTIN_STANDARDS = [
 def _cond_ok(condition, context) -> bool:
     """Evaluate a typed condition tree against the flat context. Reuses the
     formula engine's evaluator (stateless) so ops stay in one place."""
-    from services.sar_engine import FormulaEngine
+    from backend.services.sar_engine import FormulaEngine
     try:
         return bool(FormulaEngine()._eval_condition(condition, context))
     except Exception:
@@ -511,7 +525,7 @@ def _load_standards(tenant_id, product_code) -> list[dict]:
     has no overrides. A tenant DB failure must not silently ignore its rules."""
     conn = None
     try:
-        from database import get_conn, release_conn
+        from backend.database import get_conn, release_conn
         conn = get_conn()
         cur = conn.cursor()
         cur.execute("""
@@ -616,7 +630,7 @@ def _assemble_standard(first, rows) -> dict:
 def _build_context(payload: dict) -> dict:
     """Flatten the applicant payload into the flat context the standard
     conditions/ranges evaluate against, plus derived fields."""
-    from services.formula_context import build_formula_context
+    from backend.services.formula_context import build_formula_context
 
     ctx: dict[str, Any] = {}
     for k in ("age", "gender", "face_amount", "occupation_class", "tobacco_status",
@@ -780,8 +794,8 @@ def run_evaluation(payload: dict, actor: str, tenant_id: str | None) -> dict:
     benefit_detail = None
     if submitted_face_amount <= 0:
         try:
-            from database import get_conn, release_conn
-            from services.premium_engine import PremiumEngine
+            from backend.database import get_conn, release_conn
+            from backend.services.premium_engine import PremiumEngine
             benefit_conn = get_conn()
             try:
                 benefit_result = PremiumEngine(benefit_conn, tenant_id=tenant_id).calculate(
@@ -1024,8 +1038,8 @@ def run_evaluation(payload: dict, actor: str, tenant_id: str | None) -> dict:
     premium_detail   = None
     if outcome in ('APPROVED_STP', 'APPROVED_RATED'):
         try:
-            from database import get_conn, release_conn
-            from services.premium_engine import PremiumEngine
+            from backend.database import get_conn, release_conn
+            from backend.services.premium_engine import PremiumEngine
             prem_conn = get_conn()
             try:
                 engine = PremiumEngine(prem_conn, tenant_id=tenant_id)

@@ -206,6 +206,36 @@ export const sarConfigAPI = {
   upsertNml: (payload: object) => api.post('/sar-config/nml', payload),
 }
 
+// ─── Compliance (Consent, Erasure, Retention, Audit) ────────────────────
+export const complianceAPI = {
+  // Consent
+  listPurposes: (activeOnly = true) => api.get('/consent/purposes', { params: { active_only: activeOnly } }),
+  getConsentRequests: (params?: { applicant_ref?: string; purpose_code?: string; status?: string; limit?: number; offset?: number }) =>
+    api.get('/consent/requests', { params }),
+  getApplicantSummary: (applicantRef: string) => api.get(`/consent/requests/${encodeURIComponent(applicantRef)}`),
+  getConsentLog: (params?: { applicant_ref?: string; purpose_code?: string; limit?: number; offset?: number }) =>
+    api.get('/consent/log', { params }),
+  getActivePolicyVersion: () => api.get('/consent/policy-versions/active'),
+  getComplianceConfig: () => api.get('/consent/compliance'),
+
+  // Erasure
+  listErasureRequests: (params?: { status?: string; limit?: number; offset?: number }) =>
+    api.get('/erasure/requests', { params }),
+  getErasureRequest: (id: string) => api.get(`/erasure/requests/${id}`),
+  listPIIFields: () => api.get('/erasure/pii-fields'),
+
+  // Retention
+  getRetentionStatus: () => api.get('/retention/status'),
+  listRetentionPolicies: () => api.get('/retention/policies'),
+  listRetentionOverrides: () => api.get('/retention/overrides'),
+
+  // Audit / SIEM
+  listAuditEvents: (params?: { limit?: number; offset?: number }) =>
+    api.get('/audit', { params }),
+  exportSIEM: (format: 'json' | 'cef' | 'leef', params?: { start?: string; end?: string; tenant_id?: string }) =>
+    api.get('/siem/export', { params: { format, ...params } }),
+}
+
 // ─── In-app notifications (Phase 3d) ─────────────────────────────
 export const notificationsAPI = {
   list: (unreadOnly = false, limit = 30) =>
@@ -214,6 +244,33 @@ export const notificationsAPI = {
   markRead: (notificationId?: number) =>
     api.post('/notifications/read', notificationId ? { notification_id: notificationId } : { all: true }),
   sync: () => api.post('/notifications/sync'),
+}
+
+// ─── AI Copilot ───────────────────────────────────────────────────
+export const copilotAPI = {
+  // Case Summary
+  generateSummary: (caseId: string) =>
+    api.post(`/copilot/cases/${encodeURIComponent(caseId)}/summary`),
+
+  // Explain Decision
+  explainDecision: (caseId: string) =>
+    api.post(`/copilot/cases/${encodeURIComponent(caseId)}/explain`),
+
+  // Get run status (poll until completed/failed)
+  getRunStatus: (runId: string) =>
+    api.get(`/copilot/runs/${encodeURIComponent(runId)}`),
+
+  // Guideline Q&A
+  askGuidelines: (payload: { question: string; case_id?: string; product_code?: string; reinsurer_code?: string }) =>
+    api.post('/copilot/guidelines/ask', payload),
+
+  // Feedback
+  submitFeedback: (payload: { run_id: string; action: 'accepted' | 'edited' | 'dismissed' | 'escalated'; edited_text?: string; reason?: string }) =>
+    api.post('/copilot/feedback', payload),
+
+  // Override Analytics
+  getOverrideAnalytics: () =>
+    api.get('/copilot/analytics/overrides'),
 }
 
 // ─── Medical Standards (data-driven UW catalogue, V034) ──────────

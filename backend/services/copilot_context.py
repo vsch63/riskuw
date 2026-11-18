@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from database import get_conn, release_conn
+from backend.database import get_conn, release_conn
 
 
 def _row_to_dict(row: Any) -> dict:
@@ -132,14 +132,16 @@ async def build_case_context(case_id: str, tenant_id: str) -> dict[str, Any]:
         # We'll use the exposure data from the decision if available
 
         # 5. Build referral reasons from rules_fired + outstanding requirements
+        # First format the rules to normalize the schema
+        formatted_rules = _format_rules_fired(rules_fired)
         referral_reasons = []
 
         # From rules_fired with hard_stop = true
-        for rule in rules_fired:
-            if isinstance(rule, dict) and rule.get("hard_stop") is True:
+        for rule in formatted_rules:
+            if rule.get("hard_stop") is True:
                 referral_reasons.append({
-                    "text": rule.get("rationale") or f"Rule {rule.get('rule', 'unknown')} triggered hard stop",
-                    "source_ref": f"rule:{rule.get('rule', 'unknown')}"
+                    "text": rule.get("rationale") or f"Rule {rule.get('rule_id', 'unknown')} triggered hard stop",
+                    "source_ref": f"rule:{rule.get('rule_id', 'unknown')}"
                 })
 
         # From outstanding requirements
@@ -232,13 +234,14 @@ def _build_exposure_section(base: dict, rules_fired: list) -> dict:
         if isinstance(raw_result, dict):
             sar_total = raw_result.get("total_sar") or raw_result.get("sar_total")
 
-    # FCL/NML status from rules
+    # FCL/NML status from rules - use formatted rules for consistent schema
+    formatted_rules = _format_rules_fired(rules_fired)
     fcl_status = "NOT_APPLICABLE"
     nml_status = "NOT_APPLICABLE"
 
-    for rule in rules_fired:
+    for rule in formatted_rules:
         if isinstance(rule, dict):
-            rule_id = str(rule.get("rule", "")).upper()
+            rule_id = str(rule.get("rule_id", "")).upper()
             if "FCL" in rule_id or "FREE_COVER" in rule_id:
                 fcl_status = "EXCEEDED" if rule.get("hard_stop") else "WITHIN_LIMIT"
             if "NML" in rule_id or "NON_MEDICAL" in rule_id:
@@ -257,19 +260,33 @@ def _build_exposure_section(base: dict, rules_fired: list) -> dict:
 
 
 def _format_rules_fired(rules_fired: list) -> list[dict]:
-    """Format rules_fired into standard structure."""
+    """Format rules_fired into standard structure.
+
+    Handles both legacy schema (rule, name, hard_stop, inputs, result, rationale)
+    and current schema from findings_json (rule_id, rule_name, category, debit_points).
+    """
     formatted = []
     for rule in rules_fired:
         if not isinstance(rule, dict):
             continue
+
+        # Support both schema formats
+        rule_id = rule.get("rule_id") or rule.get("rule")
+        rule_name = rule.get("rule_name") or rule.get("name") or rule_id
+        hard_stop = rule.get("hard_stop", False)
+        # If hard_stop not explicitly set, infer from category or debit_points
+        if not hard_stop and isinstance(rule.get("category"), str):
+            hard_stop = rule["category"] in ("HARD_STOP", "CONFIGURATION_ERROR", "BLOCKING")
+        debit_points = rule.get("debit_points", rule.get("points", 0))
+
         formatted.append({
-            "rule_id": rule.get("rule"),
-            "rule_name": rule.get("name") or rule.get("rule"),
-            "hard_stop": rule.get("hard_stop", False),
-            "debit_points": rule.get("debit_points", rule.get("points", 0)),
+            "rule_id": rule_id,
+            "rule_name": rule_name,
+            "hard_stop": hard_stop,
+            "debit_points": debit_points,
             "inputs": rule.get("inputs", {}),
             "result": rule.get("result", {}),
-            "rationale": rule.get("reason") or rule.get("rationale"),
+            "rationale": rule.get("rationale") or rule.get("reason") or rule.get("rule_name"),
         })
     return formatted
 

@@ -19,7 +19,7 @@ def download_template(
     # Standard columns always present
     standard_headers = [
         "proposal_ref", "benefit_type", "applicant_ref", "product_code", "age", "gender", "state",
-        "face_amount", "coverage_term_yrs", "premium_mode", "tobacco_status",
+        "face_amount", "coverage_term_yrs", "benefit_term_yrs", "premium_term_yrs", "premium_mode", "tobacco_status",
         "annual_salary", "scheme_member_count", "employer_code",
         "height_inches", "weight_lbs", "systolic_bp", "diastolic_bp",
         "height_cm", "weight_kg", "bmi", "a1c",
@@ -38,6 +38,8 @@ def download_template(
         "state":            "MH",
         "face_amount":      "1000000",
         "coverage_term_yrs":"20",
+        "benefit_term_yrs": "",
+        "premium_term_yrs": "",
         "tobacco_status":   "NEVER",
         "height_inches":    "68",
         "weight_lbs":       "170",
@@ -519,11 +521,65 @@ def _fallback_process(job_id, file_bytes, filename, dry_run,
                         conn.commit()
                     continue  # Skip to next row — do NOT process this record
 
+                # Load product terms as defaults if not provided
+                # Use new integer columns (benefit_term_yrs, premium_term_yrs) as primary,
+                # fall back to legacy text columns (benefit_terms, premium_terms) for backward compatibility
+                if not payload.get("benefit_term_yrs") or not payload.get("premium_term_yrs"):
+                    try:
+                        cur.execute(
+                            "SELECT benefit_term_yrs, premium_term_yrs, benefit_terms, premium_terms FROM products WHERE product_code=%s AND tenant_id=%s::uuid AND is_active=true",
+                            (product_code, tenant_id)
+                        )
+                        prod_row = cur.fetchone()
+                        if prod_row:
+                            prod_terms = dict(prod_row) if hasattr(prod_row, "keys") else dict(zip(["benefit_term_yrs", "premium_term_yrs", "benefit_terms", "premium_terms"], prod_row))
+
+                            # Use new integer columns first
+                            benefit_term_default = prod_terms.get('benefit_term_yrs')
+                            if benefit_term_default is None:
+                                benefit_terms_text = prod_terms.get('benefit_terms')
+                                if benefit_terms_text:
+                                    try:
+                                        benefit_term_default = int(benefit_terms_text.split(',')[0].strip())
+                                    except (ValueError, IndexError):
+                                        pass
+
+                            premium_term_default = prod_terms.get('premium_term_yrs')
+                            if premium_term_default is None:
+                                premium_terms_text = prod_terms.get('premium_terms')
+                                if premium_terms_text:
+                                    try:
+                                        premium_term_default = int(premium_terms_text.split(',')[0].strip())
+                                    except (ValueError, IndexError):
+                                        pass
+
+                            coverage_term = payload.get("coverage_term_yrs")
+                            if coverage_term:
+                                try:
+                                    coverage_term = int(float(coverage_term))
+                                except:
+                                    coverage_term = None
+
+                            if not payload.get("benefit_term_yrs") and benefit_term_default:
+                                payload["benefit_term_yrs"] = benefit_term_default
+                            elif not payload.get("benefit_term_yrs") and coverage_term:
+                                payload["benefit_term_yrs"] = coverage_term
+
+                            if not payload.get("premium_term_yrs") and premium_term_default:
+                                payload["premium_term_yrs"] = premium_term_default
+                            elif not payload.get("premium_term_yrs") and coverage_term:
+                                payload["premium_term_yrs"] = coverage_term
+                    except Exception:
+                        pass  # Use whatever is in payload
+
                 # Type coercions
-                for int_field in ("age","coverage_term_yrs","alcohol_drinks_week"):
+                import logging
+                _logger = logging.getLogger("batch")
+                for int_field in ("age","coverage_term_yrs","benefit_term_yrs","premium_term_yrs","alcohol_drinks_week"):
                     if payload.get(int_field):
                         try: payload[int_field] = int(float(payload[int_field]))
                         except: payload.pop(int_field, None)
+                _logger.info(f"Batch row payload benefit_term_yrs={payload.get('benefit_term_yrs')} premium_term_yrs={payload.get('premium_term_yrs')}")
                 for float_field in ("face_amount","a1c","bmi","annual_income","existing_coverage"):
                     if payload.get(float_field):
                         try: payload[float_field] = float(payload[float_field])
@@ -619,8 +675,9 @@ def _fallback_process(job_id, file_bytes, filename, dry_run,
                          primary_reason, error_codes,
                          premium, premium_note, input_data,
                          ai_engine, ai_decision, ai_risk_tier, ai_risk_score, ai_narrative,
-                         tenant_id, processing_ms, created_at)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,now())
+                         tenant_id, processing_ms, created_at,
+                         benefit_term_yrs, premium_term_yrs)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,now(),%s,%s)
                 """, (
                     job_id, i,
                     payload.get("applicant_ref",""),
@@ -640,6 +697,8 @@ def _fallback_process(job_id, file_bytes, filename, dry_run,
                     None if dry_run else ai_risk_score,
                     None if dry_run else ai_narrative,
                     tenant_id,
+                    payload.get("benefit_term_yrs"),
+                    payload.get("premium_term_yrs"),
                 ))
                 if i % 50 == 0:
                     conn.commit()

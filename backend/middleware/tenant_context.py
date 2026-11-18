@@ -68,7 +68,7 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
                 if row:
                     d = dict(row) if hasattr(row, "keys") else dict(zip(
                         ["tenant_id", "environment", "is_active", "expires_at", "tenant_status", "api_enabled"], row))
-                    from config import cfg
+                    from backend.config import cfg
                     from datetime import datetime, timezone
                     if d["is_active"] and (not d.get("expires_at") or d["expires_at"] >= datetime.now(timezone.utc)):
                         if d.get("tenant_status") in {"ACTIVE", "TRIAL"} and d.get("api_enabled"):
@@ -120,6 +120,7 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
         token = None
         try:
             conn = get_conn(request)
+            logger.debug(f"Middleware got connection: {id(conn)}, closed: {conn.closed}, autocommit: {conn.autocommit}")
             # Set this connection as the request-scoped connection so endpoints reuse it
             token = set_request_conn(request, conn)
 
@@ -157,9 +158,7 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
             conn.commit()
 
             # Process request - hold connection for request lifetime
-            logger.debug("Calling next middleware/endpoint", extra={"tenant_id": tenant_id})
             response = await call_next(request)
-            logger.debug("Returning response", extra={"tenant_id": tenant_id})
             return response
 
         except Exception as exc:

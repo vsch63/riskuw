@@ -236,7 +236,8 @@ def create_tenant(body: TenantCreate, current: CurrentUser):
 @router.patch("/{tid}")
 def update_tenant(tid: str, body: TenantUpdate, current: CurrentUser):
     # Contains billing limits, API/SSO and global currency settings, not just a profile.
-    if current.role != "super_admin":
+    # super_admin can update any tenant; admin can update their own tenant
+    if current.role not in ("super_admin", "admin") or (current.role == "admin" and tid != current.tenant_id):
         raise HTTPException(403, "Platform administrator required")
     updates = {k: v for k, v in body.model_dump().items() if v is not None}
     if not updates:

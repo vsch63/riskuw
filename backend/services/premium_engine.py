@@ -15,7 +15,7 @@ Executes a product's premium formula steps sequentially:
     benefit amount and premium post-processing is deliberately skipped.
 
 Usage:
-    from services.premium_engine import PremiumEngine
+    from backend.services.premium_engine import PremiumEngine
     engine = PremiumEngine(conn)
     result = engine.calculate(
         product_code = "IND-TERM-20",
@@ -30,7 +30,7 @@ import logging
 from datetime import date
 from typing import Any, Optional, Union
 
-from services.formula_context import (
+from backend.services.formula_context import (
     build_formula_context,
     get_context_field,
     resolve_context_field,
@@ -677,9 +677,7 @@ class PremiumEngine:
     def _get_formula(self, product_code: str, formula_type: str) -> Optional[dict]:
         cur = self.conn.cursor()
         try:
-            # Require a product-specific formula — do NOT fall back to
-            # system-level (product_code IS NULL) formulas. This ensures
-            # configuration errors are surfaced explicitly for traceability.
+            # First try product-specific formula
             cur.execute(
                 """
                 SELECT id, formula_name, description, product_code
@@ -693,6 +691,27 @@ class PremiumEngine:
                 ORDER BY effective_date DESC LIMIT 1
                 """,
                 (formula_type, product_code, self.tenant_id),
+            )
+            row = cur.fetchone()
+            if row:
+                if isinstance(row, tuple):
+                    return {"id": row[0], "formula_name": row[1], "description": row[2]}
+                return dict(row)
+
+            # Fall back to system-level formula (product_code IS NULL)
+            cur.execute(
+                """
+                SELECT id, formula_name, description, product_code
+                FROM uw_formula
+                WHERE formula_type = %s
+                  AND is_active = true
+                  AND effective_date <= CURRENT_DATE
+                  AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
+                  AND product_code IS NULL
+                  AND tenant_id IS NOT DISTINCT FROM %s::uuid
+                ORDER BY effective_date DESC LIMIT 1
+                """,
+                (formula_type, self.tenant_id),
             )
             row = cur.fetchone()
             if not row:

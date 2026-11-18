@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import psycopg2.extras
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from deps import CurrentUser
@@ -27,6 +27,14 @@ from services.formula_expression import (
 )
 from services.formula_context import get_context_field
 from services.formula_registry import get_parameter_spec, metadata as formula_metadata, validate_formula_type
+from backend.services.error_handler import (
+    raise_unprocessable_error,
+    raise_not_found_error,
+    raise_formula_not_found,
+    raise_formula_step_invalid,
+    raise_formula_user_label_missing,
+    raise_formula_ref_table_missing,
+)
 
 router = APIRouter(prefix="/formulas", tags=["Formula Engine"])
 
@@ -188,7 +196,7 @@ def parse_expression(body: ExpressionIn, current: CurrentUser = CurrentUser):
             rate_scale_output_type=output_type,
         )
     except FormulaExpressionError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise_formula_step_invalid(0, str(exc))
     finally:
         cur.close()
         release(conn)
@@ -228,7 +236,7 @@ def create_formula(body: FormulaIn, current: CurrentUser = CurrentUser):
         try:
             validate_formula_type(body.formula_type)
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+            raise_unprocessable_error("VALIDATION_INVALID_ENUM", str(exc))
         cur = conn.cursor()
         cur.execute(
             "SELECT COALESCE(MAX(version), 0) AS version FROM uw_formula "
@@ -326,16 +334,16 @@ def _validate_context_step(parameter_type: str, context_key: str | None) -> None
     try:
         spec = get_parameter_spec(parameter_type)
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise_unprocessable_error("VALIDATION_INVALID_FORMAT", str(exc))
     if spec.code == "CONTEXT_FIELD":
         if not context_key:
-            raise HTTPException(422, "CONTEXT_FIELD steps require context_key")
+            raise_unprocessable_error("VALIDATION_MISSING_FIELD", "CONTEXT_FIELD steps require context_key")
         try:
             get_context_field(context_key)
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+            raise_formula_user_label_missing(str(exc))
     elif context_key is not None:
-        raise HTTPException(422, "context_key is only valid for CONTEXT_FIELD steps")
+        raise_unprocessable_error("VALIDATION_CROSS_FIELD", "context_key is only valid for CONTEXT_FIELD steps")
 
 
 @router.get("/metadata")
@@ -356,7 +364,7 @@ def get_formula(formula_id: str, current: CurrentUser = CurrentUser):
         """, (formula_id, current.tenant_id))
         header = _row(cur.fetchone())
         if not header:
-            raise HTTPException(404, "Formula not found")
+            raise_formula_not_found(current.tenant_id, formula_id)
         cur.execute("""
             SELECT id::text, seq_no, description, operator, factor,
                    parameter_type, user_value, user_label, context_key, scale_id::text, reference_table_id::text,
@@ -377,7 +385,7 @@ def update_formula(formula_id: str, body: FormulaIn, current: CurrentUser = Curr
         try:
             validate_formula_type(body.formula_type)
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+            raise_unprocessable_error("VALIDATION_INVALID_ENUM", str(exc))
         cur = conn.cursor()
         cur.execute("""
             SELECT formula_name, formula_type, product_code, is_active
@@ -485,7 +493,7 @@ def apply_expression(formula_id: str, body: ExpressionIn,
         )
         formula = _row(cur.fetchone())
         if not formula:
-            raise HTTPException(404, "Formula not found")
+            raise_formula_not_found(current.tenant_id, formula_id)
 
         try:
             output_type = _rate_scale_output_type(cur, body.scale_id, current.tenant_id)
@@ -497,7 +505,7 @@ def apply_expression(formula_id: str, body: ExpressionIn,
                 rate_scale_output_type=output_type,
             )
         except FormulaExpressionError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise_formula_step_invalid(0, str(exc))
 
         cur.execute(
             "DELETE FROM uw_formula_step WHERE formula_id = %s::uuid",
@@ -624,7 +632,7 @@ def get_reference_table(ref_table_id: str, current: CurrentUser = CurrentUser):
         """, (ref_table_id, current.tenant_id))
         header = _row(cur.fetchone())
         if not header:
-            raise HTTPException(404, "Reference table not found")
+            raise_not_found_error("FORMULA_REF_TABLE_MISSING", f"Reference table not found: {ref_table_id}")
         cur.execute("""
             SELECT id::text, match_type, band_min, band_max, match_value,
                    output_value, is_active, sort_order

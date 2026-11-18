@@ -19,24 +19,21 @@ import { GSTModalConfigTab } from './GSTModalConfigTab'
 import SsoConfigTab from '../components/SsoConfigTab'
 import { Titled, CellHint } from '../components/ColHint'
 
-// ── sysApi: direct fetch helper for /system/* routes (not proxied via /api) ──
-const _tok = () => localStorage.getItem('riskuw_token') || ''
+// ── sysApi: uses main api client (axios) which goes through /api prefix ──
+// This ensures proper proxying via nginx in both dev (Vite) and production (nginx)
 const sysApi = {
-  get: (path: string, params?: Record<string,any>) => {
-    const url = new URL(path, window.location.origin)
-    if (params) Object.entries(params).forEach(([k,v]) => v != null && url.searchParams.set(k, String(v)))
-    return fetch(url.toString(), { headers: { Authorization: `Bearer ${_tok()}` } }).then(r => r.json())
-  },
+  get: (path: string, params?: Record<string,any>) =>
+    api.get(path, { params }).then(r => r.data),
   post: (path: string, body?: any) =>
-    fetch(path, { method:'POST', headers: { Authorization:`Bearer ${_tok()}`, 'Content-Type':'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(r => r.json()),
+    api.post(path, body).then(r => r.data),
   put: (path: string, body?: any) =>
-    fetch(path, { method:'PUT', headers: { Authorization:`Bearer ${_tok()}`, 'Content-Type':'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(r => r.json()),
+    api.put(path, body).then(r => r.data),
   patch: (path: string, body?: any) =>
-    fetch(path, { method:'PATCH', headers: { Authorization:`Bearer ${_tok()}`, 'Content-Type':'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(r => r.json()),
+    api.patch(path, body).then(r => r.data),
   delete: (path: string) =>
-    fetch(path, { method:'DELETE', headers: { Authorization:`Bearer ${_tok()}` } }).then(r => r.json()),
+    api.delete(path).then(r => r.data),
   postForm: (path: string, formData: FormData) =>
-    fetch(path, { method:'POST', headers: { Authorization:`Bearer ${_tok()}` }, body: formData }).then(r => r.json()),
+    api.post(path, formData).then(r => r.data),
 }
 
 const { Option } = Select
@@ -1249,6 +1246,8 @@ function ErrorCodesTab() {
   const [codes, setCodes]     = useState<ErrorCode[]>([])
   const [loading, setLoading] = useState(true)
   const [addOpen, setAddOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [editingCode, setEditingCode] = useState<ErrorCode | null>(null)
   const [form]                = Form.useForm()
   const [saving, setSaving]   = useState(false)
 
@@ -1260,45 +1259,88 @@ function ErrorCodesTab() {
   }
   useEffect(() => { load() }, [])
 
-  const add = async () => {
+  const openAdd = () => {
+    form.resetFields()
+    form.setFieldsValue({ severity: 'ERROR' })
+    setEditingCode(null)
+    setAddOpen(true)
+  }
+
+  const openEdit = (code: ErrorCode) => {
+    setEditingCode(code)
+    form.setFieldsValue({
+      code: code.code,
+      category: code.category,
+      severity: code.severity,
+      message: code.message,
+      resolution: code.resolution || '',
+    })
+    setEditOpen(true)
+  }
+
+  const submit = async () => {
     setSaving(true)
     try {
-      await sysApi.post('/system/error-codes', form.getFieldsValue())
-      message.success('Error code added'); setAddOpen(false); form.resetFields(); load()
+      const values = form.getFieldsValue()
+      if (editingCode) {
+        // Edit: PUT /api/system/error-codes/{code}
+        await sysApi.put(`/system/error-codes/${editingCode.code}`, {
+          category: values.category,
+          severity: values.severity,
+          message: values.message,
+          resolution: values.resolution,
+        })
+        message.success('Error code updated')
+      } else {
+        // Add: POST /api/system/error-codes
+        await sysApi.post('/system/error-codes', values)
+        message.success('Error code added')
+      }
+      setAddOpen(false)
+      setEditOpen(false)
+      form.resetFields()
+      load()
     } catch(e:any) { message.error(e?.response?.data?.detail || 'Failed') }
     finally { setSaving(false) }
   }
 
   const cols = [
-    { title: Titled('Code', 'code'), dataIndex:'code',     width:100, render:(v:string) => <span style={{ fontFamily:'var(--font-mono, monospace)', color:'#fbbf24', fontWeight:600 }}>{v}</span> },
+    { title: Titled('Code', 'code'), dataIndex:'code', width:100, render:(v:string) => <span style={{ fontFamily:'var(--font-mono, monospace)', color:'#fbbf24', fontWeight:600 }}>{v}</span> },
     { title: Titled('Category', 'category'), dataIndex:'category', width:100 },
     { title: Titled('Severity', 'severity'), dataIndex:'severity', width:100, render:(v:string) => <Tag color={v==='ERROR'?'error':v==='WARNING'?'warning':'default'}>{v}</Tag> },
-    { title: Titled('Message', 'message'), dataIndex:'message'   },
+    { title: Titled('Message', 'message'), dataIndex:'message' },
     { title: Titled('Resolution', 'resolution'), dataIndex:'resolution', render:(v:string) => v || '—' },
+    { title: 'Actions', width: 80, render: (_:any, record: ErrorCode) => (
+        <Space size={4}>
+          <Button type="text" icon={<EditOutlined />} size="small" onClick={() => openEdit(record)}>Edit</Button>
+        </Space>
+      )},
   ]
 
   return (
     <div>
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 }}>
         <div style={{ fontSize:13, color:'#6b7280' }}>{codes.length} error codes configured</div>
-        <Button icon={<PlusOutlined/>} type="primary" onClick={() => setAddOpen(true)}>Add Error Code</Button>
+        <Button icon={<PlusOutlined/>} type="primary" onClick={openAdd}>Add Error Code</Button>
       </div>
       {loading
         ? <Spin/>
         : <Table dataSource={codes} columns={cols} rowKey="code" size="small" pagination={{ pageSize:20, showSizeChanger:false }}/>
       }
-      <Modal title={<span style={{ color:'var(--slate-200)' }}>Add Error Code</span>}
-        open={addOpen} onCancel={() => setAddOpen(false)} onOk={add}
-        confirmLoading={saving} okText="Add" styles={MS}>
+      <Modal title={<span style={{ color:'var(--slate-200)' }}>{editingCode ? 'Edit Error Code' : 'Add Error Code'}</span>}
+        open={addOpen || editOpen} onCancel={() => { setAddOpen(false); setEditOpen(false); }} onOk={submit}
+        confirmLoading={saving} okText={editingCode ? 'Save' : 'Add'} styles={MS}>
         <Form form={form} layout="vertical" requiredMark={false} style={{ marginTop:16 }}>
           <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:12 }}>
-            <Form.Item name="code"     label="Code"     rules={[{required:true}]}><Input placeholder="DQ001" style={{ fontFamily:'var(--font-mono, monospace)' }}/></Form.Item>
+            <Form.Item name="code" label="Code" rules={[{required:true}]}>
+              <Input placeholder="DQ001" style={{ fontFamily:'var(--font-mono, monospace)' }} disabled={!!editingCode} />
+            </Form.Item>
             <Form.Item name="category" label="Category" rules={[{required:true}]}><Input placeholder="DATA_QUALITY"/></Form.Item>
             <Form.Item name="severity" label="Severity" initialValue="ERROR">
               <Select><Option value="ERROR">ERROR</Option><Option value="WARNING">WARNING</Option><Option value="INFO">INFO</Option></Select>
             </Form.Item>
           </div>
-          <Form.Item name="message"    label="Message"    rules={[{required:true}]} help="Human-readable error shown to the agent or system"><Input placeholder="e.g. Date of birth is missing or invalid"/></Form.Item>
+          <Form.Item name="message" label="Message" rules={[{required:true}]} help="Human-readable error shown to the agent or system"><Input placeholder="e.g. Date of birth is missing or invalid"/></Form.Item>
           <Form.Item name="resolution" label="Resolution" help="Suggested fix — shown alongside the error to help agents self-resolve"><Input placeholder="e.g. Enter DOB in DD-MM-YYYY format"/></Form.Item>
         </Form>
       </Modal>
@@ -1306,32 +1348,40 @@ function ErrorCodesTab() {
   )
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════════════
 // TAB 8 — State Codes
 // ══════════════════════════════════════════════════════════════════════════════
-function StateCodesTab() {
+function StateCodesTab({ tenantId }: { tenantId: string }) {
   const [states, setStates]   = useState<StateCode[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch]   = useState('')
   const [country, setCountry] = useState('IN')
+  const [operatingCountries, setOperatingCountries] = useState<string[]>(['IN'])
   const [addOpen, setAddOpen] = useState(false)
   const [saving, setSaving]   = useState(false)
   const [form] = Form.useForm()
 
+  // Load tenant's operating countries
+  useEffect(() => {
+    if (tenantId) {
+      api.get(`/tenants/${tenantId}/country-config`)
+        .then(r => setOperatingCountries(r.data?.operating_countries || ['IN']))
+        .catch(() => setOperatingCountries(['IN']))
+    }
+  }, [tenantId])
+
+  // Load states for selected country
   const load = async () => {
     setLoading(true)
     try {
-      const r = await api.get('/system/states', { params: { all: true } })
+      const r = await api.get('/system/states', { params: { country_code: country, all: true } })
       setStates(Array.isArray(r.data) ? r.data : [])
     } catch { setStates([]) }
     finally { setLoading(false) }
   }
-  useEffect(() => { load() }, [])
-
-  const countries = [...new Set(states.map(s => s.country_code))].sort()
+  useEffect(() => { load() }, [country])
 
   const filtered = states.filter(s =>
-    (!country || s.country_code === country) &&
     (!search ||
       s.state_code.toLowerCase().includes(search.toLowerCase()) ||
       (s.state_name||'').toLowerCase().includes(search.toLowerCase()))
@@ -1391,7 +1441,7 @@ function StateCodesTab() {
       {/* Toolbar */}
       <div style={{ display:'flex', gap:10, marginBottom:16, alignItems:'center', flexWrap:'wrap' }}>
         <Select value={country} onChange={setCountry} style={{ width:100 }}>
-          {(countries.length ? countries : ['IN']).map(c =>
+          {operatingCountries.map(c =>
             <Option key={c} value={c}>{c}</Option>)}
         </Select>
         <Input prefix={<EnvironmentOutlined style={{ color:'#6b7280' }}/>}
@@ -1399,7 +1449,7 @@ function StateCodesTab() {
           onChange={e => setSearch(e.target.value)}
           style={{ maxWidth:220 }} allowClear/>
         <span style={{ fontSize:13, color:'#6b7280' }}>
-          {filtered.length} / {states.length} codes
+          {filtered.length} codes for {country}
         </span>
         <div style={{ marginLeft:'auto', display:'flex', gap:8 }}>
           <Button onClick={load} icon={<ReloadOutlined/>} loading={loading} />
@@ -1407,7 +1457,7 @@ function StateCodesTab() {
           <Button type="primary" icon={<PlusOutlined/>}
             onClick={() => {
               form.resetFields()
-              form.setFieldsValue({ country_code:'IN', is_active:true })
+              form.setFieldsValue({ country_code: country, is_active:true })
               setAddOpen(true)
             }}>
             Add Code
@@ -2798,7 +2848,7 @@ export default function SystemConfigPage() {
             {
               key: 'state-codes',
               label: <span><EnvironmentOutlined/> State Codes</span>,
-              children: <StateCodesTab/>,
+              children: <StateCodesTab tenantId={tenantId}/>,
             },
             {
               key: 'user-labels',
