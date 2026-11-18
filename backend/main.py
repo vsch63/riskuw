@@ -49,9 +49,18 @@ async def lifespan(app: FastAPI):
     _init_pool()          # pre-warm the connection pool
     setup_tracing()       # OTel trace provider (no-op without OTEL endpoint)
     cfg.log_startup_summary()
-    yield
-    logger.info("RiskUW API shutting down")
-    close_pool()
+
+    # Start Vault AppRole token rotation (after successful init)
+    from vaultmgr.approle_rotation import start_token_rotation, stop_token_rotation
+    start_token_rotation()
+
+    try:
+        yield
+    finally:
+        # Stop Vault AppRole token rotation on shutdown
+        stop_token_rotation()
+        logger.info("RiskUW API shutting down")
+        close_pool()
 
 
 # ── App ───────────────────────────────────────────────────────────────────────

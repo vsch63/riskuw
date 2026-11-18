@@ -63,8 +63,10 @@ class AppRoleTokenRotator:
         """Background loop to check and refresh token."""
         while not self._stop_event.is_set():
             try:
-                # Check if token needs refresh
-                if vault.enabled and vault._role_id and vault._secret_id:
+                # Check if token needs refresh - always attempt if using AppRole
+                # Don't check vault.enabled here - it may be False from a previous failure
+                # but we should still attempt re-authentication
+                if vault._role_id and vault._secret_id:
                     vault._refresh_token_if_needed()
             except Exception as exc:
                 logger.error("Error in token rotation loop", exc_info=exc)

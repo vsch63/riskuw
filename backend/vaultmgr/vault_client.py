@@ -85,6 +85,9 @@ class VaultClient:
         lease_duration = resp["auth"].get("lease_duration", 3600)  # default 1 hour
         self._token_expiry = time.time() + lease_duration - 60  # Refresh 60s before expiry
 
+        # Mark as enabled on successful authentication (fixes retry bug)
+        self.enabled = True
+
     def _refresh_token_if_needed(self) -> None:
         """Refresh AppRole token if near expiry. Thread-safe."""
         # Only for AppRole auth (token auth has no rotation mechanism)
