@@ -22,12 +22,16 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Copy full backend source
-COPY backend/ ./
+# Copy full project (preserves backend/ package structure for imports)
+COPY . /opt/riskuw
+WORKDIR /opt/riskuw/backend
 
 # Non-root user for security
-RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /opt/riskuw
 USER appuser
+
+# Ensure Python can find backend package
+ENV PYTHONPATH=/opt/riskuw
 
 EXPOSE 8000
 

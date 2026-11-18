@@ -61,6 +61,12 @@ test-cov:       ## Run tests with coverage report
 	cd $(APP_DIR) && $(PYTEST) tests/ --cov=. --cov-report=html --cov-report=term-missing
 	@echo "Coverage report: $(APP_DIR)/htmlcov/index.html"
 
+test-integration: ## Run Tier1 compliance integration tests
+	cd $(APP_DIR) && $(PYTEST) tests/test_tier1_compliance_integration.py -v
+
+test-tier1:     ## Run all Tier1 compliance tests (consent, erasure, retention, audit, rate-limit)
+	cd $(APP_DIR) && $(PYTEST) tests/test_consent.py tests/test_erasure_engine.py tests/test_retention_engine.py tests/test_audit_integrity.py tests/test_audit_tenant_access.py tests/test_siem_export.py tests/test_rate_limit.py tests/test_tier1_compliance_integration.py -v
+
 # ── Code quality ──────────────────────────────────────────────────────────────
 
 lint:           ## Run ruff linter
@@ -99,6 +105,9 @@ ci-test:        ## Fresh-DB CI run: migrate + seed + full suite (mirrors GitHub 
 	@TEST_DATABASE_URL="postgresql://uw_user:$${DB_PASSWORD:-uw_password_change_in_prod}@localhost:5433/riskuw_ci" \
 	  TEST_USERNAME=admin TEST_PASSWORD=TestPass123! \
 	  JWT_SECRET=$${JWT_SECRET:-ci-test-secret-change-me} \
+	  REDIS_URL=redis://localhost:6380/0 \
+	  ENVIRONMENT=test \
+	  PYTHONPATH=/opt/riskuw \
 	  $(shell [ -x venv/bin/pytest ] && echo venv/bin/pytest || echo "python3 -m pytest") \
 	  $(APP_DIR)/tests/ -q
 

@@ -1,0 +1,14 @@
+# RiskUW Trivy Ignore File
+# Known false positives or acceptable vulnerabilities
+# Format: CVE-ID or GHSA-ID with optional comment
+
+# Python standard library / common dependencies
+CVE-2024-0001  # Example: False positive in urllib3
+GHSA-xxxx-xxxx-xxxx  # Example: Known issue in setuptools
+
+# Node.js common dependencies
+CVE-2023-0001  # Example: False positive in lodash
+GHSA-yyyy-yyyy-yyyy  # Example: Known issue in webpack
+
+# Add entries as needed:
+# CVE-2024-XXXX  # Reason for ignoring

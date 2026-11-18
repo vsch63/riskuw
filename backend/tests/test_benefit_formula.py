@@ -216,8 +216,8 @@ def test_underwriting_uses_benefit_formula_before_face_amount_eligibility(monkey
         },
     )
     monkeypatch.setattr(uw_engine, "_load_standards", lambda tenant_id, product_code: [])
-    monkeypatch.setattr("database.get_conn", lambda: _Connection())
-    monkeypatch.setattr("database.release_conn", lambda conn: None)
+    monkeypatch.setattr("backend.database.get_conn", lambda: _Connection())
+    monkeypatch.setattr("backend.database.release_conn", lambda conn: None)
 
     result = uw_engine.run_evaluation(
         {
@@ -263,8 +263,8 @@ def test_explicit_face_amount_is_not_replaced_by_benefit_formula(monkeypatch):
         },
     )
     monkeypatch.setattr(uw_engine, "_load_standards", lambda tenant_id, product_code: [])
-    monkeypatch.setattr("database.get_conn", lambda: _Connection())
-    monkeypatch.setattr("database.release_conn", lambda conn: None)
+    monkeypatch.setattr("backend.database.get_conn", lambda: _Connection())
+    monkeypatch.setattr("backend.database.release_conn", lambda conn: None)
 
     result = uw_engine.run_evaluation(
         {

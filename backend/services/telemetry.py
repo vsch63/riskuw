@@ -18,7 +18,7 @@ import logging
 
 from structlog.types import EventDict, WrappedLogger
 
-from config import cfg
+from backend.config import cfg
 
 logger = logging.getLogger("uw_platform")
 

@@ -17,14 +17,62 @@ from unittest import mock
 import pyotp
 import pytest
 
-from config import cfg
-from middleware import rate_limit as rl
+from backend.config import cfg
+from backend.middleware import rate_limit as rl
+import database
+import bcrypt
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 ADMIN_USER = os.environ.get("TEST_USERNAME", "admin")
 ADMIN_PASS = os.environ.get("TEST_PASSWORD", "TestPass123!")
+
+# Dedicated MFA test user to avoid polluting admin user state
+MFA_TEST_USER = "mfa_test_user"
+MFA_TEST_PASS = "MfaTest123!"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _ensure_mfa_test_user():
+    """Create a dedicated MFA test user if not exists."""
+    conn = database.get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM uw_user WHERE username = %s", (MFA_TEST_USER,))
+            if not cur.fetchone():
+                cur.execute("""
+                    INSERT INTO uw_user (id, username, email, hashed_password, role, tenant_id, is_active, is_deleted, version, created_by, updated_by)
+                    VALUES (gen_random_uuid(), %s, %s, %s, 'underwriter',
+                            (SELECT id FROM tenant WHERE tenant_code = 'CITEST'),
+                            true, false, 1, 'system', 'system')
+                """, (MFA_TEST_USER, f"{MFA_TEST_USER}@test.com", bcrypt.hashpw(MFA_TEST_PASS.encode(), bcrypt.gensalt(rounds=12)).decode()))
+                conn.commit()
+    finally:
+        database.release_conn(conn)
+
+
+@pytest.fixture(autouse=True)
+def _clean_mfa_state():
+    """Ensure MFA test user has no MFA enabled before each test."""
+    conn = database.get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE mfa_config SET is_enabled = false, is_verified = false WHERE username = %s", (MFA_TEST_USER,))
+            cur.execute("DELETE FROM login_attempts WHERE username = %s", (MFA_TEST_USER,))
+        conn.commit()
+    finally:
+        database.release_conn(conn)
+    yield
+    # Also clean up after test
+    conn = database.get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE mfa_config SET is_enabled = false, is_verified = false WHERE username = %s", (MFA_TEST_USER,))
+            cur.execute("DELETE FROM login_attempts WHERE username = %s", (MFA_TEST_USER,))
+        conn.commit()
+    finally:
+        database.release_conn(conn)
 
 
 @pytest.fixture(autouse=True)
@@ -44,7 +92,7 @@ def _no_rate_limit():
         rl._tenant_day.clear()
 
 
-def _login(client, username: str = ADMIN_USER, password: str = ADMIN_PASS):
+def _login(client, username: str = MFA_TEST_USER, password: str = MFA_TEST_PASS):
     return client.post("/auth/login", json={"username": username, "password": password})
 
 
@@ -101,7 +149,7 @@ def test_setup_verify_login_flow(client):
         session_tok = ld["mfa_session_token"]
 
         # 2. setup → get secret
-        setup = client.post("/auth/mfa/setup", json={"username": ADMIN_USER, "session_token": session_tok})
+        setup = client.post("/auth/mfa/setup", json={"username": MFA_TEST_USER, "session_token": session_tok})
         assert setup.status_code == 200, setup.text
         secret = setup.json()["secret"]
         assert len(secret) == 32, "base32 secret should be 32 chars"
@@ -109,7 +157,7 @@ def test_setup_verify_login_flow(client):
         # 3. verify-setup → full token
         code = pyotp.TOTP(secret).now()
         verify = client.post("/auth/mfa/verify-setup", json={
-            "username": ADMIN_USER, "session_token": session_tok, "totp_code": code,
+            "username": MFA_TEST_USER, "session_token": session_tok, "totp_code": code,
         })
         assert verify.status_code == 200, verify.text
         vd = verify.json()
@@ -122,17 +170,11 @@ def test_setup_verify_login_flow(client):
         assert not ld2.get("mfa_enrollment_required"), "already enrolled — not required"
         code2 = pyotp.TOTP(secret).now()
         verify2 = client.post("/auth/verify-mfa", json={
-            "totp_code": code2, "username": ADMIN_USER, "session_token": ld2["mfa_session_token"],
+            "totp_code": code2, "username": MFA_TEST_USER, "session_token": ld2["mfa_session_token"],
         })
         assert verify2.status_code == 200
         assert verify2.json()["access_token"], "login should complete with valid code"
     finally:
-        # cleanup: disable mfa so other tests aren't affected
-        try:
-            session_tok = ld2.get("mfa_session_token") or session_tok
-            client.post("/auth/mfa/disable", json={"username": ADMIN_USER, "session_token": session_tok})
-        except Exception:
-            pass
         cfg.mfa_enforced = False
 
 

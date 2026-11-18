@@ -121,7 +121,7 @@ def security_db(isolated_pg, monkeypatch):
         cur.execute("INSERT INTO case_notes(case_ref_id,author,note) VALUES (2,'bob','Private synthetic note')")
         cur.execute("INSERT INTO case_requirements(id,case_ref_id,status) VALUES (1,2,'REQUESTED')")
     conn.commit()
-    def connect(request=None):
+    def connect(request=None, use_request_conn=True):
         return psycopg2.connect(isolated_pg, cursor_factory=RealDictCursor)
     monkeypatch.setattr(database, 'get_conn', connect)
     monkeypatch.setattr(database, 'release_conn', lambda c, r=None: c.close())

@@ -109,6 +109,8 @@ export interface EvaluatePayload {
   product_code: string;
   face_amount: number;
   coverage_term_yrs: number;
+  benefit_term_yrs?: number;
+  premium_term_yrs?: number;
   premium_mode?: string; // ANNUAL | HALF_YEARLY | QUARTERLY | MONTHLY
   policy_effective_date?: string;
   policy_expire_date?: string;
@@ -182,6 +184,8 @@ export interface UWDecision {
   benefit_detail?: { formula_name?: string; benefit_amount?: number; error?: string } | null;
   policy_effective_date?: string;
   policy_expire_date?: string;
+  benefit_term_yrs?: number;
+  premium_term_yrs?: number;
   error_codes?: string[];
   error?: string;
   detail?: string;

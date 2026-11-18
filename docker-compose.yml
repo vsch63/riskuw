@@ -42,7 +42,7 @@ services:
 
   # ── PostgreSQL (port 5433 — 5432 is DNB) ────────────────────────────────────
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: riskuw_postgres
     restart: unless-stopped
     environment:

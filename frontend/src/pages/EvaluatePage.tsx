@@ -508,6 +508,10 @@ function DecisionCard({ result, loading, appRef }: {
           <DataRow label="Flat Extra" value={`₹${result.flat_extra_per_thou}/₹1000`} mono />}
         {result.pathway &&
           <DataRow label="Pathway" value={result.pathway.replace(/_/g, ' ')} />}
+        {result.benefit_term_yrs != null &&
+          <DataRow label="Benefit Term" value={`${result.benefit_term_yrs} years`} mono />}
+        {result.premium_term_yrs != null &&
+          <DataRow label="Premium Term" value={`${result.premium_term_yrs} years`} mono />}
         <div style={{ height: 10 }} />
       </div>
 
@@ -709,6 +713,10 @@ function DecisionCard({ result, loading, appRef }: {
         {result.benefit_detail?.formula_name && (
           <DataRow label="Benefit Formula" value={result.benefit_detail.formula_name} />
         )}
+        {result.benefit_term_yrs != null &&
+          <DataRow label="Benefit Term" value={`${result.benefit_term_yrs} years`} mono />}
+        {result.premium_term_yrs != null &&
+          <DataRow label="Premium Term" value={`${result.premium_term_yrs} years`} mono />}
         {result.case_number && <DataRow label="Case Number" value={result.case_number} mono />}
         {result.case_id && <DataRow label="Case ID" value={result.case_id} mono />}
         {result.decision_id && <DataRow label="Decision ID" value={result.decision_id} mono />}
@@ -938,7 +946,11 @@ export default function EvaluatePage() {
   // Primary benefit — always present; riders are optional add-ons.
   const [multiBaseCode, setMultiBaseCode] = useState<string>('')
   const [multiFaceAmount, setMultiFaceAmount] = useState<number | undefined>(1000000)
-  const [multiTermYrs, setMultiTermYrs] = useState<number | undefined>(20)
+  const [multiBenefitTermYrs, setMultiBenefitTermYrs] = useState<number | undefined>(20)
+  const [multiPremiumTermYrs, setMultiPremiumTermYrs] = useState<number | undefined>(20)
+  // Backward compat
+  const multiTermYrs = multiBenefitTermYrs
+  const setMultiTermYrs = setMultiBenefitTermYrs
   const [riderLines, setRiderLines] = useState<any[]>([])
   const [appRef, setAppRef] = useState('APP-001')
   const [sessionCases, setSessionCases] = useState<any[]>([])
@@ -999,7 +1011,7 @@ export default function EvaluatePage() {
     const savedAt = new Date().toLocaleString()
     localStorage.setItem(DRAFT_KEY, JSON.stringify({
       values: form.getFieldsValue(true), multiBaseCode, multiFaceAmount,
-      multiTermYrs, riderLines, savedAt,
+      multiBenefitTermYrs, multiPremiumTermYrs, riderLines, savedAt,
     }))
     setHasDraft(true)
     setDraftSavedAt(savedAt)
@@ -1012,7 +1024,11 @@ export default function EvaluatePage() {
       if (draft.values) form.setFieldsValue(draft.values)
       if (draft.multiBaseCode) setMultiBaseCode(draft.multiBaseCode)
       if (draft.multiFaceAmount) setMultiFaceAmount(draft.multiFaceAmount)
-      if (draft.multiTermYrs) setMultiTermYrs(draft.multiTermYrs)
+      if (draft.multiBenefitTermYrs) setMultiBenefitTermYrs(draft.multiBenefitTermYrs)
+      if (draft.multiPremiumTermYrs) setMultiPremiumTermYrs(draft.multiPremiumTermYrs)
+      // Backward compat for old drafts
+      if (draft.multiTermYrs && !draft.multiBenefitTermYrs) setMultiBenefitTermYrs(draft.multiTermYrs)
+      if (draft.multiTermYrs && !draft.multiPremiumTermYrs) setMultiPremiumTermYrs(draft.multiTermYrs)
       if (Array.isArray(draft.riderLines)) setRiderLines(draft.riderLines)
       message.success('Draft restored — review all fields before submitting')
     } catch {
@@ -1032,7 +1048,8 @@ export default function EvaluatePage() {
     form.setFieldsValue(EMPTY_EVALUATION_VALUES)
     setMultiBaseCode('')
     setMultiFaceAmount(undefined)
-    setMultiTermYrs(undefined)
+    setMultiBenefitTermYrs(undefined)
+    setMultiPremiumTermYrs(undefined)
     setRiderLines([])
     setResult(null)
     setProposalResult(null)
@@ -1078,7 +1095,9 @@ export default function EvaluatePage() {
         const first = list[0].product_code
         setMultiBaseCode(first)
         setMultiFaceAmount(list[0].min_face ?? list[0].min_face_amount ?? 500000)
-        setMultiTermYrs(list[0].terms?.[0] ?? 20)
+        const defaultTerm = list[0].terms?.[0] ?? 20
+        setMultiBenefitTermYrs(defaultTerm)
+        setMultiPremiumTermYrs(defaultTerm)
       }
     } catch {
       message.error('Could not load products — check API connection')
@@ -1120,8 +1139,12 @@ export default function EvaluatePage() {
       message.error(`Sum assured cannot exceed ₹${fmt(configuredMax)} for ${multiBaseCode}`)
       return
     }
-    if (allowedTerms.length && !allowedTerms.includes(Number(multiTermYrs))) {
-      message.error(`Coverage term must be one of: ${allowedTerms.join(', ')} years for ${multiBaseCode}`)
+    if (allowedTerms.length && !allowedTerms.includes(Number(multiBenefitTermYrs))) {
+      message.error(`Benefit term must be one of: ${allowedTerms.join(', ')} years for ${multiBaseCode}`)
+      return
+    }
+    if (allowedTerms.length && !allowedTerms.includes(Number(multiPremiumTermYrs))) {
+      message.error(`Premium term must be one of: ${allowedTerms.join(', ')} years for ${multiBaseCode}`)
       return
     }
     const payload: EvaluatePayload = {
@@ -1129,7 +1152,9 @@ export default function EvaluatePage() {
       product_type: 'INDIVIDUAL_TERM',
       product_code: multiBaseCode,
       face_amount: multiFaceAmount ?? 0,
-      coverage_term_yrs: multiTermYrs ?? 0,
+      coverage_term_yrs: multiBenefitTermYrs ?? 0,
+      benefit_term_yrs: multiBenefitTermYrs ?? 0,
+      premium_term_yrs: multiPremiumTermYrs ?? 0,
     }
 
     setAppRef(v.applicant_ref ?? 'APP-001')
@@ -1287,7 +1312,7 @@ export default function EvaluatePage() {
                 textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
                 Primary Benefit (Base Plan)
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 10 }}>
                 <div>
                   <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Product</div>
                     <select value={multiBaseCode} onChange={e => {
@@ -1297,7 +1322,9 @@ export default function EvaluatePage() {
                       setMultiBaseCode(nextCode)
                       if (nextProduct) {
                         const nextTerms = productTerms(nextProduct.terms ?? nextProduct.available_terms)
-                        setMultiTermYrs(nextTerms[0] ?? 20)
+                        const defaultTerm = nextTerms[0] ?? 20
+                        setMultiBenefitTermYrs(defaultTerm)
+                        setMultiPremiumTermYrs(defaultTerm)
                         const nextMin = Number(nextProduct.min_face ?? nextProduct.min_face_amount ?? 0)
                         if (nextMin > 0 && (multiFaceAmount ?? 0) < nextMin) setMultiFaceAmount(nextMin)
                       }
@@ -1329,18 +1356,34 @@ export default function EvaluatePage() {
                     </div>
                 </div>
                 <div>
-                    <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Term (Years)</div>
-                    <input type="number" value={multiTermYrs ?? ''}
+                    <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Benefit Term (Years)</div>
+                    <input type="number" value={multiBenefitTermYrs ?? ''}
                       onChange={e => {
                         invalidateEvaluation()
-                        setMultiTermYrs(e.target.value ? Number(e.target.value) : undefined)
+                        setMultiBenefitTermYrs(e.target.value ? Number(e.target.value) : undefined)
                       }}
                      style={{ width: '100%', background: '#1e293b', color: '#fff',
                        border: '1px solid rgba(255,255,255,0.15)', borderRadius: 7,
                        padding: '8px 10px', fontSize: 13 }} />
                     {productTerms(prod?.terms ?? prod?.available_terms).length > 0 && (
                       <div style={{ fontSize: 10, color: 'var(--slate-500)', marginTop: 4 }}>
-                        Allowed terms: {productTerms(prod?.terms ?? prod?.available_terms).join(', ')} years
+                        Allowed: {productTerms(prod?.terms ?? prod?.available_terms).join(', ')} years
+                      </div>
+                    )}
+                </div>
+                <div>
+                    <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Premium Term (Years)</div>
+                    <input type="number" value={multiPremiumTermYrs ?? ''}
+                      onChange={e => {
+                        invalidateEvaluation()
+                        setMultiPremiumTermYrs(e.target.value ? Number(e.target.value) : undefined)
+                      }}
+                     style={{ width: '100%', background: '#1e293b', color: '#fff',
+                       border: '1px solid rgba(255,255,255,0.15)', borderRadius: 7,
+                       padding: '8px 10px', fontSize: 13 }} />
+                    {productTerms(prod?.terms ?? prod?.available_terms).length > 0 && (
+                      <div style={{ fontSize: 10, color: 'var(--slate-500)', marginTop: 4 }}>
+                        Allowed: {productTerms(prod?.terms ?? prod?.available_terms).join(', ')} years
                       </div>
                     )}
                 </div>
@@ -1426,7 +1469,10 @@ export default function EvaluatePage() {
           if (fields.gender)                         formFields.gender = fields.gender
           if (fields.state)                          formFields.state = fields.state
           if (fields.face_amount !== undefined)      setMultiFaceAmount(fields.face_amount)
-          if (fields.coverage_term_yrs !== undefined) setMultiTermYrs(fields.coverage_term_yrs)
+          if (fields.coverage_term_yrs !== undefined) {
+            setMultiBenefitTermYrs(fields.coverage_term_yrs)
+            setMultiPremiumTermYrs(fields.coverage_term_yrs)
+          }
           if (fields.tobacco_status)                 formFields.tobacco_status = fields.tobacco_status
           if (fields.height_inches !== undefined)    formFields.height_inches = fields.height_inches
           if (fields.weight_lbs !== undefined)       formFields.weight_lbs = fields.weight_lbs
@@ -1451,7 +1497,10 @@ export default function EvaluatePage() {
           if (fields.gender)                         formFields.gender = fields.gender
           if (fields.state)                          formFields.state = fields.state
           if (fields.face_amount !== undefined)      setMultiFaceAmount(fields.face_amount)
-          if (fields.coverage_term_yrs !== undefined) setMultiTermYrs(fields.coverage_term_yrs)
+          if (fields.coverage_term_yrs !== undefined) {
+            setMultiBenefitTermYrs(fields.coverage_term_yrs)
+            setMultiPremiumTermYrs(fields.coverage_term_yrs)
+          }
           if (fields.tobacco_status)                 formFields.tobacco_status = fields.tobacco_status
           if (fields.height_inches !== undefined)    formFields.height_inches = fields.height_inches
           if (fields.weight_lbs !== undefined)       formFields.weight_lbs = fields.weight_lbs

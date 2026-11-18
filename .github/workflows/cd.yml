@@ -1,0 +1,248 @@
+name: CD Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        description: Target environment
+        options: [staging, prod]
+        required: true
+      version:
+        type: string
+        description: Image tag version to deploy
+        required: true
+  push:
+    tags:
+      - "v*"
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME_BACKEND: riskuw-backend
+  IMAGE_NAME_FRONTEND: riskuw-frontend
+
+jobs:
+  build-and-scan:
+    name: Build, Scan, and Sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      backend-digest: ${{ steps.build-backend.outputs.digest }}
+      frontend-digest: ${{ steps.build-frontend.outputs.digest }}
+      sbom-backend: ${{ steps.sbom-backend.outputs.path }}
+      sbom-frontend: ${{ steps.sbom-frontend.outputs.path }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for Backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME_BACKEND }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=raw,value=${{ github.event.inputs.version }}
+
+      - name: Build and push Backend
+        id: build-backend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Extract metadata for Frontend
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME_FRONTEND }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=raw,value=${{ github.event.inputs.version }}
+
+      - name: Build and push Frontend
+        id: build-frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: true
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Install Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+
+      - name: Upload Trivy results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      - name: Trivy image scan (Backend)
+        run: |
+          trivy image --severity HIGH,CRITICAL --format sarif --output trivy-backend.sarif ${{ steps.meta-backend.outputs.tags }}
+        continue-on-error: true
+
+      - name: Trivy image scan (Frontend)
+        run: |
+          trivy image --severity HIGH,CRITICAL --format sarif --output trivy-frontend.sarif ${{ steps.meta-frontend.outputs.tags }}
+        continue-on-error: true
+
+      - name: Install Syft
+        uses: anchore/syft-action@v1
+        with:
+          syft-version: latest
+
+      - name: Generate SBOM (Backend)
+        id: sbom-backend
+        run: |
+          syft packages ${{ steps.meta-backend.outputs.tags }} -o spdx-json > sbom-backend.spdx.json
+          echo "path=sbom-backend.spdx.json" >> $GITHUB_OUTPUT
+
+      - name: Generate SBOM (Frontend)
+        id: sbom-frontend
+        run: |
+          syft packages ${{ steps.meta-frontend.outputs.tags }} -o spdx-json > sbom-frontend.spdx.json
+          echo "path=sbom-frontend.spdx.json" >> $GITHUB_OUTPUT
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign Backend image
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign sign --yes ${{ steps.meta-backend.outputs.tags }}
+
+      - name: Sign Frontend image
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign sign --yes ${{ steps.meta-frontend.outputs.tags }}
+
+      - name: Attest SBOM to Backend
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign attest --predicate sbom-backend.spdx.json --type spdx ${{ steps.meta-backend.outputs.tags }}
+
+      - name: Attest SBOM to Frontend
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign attest --predicate sbom-frontend.spdx.json --type spdx ${{ steps.meta-frontend.outputs.tags }}
+
+      - name: Upload SBOM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sboms
+          path: |
+            sbom-backend.spdx.json
+            sbom-frontend.spdx.json
+
+  deploy-staging:
+    name: Deploy to Staging
+    needs: build-and-scan
+    if: github.event.inputs.environment == 'staging' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        uses: azure/k8s-set-context@v3
+        with:
+          kubeconfig: ${{ secrets.KUBECONFIG_STAGING }}
+
+      - name: Update Helm values with image tags
+        run: |
+          cd helm/riskuw
+          sed -i "s/tag: .*/tag: ${{ github.event.inputs.version }}/" values-staging.yaml
+          # Or use helm upgrade with --set
+
+      - name: Deploy to Staging via ArgoCD
+        run: |
+          argocd app sync riskuw-staging --namespace argocd --server ${{ secrets.ARGOCD_SERVER }} --auth-token ${{ secrets.ARGOCD_TOKEN }}
+
+      - name: Wait for rollout
+        run: |
+          argocd app wait riskuw-staging --namespace argocd --server ${{ secrets.ARGOCD_SERVER }} --auth-token ${{ secrets.ARGOCD_TOKEN }} --timeout 300
+
+      - name: Canary analysis (if Argo Rollouts enabled)
+        run: |
+          # Check if rollout resource exists and promote if healthy
+          kubectl argo rollouts get rollout riskuw-backend -n riskuw-staging --watch || true
+
+  deploy-prod:
+    name: Deploy to Production
+    needs: [build-and-scan, deploy-staging]
+    if: github.event.inputs.environment == 'prod'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Manual approval gate
+        uses: trstringer/manual-approval@v1
+        with:
+          secret: ${{ github.token }}
+          approvers: platform-team
+          minimum-approvals: 2
+          issue-title: "Production Deployment Approval"
+          issue-body: |
+            Request to deploy version ${{ github.event.inputs.version }} to production.
+            Staging deployment completed successfully.
+
+      - name: Set up kubectl
+        uses: azure/k8s-set-context@v3
+        with:
+          kubeconfig: ${{ secrets.KUBECONFIG_PROD }}
+
+      - name: Update Helm values with image tags
+        run: |
+          cd helm/riskuw
+          sed -i "s/tag: .*/tag: ${{ github.event.inputs.version }}/" values-prod.yaml
+
+      - name: Deploy to Production via ArgoCD
+        run: |
+          argocd app sync riskuw-prod --namespace argocd --server ${{ secrets.ARGOCD_SERVER }} --auth-token ${{ secrets.ARGOCD_TOKEN }}
+
+      - name: Wait for rollout
+        run: |
+          argocd app wait riskuw-prod --namespace argocd --server ${{ secrets.ARGOCD_SERVER }} --auth-token ${{ secrets.ARGOCD_TOKEN }} --timeout 600
+
+      - name: Promote canary to 100%
+        run: |
+          kubectl argo rollouts promote riskuw-backend -n riskuw-prod --full || true

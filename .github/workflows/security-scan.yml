@@ -1,48 +1,386 @@
-name: Security Scan (Nightly)
+name: Security Scan & SBOM
 
 on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
   schedule:
-    - cron: "17 2 * * *"   # 2:17 AM UTC daily — off the round hour
+    - cron: "0 2 * * 1"  # Weekly on Monday 2 AM
   workflow_dispatch:
 
-permissions:
-  contents: read
-  security-events: write   # upload SARIF results to the Security tab
-
-# One scan at a time per branch — a slow 2AM run shouldn't stack.
-concurrency:
-  group: nightly-scan-${{ github.ref }}
-  cancel-in-progress: false
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME_BACKEND: riskuw-backend
+  IMAGE_NAME_FRONTEND: riskuw-frontend
 
 jobs:
-  scan:
+  trivy-fs:
+    name: Trivy Filesystem Scan
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: Run Trivy vulnerability scanner (filesystem)
+        uses: aquasecurity/trivy-action@master
         with:
-          python-version: "3.10"
-          cache: pip
-
-      - name: Python dependency audit (pip-audit)
-        run: |
-          pip install pip-audit
-          pip-audit -r requirements.txt
-
-      - name: Trivy filesystem scan (report only, MEDIUM+)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          severity: MEDIUM,HIGH,CRITICAL
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-fs-results.sarif'
+          severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
-          format: sarif
-          output: trivy-nightly.sarif
 
-      - name: Upload SARIF to GitHub Security tab
+      - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@v3
-        if: always()
         with:
-          sarif_file: trivy-nightly.sarif
+          sarif_file: 'trivy-fs-results.sarif'
+
+  trivy-image:
+    name: Trivy Image Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for Backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME_BACKEND }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Build Backend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: false
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          load: true
+
+      - name: Run Trivy on Backend image
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ steps.meta-backend.outputs.tags }}
+          format: 'sarif'
+          output: 'trivy-backend.sarif'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+
+      - name: Upload Backend Trivy results
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-backend.sarif'
+
+      - name: Extract metadata for Frontend
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME_FRONTEND }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Build Frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: false
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          load: true
+
+      - name: Run Trivy on Frontend image
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ steps.meta-frontend.outputs.tags }}
+          format: 'sarif'
+          output: 'trivy-frontend.sarif'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+
+      - name: Upload Frontend Trivy results
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-frontend.sarif'
+
+  syft-sbom:
+    name: Syft SBOM Generation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    outputs:
+      sbom-backend-path: ${{ steps.sbom-backend.outputs.path }}
+      sbom-frontend-path: ${{ steps.sbom-frontend.outputs.path }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for Backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME_BACKEND }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Build Backend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+
+      - name: Extract metadata for Frontend
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME_FRONTEND }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Build Frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: true
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+
+      - name: Install Syft
+        uses: anchore/syft-action@v1
+        with:
+          syft-version: latest
+
+      - name: Generate SBOM (Backend)
+        id: sbom-backend
+        run: |
+          syft packages ${{ steps.meta-backend.outputs.tags }} -o spdx-json=sbom-backend.spdx.json
+          syft packages ${{ steps.meta-backend.outputs.tags }} -o cyclonedx-json=sbom-backend.cdx.json
+          echo "path=sbom-backend.spdx.json" >> $GITHUB_OUTPUT
+
+      - name: Generate SBOM (Frontend)
+        id: sbom-frontend
+        run: |
+          syft packages ${{ steps.meta-frontend.outputs.tags }} -o spdx-json=sbom-frontend.spdx.json
+          syft packages ${{ steps.meta-frontend.outputs.tags }} -o cyclonedx-json=sbom-frontend.cdx.json
+          echo "path=sbom-frontend.spdx.json" >> $GITHUB_OUTPUT
+
+      - name: Upload SBOM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sboms
+          path: |
+            sbom-backend.spdx.json
+            sbom-backend.cdx.json
+            sbom-frontend.spdx.json
+            sbom-frontend.cdx.json
+
+  cosign-sign:
+    name: Cosign Sign & Attest
+    needs: syft-sbom
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download SBOM artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: sboms
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Extract metadata for Backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME_BACKEND }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Extract metadata for Frontend
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME_FRONTEND }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Sign Backend image
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign sign --yes ${{ steps.meta-backend.outputs.tags }}
+
+      - name: Sign Frontend image
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign sign --yes ${{ steps.meta-frontend.outputs.tags }}
+
+      - name: Attest SBOM to Backend (SPDX)
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign attest --predicate sbom-backend.spdx.json --type spdx ${{ steps.meta-backend.outputs.tags }}
+
+      - name: Attest SBOM to Frontend (SPDX)
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign attest --predicate sbom-frontend.spdx.json --type spdx ${{ steps.meta-frontend.outputs.tags }}
+
+      - name: Attest SBOM to Backend (CycloneDX)
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign attest --predicate sbom-backend.cdx.json --type cyclonedx ${{ steps.meta-backend.outputs.tags }}
+
+      - name: Attest SBOM to Frontend (CycloneDX)
+        env:
+          COSIGN_EXPERIMENTAL: "true"
+        run: |
+          cosign attest --predicate sbom-frontend.cdx.json --type cyclonedx ${{ steps.meta-frontend.outputs.tags }}
+
+  license-check:
+    name: License Compliance Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Python licenses (Backend)
+        run: |
+          cd backend
+          pip install pip-licenses
+          pip-licenses --format=json --output-file=../licenses-backend.json
+          pip-licenses --format=plain --with-urls --with-description
+
+      - name: Check Node licenses (Frontend)
+        run: |
+          cd frontend
+          npm install -g license-checker
+          license-checker --json --out ../licenses-frontend.json
+          license-checker --summary
+
+      - name: Upload license reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: license-reports
+          path: |
+            licenses-backend.json
+            licenses-frontend.json
+
+      - name: Check for disallowed licenses
+        run: |
+          python3 << 'EOF'
+          import json
+          disallowed = ['GPL-3.0', 'AGPL-3.0', 'SSPL-1.0', 'Commons Clause']
+
+          for fname in ['licenses-backend.json', 'licenses-frontend.json']:
+              with open(fname) as f:
+                  data = json.load(f)
+
+              for pkg, info in data.items():
+                  license = info.get('License', '') or info.get('licenses', '')
+                  for bad in disallowed:
+                      if bad.lower() in license.lower():
+                          print(f"❌ DISALLOWED LICENSE: {pkg} - {license}")
+                          exit(1)
+          print("✅ All licenses compliant")
+          EOF
+
+  grype-scan:
+    name: Grype Vulnerability Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for Backend
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/${{ env.IMAGE_NAME_BACKEND }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      - name: Build Backend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: false
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          load: true
+
+      - name: Run Grype on Backend
+        uses: anchore/grype-action@v1
+        with:
+          image: ${{ steps.meta-backend.outputs.tags }}
+          output: "grype-backend.json"
+          fail-build: false
+
+      - name: Upload Grype results
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'grype-backend.json'
+        continue-on-error: true

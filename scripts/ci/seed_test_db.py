@@ -86,6 +86,15 @@ def seed() -> None:
                    tenant_id))
             print(f"→ created user {ADMIN_USERNAME}")
 
+        # Ensure dual-term columns exist (for benefit_term_yrs / premium_term_yrs)
+        cur.execute("""
+            ALTER TABLE application ADD COLUMN IF NOT EXISTS benefit_term_yrs INTEGER;
+            ALTER TABLE application ADD COLUMN IF NOT EXISTS premium_term_yrs INTEGER;
+            ALTER TABLE uw_case ADD COLUMN IF NOT EXISTS benefit_term_yrs INTEGER;
+            ALTER TABLE uw_case ADD COLUMN IF NOT EXISTS premium_term_yrs INTEGER;
+        """)
+        print("→ ensured dual-term columns exist")
+
         # Get the CITEST tenant ID
         cur.execute("SELECT id FROM tenant WHERE tenant_code = %s", (TENANT_CODE,))
         citest_tenant_id = cur.fetchone()["id"]
@@ -246,6 +255,14 @@ def seed() -> None:
                                   WHERE r.reinsurer_code = v.code AND r.tenant_id = %s::uuid)
             """, (t_id, t_id))
         print("→ seeded ri_reinsurer for DEMO and CITEST tenants")
+
+        # 8. Seed consent policy version for CITEST tenant
+        cur.execute("""
+            INSERT INTO consent_policy_version (tenant_id, version, title, content, purposes, effective_from, is_active, created_by)
+            SELECT %s::uuid, '1.0', 'Privacy Policy v1.0', 'Standard privacy policy content', ARRAY['UNDERWRITING', 'CLAIMS', 'REGULATORY', 'MARKETING', 'ANALYTICS', 'THIRD_PARTY', 'PROFILING'], CURRENT_DATE, true, 'system'
+            WHERE NOT EXISTS (SELECT 1 FROM consent_policy_version WHERE tenant_id = %s::uuid AND version = '1.0')
+        """, (citest_tenant_id, citest_tenant_id))
+        print("→ seeded consent_policy_version for CITEST tenant")
 
         conn.commit()
         print("✅ seed complete")

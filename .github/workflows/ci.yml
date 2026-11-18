@@ -79,6 +79,15 @@ jobs:
           REDIS_URL: redis://localhost:6380/0
           ENVIRONMENT: test
         run: python3 -m pytest backend/tests/ -q --tb=short
+      - name: Run Tier1 compliance integration tests
+        env:
+          TEST_DATABASE_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
+          TEST_USERNAME: admin
+          TEST_PASSWORD: TestPass123!
+          JWT_SECRET: ci-test-secret-change-me
+          REDIS_URL: redis://localhost:6380/0
+          ENVIRONMENT: test
+        run: python3 -m pytest backend/tests/test_tier1_compliance_integration.py -v --tb=short
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
@@ -102,6 +111,227 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npm run build
+
+  # ── Restore Drill: Backup → Restore to throwaway DB → Verify → Drop ──
+  restore-drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: uw_user
+          POSTGRES_PASSWORD: uw_password
+          POSTGRES_DB: riskuw_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U uw_user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Apply migrations (source DB)
+        run: |
+          for f in $(ls migrations/*.sql | sort); do
+            echo "-- $f"
+            PGPASSWORD=uw_password psql -h localhost -p 5433 -U uw_user -d riskuw_test -f "$f" -v ON_ERROR_STOP=1
+          done
+      - name: Seed test tenant (source DB)
+        env:
+          DATABASE_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
+        run: python3 scripts/ci/seed_test_db.py
+      - name: Create backup from source DB
+        env:
+          DATABASE_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
+          BACKUP_DIR: /tmp/riskuw_backups
+        run: |
+          mkdir -p /tmp/riskuw_backups
+          ./scripts/db/backup.sh
+          echo "BACKUP_FILE=$(ls -t /tmp/riskuw_backups/riskuw_*.sql.gz | head -1)" >> $GITHUB_ENV
+      - name: Create throwaway target DB
+        run: |
+          PGPASSWORD=uw_password psql -h localhost -p 5433 -U uw_user -d postgres -c "DROP DATABASE IF EXISTS riskuw_restore_test;"
+          PGPASSWORD=uw_password psql -h localhost -p 5433 -U uw_user -d postgres -c "CREATE DATABASE riskuw_restore_test;"
+      - name: Run restore drill
+        env:
+          SOURCE_DB_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
+          TARGET_DB_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_restore_test
+          BACKUP_FILE: ${{ env.BACKUP_FILE }}
+          BACKUP_DIR: /tmp/riskuw_backups
+          VERIFY_TABLES: products,uw_user,batch_jobs,audit_event,case_assignments,consent_purpose,consent_request,consent_log,consent_policy_version,tenant_rate_limit_quota
+        run: |
+          chmod +x ./scripts/db/restore_drill.sh
+          ./scripts/db/restore_drill.sh
+
+  # ── k6 Load Tests ──
+  load-test-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [test-backend]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: uw_user
+          POSTGRES_PASSWORD: uw_password
+          POSTGRES_DB: riskuw_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U uw_user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Apply migrations
+        run: |
+          for f in $(ls migrations/*.sql | sort); do
+            echo "-- $f"
+            PGPASSWORD=uw_password psql -h localhost -p 5433 -U uw_user -d riskuw_test -f "$f" -v ON_ERROR_STOP=1
+          done
+      - name: Seed test tenant
+        env:
+          DATABASE_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
+        run: python3 scripts/ci/seed_test_db.py
+      - name: Start API server
+        env:
+          DATABASE_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
+          JWT_SECRET: ci-test-secret-change-me
+          REDIS_URL: redis://localhost:6380/0
+          ENVIRONMENT: test
+        run: |
+          cd backend
+          nohup uvicorn main:app --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
+          echo $! > /tmp/api.pid
+          # Wait for server to be ready
+          for i in {1..30}; do
+            if curl -sf http://127.0.0.1:8000/health >/dev/null; then
+              echo "API server ready"
+              break
+            fi
+            sleep 1
+          done
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install -y k6
+      - name: Run k6 smoke test
+        env:
+          BASE_URL: http://127.0.0.1:8000
+          USERNAME: admin
+          PASSWORD: TestPass123!
+        run: |
+          k6 run --env BASE_URL=http://127.0.0.1:8000 --env USERNAME=admin --env PASSWORD=TestPass123! load-tests/k6-smoke-test.js
+      - name: Stop API server
+        if: always()
+        run: |
+          kill $(cat /tmp/api.pid) 2>/dev/null || true
+
+  load-test-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [test-backend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: uw_user
+          POSTGRES_PASSWORD: uw_password
+          POSTGRES_DB: riskuw_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U uw_user"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Apply migrations
+        run: |
+          for f in $(ls migrations/*.sql | sort); do
+            echo "-- $f"
+            PGPASSWORD=uw_password psql -h localhost -p 5433 -U uw_user -d riskuw_test -f "$f" -v ON_ERROR_STOP=1
+          done
+      - name: Seed test tenant
+        env:
+          DATABASE_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
+        run: python3 scripts/ci/seed_test_db.py
+      - name: Start API server
+        env:
+          DATABASE_URL: postgresql://uw_user:uw_password@localhost:5433/riskuw_test
+          JWT_SECRET: ci-test-secret-change-me
+          REDIS_URL: redis://localhost:6380/0
+          ENVIRONMENT: test
+        run: |
+          cd backend
+          nohup uvicorn main:app --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
+          echo $! > /tmp/api.pid
+          for i in {1..30}; do
+            if curl -sf http://127.0.0.1:8000/health >/dev/null; then
+              echo "API server ready"
+              break
+            fi
+            sleep 1
+          done
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install -y k6
+      - name: Run k6 API load test
+        env:
+          BASE_URL: http://127.0.0.1:8000
+          USERNAME: admin
+          PASSWORD: TestPass123!
+        run: |
+          k6 run --env BASE_URL=http://127.0.0.1:8000 --env USERNAME=admin --env PASSWORD=TestPass123! load-tests/k6-api-load-test.js
+      - name: Stop API server
+        if: always()
+        run: |
+          kill $(cat /tmp/api.pid) 2>/dev/null || true
 
   security:
     runs-on: ubuntu-latest

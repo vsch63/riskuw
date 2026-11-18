@@ -38,6 +38,7 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["MFA_ENFORCED"] = "false"
 
 from main import app
+import database
 
 
 @pytest.fixture(scope="session")
@@ -47,12 +48,24 @@ def client():
         yield c
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def auth_headers(client):
     """
     Log in as the demo admin user and return Bearer headers.
     Requires the test DB to have been seeded with create_user.py.
+    Function-scoped to avoid token invalidation from tests that modify user state.
+    Ensures MFA is disabled for admin before login to avoid MFA challenge tokens.
     """
+    # Ensure MFA is disabled for admin user before login
+    conn = database.get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE mfa_config SET is_enabled = false, is_verified = false WHERE username = %s", ("admin",))
+            cur.execute("DELETE FROM login_attempts WHERE username = %s", ("admin",))
+        conn.commit()
+    finally:
+        database.release_conn(conn)
+
     resp = client.post("/auth/login", json={
         "username": os.environ.get("TEST_USERNAME", "admin"),
         "password": os.environ.get("TEST_PASSWORD", "TestPass123!"),

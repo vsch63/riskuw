@@ -1,0 +1,280 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: riskuw-backend
+  namespace: riskuw-staging
+  labels:
+    app.kubernetes.io/name: riskuw-backend
+    app.kubernetes.io/part-of: riskuw
+spec:
+  replicas: 3
+  strategy:
+    canary:
+      steps:
+        - setWeight: 10
+        - pause: {duration: 5m}
+        - setWeight: 30
+        - pause: {duration: 5m}
+        - setWeight: 50
+        - pause: {duration: 10m}
+        - setWeight: 70
+        - pause: {duration: 10m}
+        - setWeight: 90
+        - pause: {duration: 5m}
+        - setWeight: 100
+      canaryMetadata:
+        labels:
+          role: canary
+      stableMetadata:
+        labels:
+          role: stable
+      trafficRouting:
+        nginx:
+          stableIngress: riskuw-staging-ingress
+          additionalIngressAnnotations:
+            nginx.ingress.kubernetes.io/canary: "true"
+            nginx.ingress.kubernetes.io/canary-weight: "{{.CanaryWeight}}"
+      analysis:
+        templates:
+          - templateName: success-rate
+        args:
+          - name: service-name
+            value: riskuw-backend
+      analysisRunMetadata:
+        labels:
+          rollout: riskuw-backend
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: riskuw-backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: riskuw-backend
+        app.kubernetes.io/part-of: riskuw
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: riskuw
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: backend
+          image: "ghcr.io/org/riskuw-backend:latest"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: riskuw-config
+            - secretRef:
+                name: riskuw-secrets
+          resources:
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 10"]
+
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: success-rate
+  namespace: riskuw-staging
+spec:
+  args:
+    - name: service-name
+  metrics:
+    - name: success-rate
+      interval: 1m
+      count: 5
+      successCondition: result[0] >= 0.99
+      failureLimit: 3
+      provider:
+        prometheus:
+          address: http://prometheus.riskuw-staging.svc:9090
+          query: |
+            sum(rate(http_requests_total{service="{{args.service-name}}",status!~"5.."}[5m]))
+            /
+            sum(rate(http_requests_total{service="{{args.service-name}}"}[5m]))
+    - name: latency-p95
+      interval: 1m
+      count: 5
+      successCondition: result[0] <= 2
+      failureLimit: 3
+      provider:
+        prometheus:
+          address: http://prometheus.riskuw-staging.svc:9090
+          query: |
+            histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{service="{{args.service-name}}"}[5m])) by (le))
+
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: riskuw-backend
+  namespace: riskuw-prod
+  labels:
+    app.kubernetes.io/name: riskuw-backend
+    app.kubernetes.io/part-of: riskuw
+spec:
+  replicas: 5
+  strategy:
+    canary:
+      steps:
+        - setWeight: 5
+        - pause: {duration: 10m}
+        - setWeight: 15
+        - pause: {duration: 15m}
+        - setWeight: 30
+        - pause: {duration: 20m}
+        - setWeight: 50
+        - pause: {duration: 30m}
+        - setWeight: 70
+        - pause: {duration: 20m}
+        - setWeight: 90
+        - pause: {duration: 15m}
+        - setWeight: 100
+      canaryMetadata:
+        labels:
+          role: canary
+      stableMetadata:
+        labels:
+          role: stable
+      trafficRouting:
+        nginx:
+          stableIngress: riskuw-prod-ingress
+          additionalIngressAnnotations:
+            nginx.ingress.kubernetes.io/canary: "true"
+            nginx.ingress.kubernetes.io/canary-weight: "{{.CanaryWeight}}"
+      analysis:
+        templates:
+          - templateName: success-rate
+        args:
+          - name: service-name
+            value: riskuw-backend
+      analysisRunMetadata:
+        labels:
+          rollout: riskuw-backend
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: riskuw-backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: riskuw-backend
+        app.kubernetes.io/part-of: riskuw
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: riskuw
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: backend
+          image: "ghcr.io/org/riskuw-backend:latest"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: riskuw-config
+            - secretRef:
+                name: riskuw-secrets
+          resources:
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 10"]
+
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: success-rate
+  namespace: riskuw-prod
+spec:
+  args:
+    - name: service-name
+  metrics:
+    - name: success-rate
+      interval: 2m
+      count: 10
+      successCondition: result[0] >= 0.995
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: http://prometheus.riskuw-prod.svc:9090
+          query: |
+            sum(rate(http_requests_total{service="{{args.service-name}}",status!~"5.."}[5m]))
+            /
+            sum(rate(http_requests_total{service="{{args.service-name}}"}[5m]))
+    - name: latency-p95
+      interval: 2m
+      count: 10
+      successCondition: result[0] <= 1.5
+      failureLimit: 2
+      provider:
+        prometheus:
+          address: http://prometheus.riskuw-prod.svc:9090
+          query: |
+            histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{service="{{args.service-name}}"}[5m])) by (le))
+    - name: error-budget
+      interval: 5m
+      count: 3
+      successCondition: result[0] <= 0.01
+      failureLimit: 1
+      provider:
+        prometheus:
+          address: http://prometheus.riskuw-prod.svc:9090
+          query: |
+            sum(rate(http_requests_total{service="{{args.service-name}}",status=~"5.."}[5m]))
+            /
+            sum(rate(http_requests_total{service="{{args.service-name}}"}[5m]))

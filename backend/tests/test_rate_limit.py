@@ -19,8 +19,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from main import app
-from config import cfg
-from middleware import rate_limit as rl
+from backend.config import cfg
+from backend.middleware import rate_limit as rl
 
 
 @pytest.fixture(autouse=True)
@@ -45,11 +45,16 @@ def limit_client(monkeypatch):
     monkeypatch.setattr(cfg, "rate_window_seconds", 60)
     monkeypatch.setattr(cfg, "rate_tenant_daily_quota", 0)
     monkeypatch.setattr(cfg, "rate_limit_enabled", True)
-    # Also ensure Redis is not used
-    monkeypatch.setattr(cfg, "redis_url", "")
+    # Also ensure Redis is not used - use object.__setattr__ for pydantic model
+    object.__setattr__(cfg, "redis_url", "")
     # Reset redis unavailable flag
     rl._redis = None
     rl._redis_unavailable = True
+    rl._buckets.clear()
+    rl._tenant_usage.clear()
+    rl._tenant_day.clear()
+    rl._bucket_locks.clear()
+
     with TestClient(app) as c:
         yield c
 
@@ -90,7 +95,7 @@ def test_tenant_daily_quota_enforced(monkeypatch):
     monkeypatch.setattr(cfg, "rate_window_seconds", 60)
     monkeypatch.setattr(cfg, "rate_tenant_daily_quota", 3)       # tenant ceiling
     monkeypatch.setattr(cfg, "rate_limit_enabled", True)
-    monkeypatch.setattr(cfg, "redis_url", "")
+    object.__setattr__(cfg, "redis_url", "")
     rl._redis = None
     rl._redis_unavailable = True
 
@@ -107,7 +112,7 @@ def test_tenant_quota_resets_on_new_day(monkeypatch):
     monkeypatch.setattr(cfg, "rate_window_seconds", 60)
     monkeypatch.setattr(cfg, "rate_tenant_daily_quota", 2)
     monkeypatch.setattr(cfg, "rate_limit_enabled", True)
-    monkeypatch.setattr(cfg, "redis_url", "")
+    object.__setattr__(cfg, "redis_url", "")
     rl._redis = None
     rl._redis_unavailable = True
 

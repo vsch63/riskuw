@@ -120,7 +120,7 @@ export default function DashboardPage() {
 
     // Aggregate stats across single-evaluate + batch records, plus the 14-day
     // trend series + 7-day deltas that power the sparkline metric cards.
-    fetch('/underwriting/dashboard-stats', { headers: { Authorization: `Bearer ${token}` } })
+    fetch('/api/underwriting/dashboard-stats', { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.json())
       .then(d => {
         setMetrics({
@@ -143,7 +143,9 @@ export default function DashboardPage() {
           })
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        console.error('Dashboard fetch failed:', err)
+      })
 
     // Recent decisions list (single-evaluate only)
     uwAPI.getCases(8)
@@ -151,7 +153,9 @@ export default function DashboardPage() {
         const data = Array.isArray(r.data) ? r.data : (r.data.cases ?? r.data.items ?? [])
         setCases(data)
       })
-      .catch(() => {})
+      .catch((err) => {
+        console.error('Recent cases fetch failed:', err)
+      })
       .finally(() => setLoading(false))
   }, [])
 

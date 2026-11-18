@@ -135,6 +135,7 @@ def get_queue(
     status: str = "ALL",
     assigned_to: str = "ALL",
     priority: str = "ALL",
+    search: str = "",
 ):
     conn, release = _get_db()
     try:
@@ -158,6 +159,7 @@ def get_queue(
         # Build filtered query
         where = ["pq.outcome ILIKE '%%REFER%%'", "pq.tenant_id = %s"]
         params: list = [tenant_id]
+        logger.info(f"[WORKBENCH] Incoming: status={status}, assigned_to={assigned_to}, priority={priority}, search='{search}', tenant_id={tenant_id}")
         if status != "ALL":
             where.append("ca.workbench_status = %s")
             params.append(status)
@@ -170,11 +172,18 @@ def get_queue(
         if priority != "ALL":
             where.append("ca.priority = %s")
             params.append(priority)
+        if search:
+            logger.info(f"[WORKBENCH] Search param: '{search}' for tenant: {tenant_id}")
+            where.append("(pq.applicant_ref ILIKE %s OR pq.applicant_name ILIKE %s OR pq.product_code ILIKE %s OR pq.id::text ILIKE %s OR pq.case_id ILIKE %s)")
+            like = f"%{search}%"
+            params.extend([like, like, like, like, like])
+            logger.info(f"[WORKBENCH] Search params: {params}")
 
         where_sql = " AND ".join(where)
         cur.execute(f"""
             SELECT
                 pq.id AS case_ref_id,
+                pq.case_id AS case_uuid,
                 pq.applicant_ref, pq.applicant_name, pq.product_code,
                 pq.face_amount, pq.age, pq.gender, pq.outcome, pq.risk_class,
                 pq.net_debit_points, pq.reason, pq.decision_date,
@@ -193,6 +202,7 @@ def get_queue(
             LIMIT 500
         """, params)
         rows = [_row(r) for r in cur.fetchall()]
+        logger.info(f"[WORKBENCH] Query returned {len(rows)} rows")
         cur.close()
 
         now = datetime.now(timezone.utc)

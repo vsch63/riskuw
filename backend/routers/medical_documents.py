@@ -31,7 +31,7 @@ from services.medical_document_service import (
     store_document,
 )
 from services.medical_validation_service import apply_corrections
-from config import cfg
+from backend.config import cfg
 
 logger = logging.getLogger("uw_platform")
 router = APIRouter(prefix="/v1", tags=["Medical Document Intelligence"])

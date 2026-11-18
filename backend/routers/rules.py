@@ -36,10 +36,13 @@ WORKFLOW_TRANSITIONS = {
 }
 
 
-def _get_db():
+def _get_db(request=None):
     from database import get_conn, release_conn
     import psycopg2.extras
-    conn = get_conn()
+    import logging
+    logger = logging.getLogger("uw_platform")
+    conn = get_conn(request)
+    logger.debug(f"_get_db got connection: {id(conn)}, closed: {conn.closed}, autocommit: {conn.autocommit}, txn_status: {conn.get_transaction_status()}")
     conn.cursor_factory = psycopg2.extras.RealDictCursor
     return conn, release_conn
 
@@ -239,7 +242,6 @@ def create_custom_rule(body: CustomRuleIn, user: CurrentUser = CurrentUser):
         raise HTTPException(status_code=400, detail="New rules must start in DRAFT")
     conn, release = _get_db()
     try:
-        conn.autocommit = False
         cur = conn.cursor()
         action = body.action if body.action is not None else {
             "debit_points": body.debit_points,

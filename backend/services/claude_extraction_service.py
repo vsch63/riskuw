@@ -11,7 +11,7 @@ import os
 import re
 from typing import Any
 
-from config import cfg
+from backend.config import cfg
 from prompts.medical_extraction_prompt import SYSTEM_PROMPT, PROMPT_VERSION, build_user_prompt
 from schemas.medical_extraction import MedicalExtraction
 from services.document_preprocessing import PreprocessedDocument

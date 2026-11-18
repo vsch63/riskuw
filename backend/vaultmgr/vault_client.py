@@ -141,8 +141,31 @@ class VaultClient:
             return None
 
 
-# Module-level singleton
-vault = VaultClient()
+# Module-level singleton (lazy - only created when first accessed)
+_vault_instance: VaultClient | None = None
+
+
+def get_vault() -> VaultClient:
+    """Get or create the vault client singleton. Skips init in test env."""
+    global _vault_instance
+    if _vault_instance is None:
+        # Allow lazy init to be skipped in test environment
+        if os.environ.get("ENVIRONMENT") == "test" and not os.environ.get("VAULT_ADDR"):
+            _vault_instance = VaultClient.__new__(VaultClient)
+            _vault_instance.client = None
+            _vault_instance.enabled = False
+            _vault_instance._kv_mount = "secret"
+            _vault_instance._path_prefix = "riskuw"
+            _vault_instance._role_id = None
+            _vault_instance._secret_id = None
+            _vault_instance._token_expiry = 0
+            _vault_instance._lock = threading.RLock()
+        else:
+            _vault_instance = VaultClient()
+    return _vault_instance
+
+
+vault = get_vault()
 
 
 def resolve_secret(vault_path: str, vault_key: str, env_var: str, default: str = "") -> str:

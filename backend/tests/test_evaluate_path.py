@@ -396,13 +396,15 @@ def test_medical_standard_override_changes_points(client, auth_headers):
     assert over_net == 40, f"override should give 40 pts, got {over_net}"
 
     # Other product code keeps the system band (75) via engine with admin tenant
+    # Use an existing product in admin tenant (IND-TERM-20) that has no override
     from services.uw_engine import run_evaluation
+    admin_t = _admin_tenant()
     other = run_evaluation({
-        "age": 40, "gender": "MALE", "product_code": "OTHER-CODE",
+        "age": 40, "gender": "MALE", "product_code": "IND-TERM-20",
         "face_amount": 1_000_000, "tobacco_status": "NEVER",
         "heart_condition": "NONE", "diabetes_type": "NONE",
         "occupation_class": "1", "build": build,
-    }, actor="test", tenant_id=_admin_tenant())
+    }, actor="test", tenant_id=admin_t)
     assert other["net_debit_points"] == 75, \
         f"non-overridden product should stay on system 75, got {other['net_debit_points']}"
 

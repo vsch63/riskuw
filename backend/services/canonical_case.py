@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
-logger = logging.getLogger("uw_platform")
+from services.logging import get_logger
+
+logger = get_logger("canonical_case")
 
 
 class CanonicalCaseError(RuntimeError):
@@ -172,14 +173,15 @@ def persist_canonical_case(body: Any, result: dict, current: Any, *,
             INSERT INTO application (
                 id, application_number, product_type, product_code, channel,
                 applicant_ref, age, gender, state, citizenship,
-                face_amount, coverage_term_yrs, is_replacement, status,
+                face_amount, coverage_term_yrs, benefit_term_yrs, premium_term_yrs,
+                is_replacement, status,
                 submitted_at, raw_payload,
                 agent_id, agent_name, submitted_by_agent,
                 created_by, updated_by, version, is_deleted, tenant_id
             ) VALUES (
                 %s::uuid, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s,
-                %s, %s, false, %s,
+                %s, %s, %s, %s, false, %s,
                 now(), %s::jsonb,
                 %s, %s, %s,
                 %s, %s, 1, false, %s::uuid
@@ -189,7 +191,9 @@ def persist_canonical_case(body: Any, result: dict, current: Any, *,
             data.get("product_code"), source, data.get("applicant_ref"),
             data.get("age"), data.get("gender"), data.get("state", "MH"),
             data.get("citizenship", "IN"), data.get("face_amount"),
-            data.get("coverage_term_yrs") or data.get("term_yrs"), app_status,
+            data.get("coverage_term_yrs") or data.get("term_yrs"),
+            data.get("benefit_term_yrs"), data.get("premium_term_yrs"),
+            app_status,
             body_json, agent_id_val, agent_name_val, submitted_by_agent_val,
             username, username, tenant_id,
         ))
@@ -200,18 +204,20 @@ def persist_canonical_case(body: Any, result: dict, current: Any, *,
                 decision_pathway, sla_due_at, sla_breached,
                 auto_decision_at, final_decision_at, reinsurance_required,
                 created_by, updated_by, version, is_deleted, tenant_id,
-                product_code, applicant_age, face_amount
+                product_code, applicant_age, face_amount,
+                benefit_term_yrs, premium_term_yrs
             ) VALUES (
                 %s::uuid, %s, %s::uuid, %s, %s,
                 %s, now() + interval '48 hours', false,
                 now(), CASE WHEN %s IN ('APPROVED','DECLINED') THEN now() ELSE NULL END,
                 false, %s, %s, 1, false, %s::uuid,
-                %s, %s, %s
+                %s, %s, %s, %s, %s
             )
         """, (
             case_id, case_number, app_id, data.get("product_type", "INDIVIDUAL"),
             case_status, pathway, case_status, username, username, tenant_id,
             data.get("product_code"), data.get("age"), data.get("face_amount"),
+            data.get("benefit_term_yrs"), data.get("premium_term_yrs"),
         ))
 
         findings = {

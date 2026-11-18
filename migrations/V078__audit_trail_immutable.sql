@@ -93,15 +93,25 @@ REVOKE UPDATE, DELETE ON audit_event FROM riskuw_app;
 REVOKE UPDATE, DELETE ON audit_trail FROM riskuw_app;
 
 -- 7. Partition audit_event by month for performance + immutability
--- Base partitions (will be extended by maintenance job)
-CREATE TABLE IF NOT EXISTS audit_event_2026_11 PARTITION OF audit_event
-    FOR VALUES FROM ('2026-11-01') TO ('2026-12-01');
+-- Only if audit_event is already a partitioned table (not the case in existing deployments)
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_partitioned_table p ON p.partrelid = c.oid
+        WHERE c.relname = 'audit_event'
+    ) THEN
+        -- Base partitions (will be extended by maintenance job)
+        CREATE TABLE IF NOT EXISTS audit_event_2026_11 PARTITION OF audit_event
+            FOR VALUES FROM ('2026-11-01') TO ('2026-12-01');
 
-CREATE TABLE IF NOT EXISTS audit_event_2026_12 PARTITION OF audit_event
-    FOR VALUES FROM ('2026-12-01') TO ('2027-01-01');
+        CREATE TABLE IF NOT EXISTS audit_event_2026_12 PARTITION OF audit_event
+            FOR VALUES FROM ('2026-12-01') TO ('2027-01-01');
 
-CREATE TABLE IF NOT EXISTS audit_event_2027_01 PARTITION OF audit_event
-    FOR VALUES FROM ('2027-01-01') TO ('2027-02-01');
+        CREATE TABLE IF NOT EXISTS audit_event_2027_01 PARTITION OF audit_event
+            FOR VALUES FROM ('2027-01-01') TO ('2027-02-01');
+    END IF;
+END $$;
 
 -- 8. Create index on prev_hash for faster chain verification
 CREATE INDEX IF NOT EXISTS idx_audit_event_prev_hash ON audit_event(prev_hash);

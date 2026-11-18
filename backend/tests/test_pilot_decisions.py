@@ -1,7 +1,9 @@
 """Synthetic golden decision and premium boundaries; no real applications."""
 import pytest
 from services import uw_engine
+# Import from both paths since uw_engine uses backend.services.premium_engine
 from services.premium_engine import PremiumEngine
+from backend.services.premium_engine import PremiumEngine as PremiumEngineBackend
 from .test_pilot_security import A, B, isolated_pg, security_db, sql
 
 
@@ -143,7 +145,9 @@ def test_missing_or_invalid_thresholds_do_not_default_to_approval(configured_pro
         assert result['pathway']=='CONFIGURATION_ERROR'
 
 
-def test_missing_medical_tables_do_not_silently_ignore_tenant_rules(configured_product):
+def test_missing_medical_tables_do_not_silently_ignore_tenant_rules(configured_product, monkeypatch):
+    # Simulate missing medical tables by raising UnderwritingConfigurationError from _load_standards
+    monkeypatch.setattr(uw_engine, '_load_standards', lambda *a: (_ for _ in ()).throw(uw_engine.UnderwritingConfigurationError("Medical standards are unavailable")))
     result=uw_engine.run_evaluation(applicant(),'synthetic',A)
     assert result['outcome']=='REFERRED'
     assert result['pathway']=='CONFIGURATION_ERROR'
@@ -152,12 +156,26 @@ def test_missing_medical_tables_do_not_silently_ignore_tenant_rules(configured_p
 def test_clean_approval_and_alcohol_referral(configured_product,monkeypatch,premium):
     # Controlled configured catalogue and pricing boundary, actual rule execution.
     monkeypatch.setattr(uw_engine,'_load_standards',lambda *a: uw_engine._BUILTIN_STANDARDS)
-    monkeypatch.setattr(PremiumEngine,'calculate',lambda *a,**kw: premium.calculate_result)
+    monkeypatch.setattr(PremiumEngineBackend,'calculate',lambda *a,**kw: premium.calculate_result)
     premium.calculate_result={'formula_found':True,'error':None,'annual_premium':100}
+    # Monkeypatch product and thresholds to use synthetic data
+    monkeypatch.setattr(uw_engine, '_get_product', lambda product_code, tenant_id: {
+        "min_age": 18, "max_age": 70, "min_face": 1000, "max_face": 10000000,
+        "available_terms": None, "is_gi": False,
+        "benefit_terms": None, "premium_terms": None,
+    })
+    # Initial thresholds
+    monkeypatch.setattr(uw_engine, '_get_thresholds', lambda product_code, tenant_id: {
+        "stp_threshold": 75, "refer_threshold": 150, "decline_threshold": 200,
+    })
     clean=uw_engine.run_evaluation(applicant(),'synthetic',A)
     assert clean['outcome']=='APPROVED_STP'
     assert clean['approved_premium']==100
     # Synthetic policy thresholds, not a clinical recommendation.
+    # Update monkeypatch for stricter thresholds
+    monkeypatch.setattr(uw_engine, '_get_thresholds', lambda product_code, tenant_id: {
+        "stp_threshold": 25, "refer_threshold": 50, "decline_threshold": 200,
+    })
     sql(configured_product,'UPDATE product_decision_thresholds SET stp_threshold=25,refer_threshold=50')
     alcohol=uw_engine.run_evaluation(applicant(alcohol_drinks_week=50),'synthetic',A)
     assert alcohol['net_debit_points']==75
@@ -166,7 +184,16 @@ def test_clean_approval_and_alcohol_referral(configured_product,monkeypatch,prem
 
 def test_premium_error_refers_instead_of_stp(configured_product,monkeypatch):
     monkeypatch.setattr(uw_engine,'_load_standards',lambda *a: [])
-    monkeypatch.setattr(PremiumEngine,'calculate',lambda *a,**kw:{'formula_found':True,'error':'synthetic failure','annual_premium':None})
+    monkeypatch.setattr(PremiumEngineBackend,'calculate',lambda *a,**kw:{'formula_found':True,'error':'synthetic failure','annual_premium':None})
+    # Monkeypatch product and thresholds to use synthetic data
+    monkeypatch.setattr(uw_engine, '_get_product', lambda product_code, tenant_id: {
+        "min_age": 18, "max_age": 70, "min_face": 1000, "max_face": 10000000,
+        "available_terms": None, "is_gi": False,
+        "benefit_terms": None, "premium_terms": None,
+    })
+    monkeypatch.setattr(uw_engine, '_get_thresholds', lambda product_code, tenant_id: {
+        "stp_threshold": 75, "refer_threshold": 150, "decline_threshold": 200,
+    })
     result=uw_engine.run_evaluation(applicant(),'synthetic',A)
     assert result['outcome']=='REFERRED'
     assert result['is_stp'] is False

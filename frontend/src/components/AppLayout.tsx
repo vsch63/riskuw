@@ -18,11 +18,13 @@ import {
   SafetyOutlined,
   FileTextOutlined,
   AuditOutlined,
+  SecurityScanOutlined,
+  RobotOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../context/authStore'
 import { useThemeMode } from '../context/ThemeModeProvider'
 import { AuditOutlined } from '@ant-design/icons'
-import { notificationsAPI } from '../api/client'
+import { notificationsAPI, api } from '../api/client'
 
 const NAV_MAIN = [
   { key: '/',            icon: <DashboardOutlined />,     label: 'Dashboard' },
@@ -35,6 +37,9 @@ const NAV_MAIN = [
   { key: '/batch',       icon: <UploadOutlined />,        label: 'Batch' },
   { key: '/reinsurance', icon: <SwapOutlined />,          label: 'Reinsurance' },
   { key: '/claims/workspace', icon: <SafetyOutlined />,    label: 'Claims Workspace' },
+  { key: '/copilot',     icon: <RobotOutlined />,         label: 'AI Copilot' },
+  { key: '/compliance',  icon: <SecurityScanOutlined />,  label: 'Compliance' },
+  { key: '/audit',       icon: <AuditOutlined />,         label: 'Audit Log' },
 ]
 const NAV_CONFIG = [
   { key: '/users',          icon: <TeamOutlined />,        label: 'Users' },
@@ -46,7 +51,6 @@ const NAV_CONFIG = [
   { key: '/rule-config',    icon: <FunctionOutlined />,    label: 'Rules' },
   { key: '/system-config',  icon: <SettingOutlined />,     label: 'System' },
   { key: '/output-interface', icon: <ExportOutlined/>, label: 'Output Interface' },
-  { key: '/audit'           , icon: <AuditOutlined/>,      label: 'Audit Log' },
   { key: '/developer-portal', icon: <ApiOutlined/>,        label: 'Developer Portal' },
 ]
 
@@ -186,9 +190,8 @@ export default function AppLayout() {
     const refresh = () => {
       const token = localStorage.getItem('riskuw_token')
       if (!token) return
-      fetch('/queue/count', { headers: { Authorization: `Bearer ${token}` } })
-        .then(r => r.json())
-        .then(d => setQueuePending(d?.pending ?? 0))
+      api.get('/queue/count')
+        .then(r => setQueuePending(r.data?.pending ?? 0))
         .catch(() => {})
     }
     refresh()

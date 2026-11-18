@@ -26,7 +26,7 @@ else
 fi
 
 # Unsealed check.
-if ! vault status -format=json 2>/dev/null | grep -q '"sealed":false'; then
+if ! vault status -format=json 2>/dev/null | grep -q '"sealed": *false'; then
   echo "ERROR: Vault is sealed or unreachable at $VAULT_ADDR" >&2
   exit 1
 fi

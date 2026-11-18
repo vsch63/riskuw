@@ -41,7 +41,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Optional
 
-from services.formula_context import build_formula_context, get_context_field
+from backend.services.formula_context import build_formula_context, get_context_field
 
 # ---------------------------------------------------------------------------
 # Enums (kept inlined — the reference models.py is SQLAlchemy-specific and the

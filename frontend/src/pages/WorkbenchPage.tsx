@@ -11,6 +11,7 @@ import {
 } from '@ant-design/icons'
 import { Titled } from '../components/ColHint'
 import { apiErrorMessage, workbenchAPI as wbApi } from '../api/client'
+import CopilotPanel from '../components/CopilotPanel'
 
 const { Option } = Select
 const { TextArea } = Input
@@ -313,6 +314,7 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
   const [decSaving, setDecSaving] = useState(false)
   const [assistantBrief, setAssistantBrief] = useState<any>(null)
   const [assistantLoading, setAssistantLoading] = useState(false)
+  const [showCopilot, setShowCopilot] = useState(false)
 
   const load = () => {
     if (!caseRow) return
@@ -426,9 +428,14 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
                   Generate a source-linked triage brief and suggested next actions.
                 </div>
               </div>
-              <Button size="small" icon={<RobotOutlined/>} loading={assistantLoading} onClick={prepareAssistantBrief}>
-                Prepare brief
-              </Button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Button size="small" icon={<RobotOutlined/>} loading={assistantLoading} onClick={prepareAssistantBrief}>
+                  Prepare brief
+                </Button>
+                <Button size="small" icon={<RobotOutlined/>} type="primary" onClick={() => setShowCopilot(true)}>
+                  Open Copilot
+                </Button>
+              </div>
             </div>
             {assistantBrief && (
               <div style={{ marginTop:14, fontSize:12, color:'var(--slate-300)', lineHeight:1.6 }}>
@@ -575,6 +582,15 @@ function CaseDrawer({ caseRow, underwriters, onClose, onChanged }:{
             </Form>
           </div>
         </>
+      )}
+
+      {/* AI Copilot Panel */}
+      {showCopilot && (
+        <CopilotPanel
+          caseId={String(caseRow.case_ref_id)}
+          tenantId={detail?.case?.tenant_id || ''}
+          onClose={() => setShowCopilot(false)}
+        />
       )}
     </Drawer>
   )

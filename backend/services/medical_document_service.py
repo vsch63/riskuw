@@ -10,7 +10,7 @@ import secrets
 from pathlib import Path
 from typing import Any
 
-from config import cfg
+from backend.config import cfg
 from schemas.medical_extraction import MedicalExtraction, extraction_to_dict
 from services.medical_validation_service import map_verified_extraction
 

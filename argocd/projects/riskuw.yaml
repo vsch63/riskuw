@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: riskuw
+  namespace: argocd
+spec:
+  description: RiskUW Platform
+  sourceRepos:
+    - "https://github.com/org/riskuw"
+  destinations:
+    - namespace: riskuw-dev
+      server: https://kubernetes.default.svc
+    - namespace: riskuw-staging
+      server: https://kubernetes.default.svc
+    - namespace: riskuw-prod
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: "Namespace"
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: "*"

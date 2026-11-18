@@ -6,7 +6,7 @@ import pytest
 
 
 def test_login_success(client):
-    resp = client.post("/auth/login", json={"username": "admin", "password": "TestPass123!"})
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "TestPass123!"})
     assert resp.status_code in (200, 401), resp.text  # 401 = test DB not seeded (CI skip)
     if resp.status_code == 200:
         data = resp.json()
@@ -16,12 +16,12 @@ def test_login_success(client):
 
 
 def test_login_wrong_password(client):
-    resp = client.post("/auth/login", json={"username": "admin", "password": "wrongpassword"})
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "wrongpassword"})
     assert resp.status_code == 401
 
 
 def test_login_missing_fields(client):
-    resp = client.post("/auth/login", json={"username": "admin"})
+    resp = client.post("/api/auth/login", json={"username": "admin"})
     assert resp.status_code == 422   # Pydantic validation error
 
 
