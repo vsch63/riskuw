@@ -169,6 +169,9 @@ async def login(body: LoginRequest, request: Request):
 
         cur = conn.cursor()
 
+        # Disable RLS for login query — we don't have tenant context yet
+        cur.execute("SET LOCAL row_security = off")
+
         # Check lockout
         cur.execute(
             "SELECT locked_until FROM login_attempts WHERE username = %s",

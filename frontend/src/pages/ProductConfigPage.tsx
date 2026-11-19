@@ -5,11 +5,12 @@ import {
 } from 'antd'
 import {
   ReloadOutlined, SettingOutlined, SaveOutlined, PlusOutlined,
-  EditOutlined, DeleteOutlined, SearchOutlined,
+  EditOutlined, DeleteOutlined, SearchOutlined, FileTextOutlined,
 } from '@ant-design/icons'
 import { api } from '../api/client'
 import { Titled } from '../components/ColHint'
 import PremiumFormulaTab from './PremiumFormulaTab'
+import ProductExtractionPanel from '../components/ProductExtractionPanel'
 
 const { Option } = Select
 const { TextArea } = Input
@@ -1088,6 +1089,11 @@ export default function ProductConfigPage() {
       key: 'edit',
       label: <span><EditOutlined/> Edit Product</span>,
       children: selected ? <EditProductTab code={selected} onSaved={loadProducts}/> : null,
+    },
+    {
+      key: 'ai-extract',
+      label: <span><FileTextOutlined style={{ marginRight: 6 }} /> AI Extract</span>,
+      children: selected ? <ProductExtractionPanel onExtractionComplete={loadProducts} /> : null,
     },
     {
       key: 'add',

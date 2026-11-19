@@ -1,0 +1,123 @@
+{
+  "title": "RiskUW Database",
+  "uid": "riskuw-database",
+  "tags": ["riskuw", "database", "postgres"],
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Active Connections",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "pg_stat_database_numbackends{datname=\"uw_platform\"}",
+          "legendFormat": "Active",
+          "refId": "A"
+        }
+      ],
+      "xaxis": {"mode": "time"},
+      "yaxis": {"format": "short"}
+    },
+    {
+      "id": 2,
+      "title": "Commits vs Rollbacks",
+      "type": "graph",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "rate(pg_stat_database_xact_commit[5m])",
+          "legendFormat": "Commits",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(pg_stat_database_xact_rollback[5m])",
+          "legendFormat": "Rollbacks",
+          "refId": "B"
+        }
+      ],
+      "xaxis": {"mode": "time"},
+      "yaxis": {"format": "reqps"}
+    },
+    {
+      "id": 3,
+      "title": "Cache Hit Ratio",
+      "type": "gauge",
+      "gridPos": {"x": 0, "y": 8, "w": 8, "h": 8},
+      "targets": [
+        {
+          "expr": "pg_stat_database_blks_hit / (pg_stat_database_blks_hit + pg_stat_database_blks_read) * 100",
+          "legendFormat": "Hit %",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "percent", "min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "yellow", "value": 90}, {"color": "green", "value": 99}]}}
+      }
+    },
+    {
+      "id": 4,
+      "title": "Sequential Scans (Table Full Scans)",
+      "type": "graph",
+      "gridPos": {"x": 8, "y": 8, "w": 8, "h": 8},
+      "targets": [
+        {
+          "expr": "rate(pg_stat_user_tables_seq_scan[5m])",
+          "legendFormat": "{{relname}}",
+          "refId": "A"
+        }
+      ],
+      "xaxis": {"mode": "time"},
+      "yaxis": {"format": "reqps"}
+    },
+    {
+      "id": 5,
+      "title": "Index Usage Ratio",
+      "type": "gauge",
+      "gridPos": {"x": 16, "y": 8, "w": 8, "h": 8},
+      "targets": [
+        {
+          "expr": "sum(rate(pg_stat_user_tables_idx_scan[5m])) / (sum(rate(pg_stat_user_tables_idx_scan[5m])) + sum(rate(pg_stat_user_tables_seq_scan[5m]))) * 100",
+          "legendFormat": "Index %",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "percent", "min": 0, "max": 100, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "yellow", "value": 90}, {"color": "green", "value": 99}]}}
+      }
+    },
+    {
+      "id": 6,
+      "title": "Database Size",
+      "type": "stat",
+      "gridPos": {"x": 0, "y": 16, "w": 8, "h": 4},
+      "targets": [
+        {
+          "expr": "pg_database_size_bytes{datname=\"uw_platform\"}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "bytes"}}
+    },
+    {
+      "id": 7,
+      "title": "Table Sizes (Top 10)",
+      "type": "table",
+      "gridPos": {"x": 8, "y": 16, "w": 16, "h": 12},
+      "targets": [
+        {
+          "expr": "pg_table_size_bytes{datname=\"uw_platform\"}",
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {"type": "organize", "options": {"excludeByName": {}, "indexByName": {}, "renameByName": {}}},
+        {"type": "sortBy", "options": {"fields": [{"field": "Value", "desc": true}]}},
+        {"type": "limit", "options": {"limit": 10}}
+      ]
+    }
+  ],
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "10s"
+}

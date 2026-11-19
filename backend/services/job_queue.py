@@ -69,6 +69,24 @@ QUEUE_NAME = "riskuw:jobs"
 DLQ_NAME = "riskuw:jobs:dlq"
 HEARTBEAT_KEY = "riskuw:worker:heartbeat"
 
+# Import metrics (lazy to avoid issues if not available)
+try:
+    from backend.services.metrics import (
+        record_job_processed,
+        record_job_duration,
+        set_pending_jobs,
+        set_processing_jobs,
+        set_worker_heartbeat,
+    )
+    METRICS_AVAILABLE = True
+except ImportError:
+    METRICS_AVAILABLE = False
+    def record_job_processed(*args, **kwargs): pass
+    def record_job_duration(*args, **kwargs): pass
+    def set_pending_jobs(*args, **kwargs): pass
+    def set_processing_jobs(*args, **kwargs): pass
+    def set_worker_heartbeat(*args, **kwargs): pass
+
 # ── DB helper ──────────────────────────────────────────────────────────────────
 def get_db_conn():
     try:
@@ -242,14 +260,22 @@ def main():
     from services.inapp_notify import check_sla_breaches
     scan_every = 6
     scan_ticks = 0
+    worker_id = f"worker-{os.getpid()}"
 
     while True:
         try:
             # Heartbeat
             r.set(HEARTBEAT_KEY, str(time.time()), ex=60)
+            if METRICS_AVAILABLE:
+                set_worker_heartbeat(worker_id)
 
             # Process delayed queue
             process_delayed_queue(r)
+
+            # Update queue depth metrics
+            if METRICS_AVAILABLE:
+                pending = r.llen(QUEUE_NAME)
+                set_pending_jobs(pending)
 
             # Get job from main queue
             item = r.blpop(QUEUE_NAME, timeout=10)
@@ -267,10 +293,20 @@ def main():
                     log.info("Duplicate job skipped", job_hash=job_hash, job_id=job.get("job_id"))
                     continue
 
+                jtype = job.get("type", "unknown")
+                job_start = time.time()
                 try:
+                    if METRICS_AVAILABLE:
+                        set_processing_jobs(1)
                     process_job(job)
+                    if METRICS_AVAILABLE:
+                        record_job_processed(jtype, True)
+                        record_job_duration(jtype, time.time() - job_start)
                     release_idempotency(r, job_hash)
                 except Exception as e:
+                    if METRICS_AVAILABLE:
+                        record_job_processed(jtype, False)
+                        record_job_duration(jtype, time.time() - job_start)
                     retry_count = get_retry_count(job)
                     if retry_count >= MAX_RETRIES:
                         move_to_dlq(r, job, str(e))
@@ -281,6 +317,9 @@ def main():
                         log.warning("Job failed, requeueing", job_id=job.get("job_id"), retry_count=retry_count+1, delay=delay, error=str(e))
                         release_idempotency(r, job_hash)
                         requeue_with_delay(r, job, delay)
+                finally:
+                    if METRICS_AVAILABLE:
+                        set_processing_jobs(0)
 
             # SLA breach scan
             scan_ticks += 1

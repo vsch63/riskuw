@@ -17,9 +17,12 @@ Tables: products · product_rules · product_decision_thresholds · product_buil
 """
 from __future__ import annotations
 from typing import Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel
 from deps import CurrentUser
+import tempfile
+import os
+import shutil
 
 router = APIRouter(prefix="/products", tags=["products"])
 
@@ -171,6 +174,32 @@ class DeleteBand(BaseModel):
     bmi_max: float
 
 
+# ── AI Product Extraction Schemas ────────────────────────────────────────────────
+
+class ExtractResponse(BaseModel):
+    draft_id: str
+    product_config: dict
+    evidence: list[dict]
+    warnings: list[str]
+    model_version: str
+
+
+class DraftListItem(BaseModel):
+    id: str
+    filename: str
+    status: str
+    extracted_json: dict
+    evidence_links: list[dict] | None
+    model_version: str | None
+    reviewer_id: str | None
+    approved_at: str | None
+    created_at: str
+
+
+class ApproveDraftRequest(BaseModel):
+    final_config: dict | None = None
+
+
 # ── Product formula attachment ────────────────────────────────────────────────
 
 @router.get("/{code}/benefit-formula")
@@ -248,6 +277,181 @@ def list_products(current: CurrentUser):
         return result
     finally:
         release(conn)
+
+
+# ── AI Product Extraction Drafts (must come before /{code}) ─────────────────────
+
+@router.get("/drafts", response_model=list[DraftListItem])
+async def list_product_drafts(
+    status: str | None = None,
+    current: CurrentUser = None,
+):
+    """List product extraction drafts for the current tenant."""
+    from backend.services.product_extraction import list_product_drafts
+    from backend.services.metrics import set_drafts_by_status
+
+    drafts = await list_product_drafts(str(current.tenant_id), status)
+
+    # Update Prometheus metrics for drafts by status
+    if drafts:
+        from collections import Counter
+        status_counts = Counter(d["status"] for d in drafts)
+        for st, count in status_counts.items():
+            set_drafts_by_status(st, count)
+
+    return [
+        DraftListItem(
+            id=str(d["id"]),
+            filename=d["filename"],
+            status=d["status"],
+            extracted_json=d["extracted_json"],
+            evidence_links=d.get("evidence_links"),
+            model_version=d.get("model_version"),
+            reviewer_id=str(d["reviewer_id"]) if d.get("reviewer_id") else None,
+            approved_at=str(d["approved_at"])[:19] if d.get("approved_at") else None,
+            created_at=str(d["created_at"])[:19],
+        )
+        for d in drafts
+    ]
+
+
+@router.get("/drafts/{draft_id}")
+async def get_product_draft(
+    draft_id: str,
+    current: CurrentUser = None,
+):
+    """Get a specific product draft with full details."""
+    from backend.services.product_extraction import get_product_draft
+
+    draft = await get_product_draft(draft_id, str(current.tenant_id))
+    if not draft:
+        raise HTTPException(404, "Draft not found")
+    return draft
+
+
+@router.post("/drafts/{draft_id}/approve")
+async def approve_product_draft(
+    draft_id: str,
+    body: ApproveDraftRequest,
+    current: CurrentUser = None,
+):
+    """
+    Approve a product draft and create the actual product.
+
+    Optionally provide final_config to override extracted values before creating.
+    """
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Admins only")
+
+    from backend.services.product_extraction import approve_product_draft
+    from database import get_conn, release_conn
+
+    # Get user UUID for reviewer_id
+    conn = get_conn()
+    user_uuid = None
+    try:
+        cur = conn.cursor()
+        cur.execute("SET LOCAL app.current_tenant_id = %s", (str(current.tenant_id),))
+        cur.execute("SELECT id::text FROM uw_user WHERE username = %s AND is_deleted = false", (current.username,))
+        row = cur.fetchone()
+        if row:
+            user_uuid = row[0] if isinstance(row, tuple) else row.get("id")
+        cur.close()
+    finally:
+        release_conn(conn)
+
+    try:
+        result = await approve_product_draft(
+            draft_id=draft_id,
+            tenant_id=str(current.tenant_id),
+            reviewer_id=user_uuid or current.username,
+            final_config=body.final_config,
+        )
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Approval failed: {str(e)}")
+
+
+@router.post("/drafts/{draft_id}/reject")
+async def reject_product_draft(
+    draft_id: str,
+    reason: str = Form(...),
+    current: CurrentUser = None,
+):
+    """Reject a product draft."""
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Admins only")
+
+    from backend.services.product_extraction import reject_product_draft
+    from database import get_conn, release_conn
+
+    # Get user UUID for reviewer_id
+    conn = get_conn()
+    user_uuid = None
+    try:
+        cur = conn.cursor()
+        cur.execute("SET LOCAL app.current_tenant_id = %s", (str(current.tenant_id),))
+        cur.execute("SELECT id::text FROM uw_user WHERE username = %s AND is_deleted = false", (current.username,))
+        row = cur.fetchone()
+        if row:
+            user_uuid = row[0] if isinstance(row, tuple) else row.get("id")
+        cur.close()
+    finally:
+        release_conn(conn)
+
+    try:
+        result = await reject_product_draft(
+            draft_id=draft_id,
+            tenant_id=str(current.tenant_id),
+            reviewer_id=user_uuid or current.username,
+            reason=reason,
+        )
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Rejection failed: {str(e)}")
+
+
+@router.delete("/drafts/{draft_id}")
+async def delete_product_draft(
+    draft_id: str,
+    current: CurrentUser = None,
+):
+    """Delete a product draft (only if not approved)."""
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Admins only")
+
+    from backend.services.product_extraction import delete_product_draft
+    from database import get_conn, release_conn
+
+    # Get user UUID for reviewer_id
+    conn = get_conn()
+    user_uuid = None
+    try:
+        cur = conn.cursor()
+        cur.execute("SET LOCAL app.current_tenant_id = %s", (str(current.tenant_id),))
+        cur.execute("SELECT id::text FROM uw_user WHERE username = %s AND is_deleted = false", (current.username,))
+        row = cur.fetchone()
+        if row:
+            user_uuid = row[0] if isinstance(row, tuple) else row.get("id")
+        cur.close()
+    finally:
+        release_conn(conn)
+
+    try:
+        result = await delete_product_draft(
+            draft_id=draft_id,
+            tenant_id=str(current.tenant_id),
+            reviewer_id=user_uuid or current.username,
+        )
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Deletion failed: {str(e)}")
 
 
 @router.get("/{code}")
@@ -773,6 +977,97 @@ def delete_build_band(code: str, body: DeleteBand, current: CurrentUser):
         return {"status": "deleted"}
     finally:
         release(conn)
+
+
+@router.post("/extract-from-doc", response_model=ExtractResponse)
+async def extract_product_from_document(
+    file: UploadFile = File(...),
+    current: CurrentUser = None,
+):
+    """
+    Extract product configuration from uploaded PDF/Word document.
+
+    Uses AI (Ollama) with few-shot prompting to extract structured product data.
+    Returns a draft for human review before creating the actual product.
+    """
+    if current.role not in ("admin", "super_admin"):
+        raise HTTPException(403, "Admins only")
+
+    # Validate file type
+    allowed_extensions = {".pdf", ".docx", ".doc"}
+    file_ext = os.path.splitext(file.filename)[1].lower()
+    if file_ext not in allowed_extensions:
+        raise HTTPException(400, f"Unsupported file type. Allowed: {', '.join(allowed_extensions)}")
+
+    # Save uploaded file to temp location
+    temp_dir = tempfile.mkdtemp(prefix="riskuw_extract_")
+    temp_path = os.path.join(temp_dir, file.filename)
+
+    try:
+        with open(temp_path, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+
+        # Run extraction
+        from backend.services.product_extraction import extract_product_from_document, save_product_draft
+        from database import get_conn, release_conn
+
+        result = await extract_product_from_document(
+            file_path=temp_path,
+            tenant_id=str(current.tenant_id),
+        )
+
+        # Get user UUID for reviewer_id
+        conn = get_conn()
+        user_uuid = None
+        try:
+            cur = conn.cursor()
+            cur.execute("SET LOCAL app.current_tenant_id = %s", (str(current.tenant_id),))
+            cur.execute("SELECT id::text FROM uw_user WHERE username = %s AND is_deleted = false", (current.username,))
+            row = cur.fetchone()
+            if row:
+                user_uuid = row[0] if isinstance(row, tuple) else row.get("id")
+            cur.close()
+        finally:
+            release_conn(conn)
+
+        # Save as draft
+        draft_id = await save_product_draft(
+            tenant_id=str(current.tenant_id),
+            extraction_result=result,
+            filename=file.filename,
+            uploaded_by=user_uuid or current.username,  # fallback to username if UUID not found
+        )
+
+        # Prepare evidence for response
+        evidence_response = [
+            {
+                "field": e.field,
+                "value": e.value,
+                "source_text": e.source_text,
+                "page": e.page,
+                "confidence": round(e.confidence, 2),
+            }
+            for e in result.evidence
+        ]
+
+        return ExtractResponse(
+            draft_id=draft_id,
+            product_config=result.product_config.model_dump(),
+            evidence=evidence_response,
+            warnings=result.warnings,
+            model_version=result.model_version,
+        )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Extraction failed: {str(e)}")
+    finally:
+        # Cleanup temp file
+        try:
+            shutil.rmtree(temp_dir)
+        except Exception:
+            pass
 
 
 # ── Internal: Bulk Rule Assignment (used by bundles router) ─────────────────────

@@ -1,0 +1,119 @@
+{
+  "title": "RiskUW Worker & Queue",
+  "uid": "riskuw-worker",
+  "tags": ["riskuw", "worker", "queue", "redis"],
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Jobs Processed (Total)",
+      "type": "stat",
+      "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+      "targets": [
+        {
+          "expr": "increase(job_queue_jobs_processed_total[1h])",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short"}}
+    },
+    {
+      "id": 2,
+      "title": "Jobs Failed (Total)",
+      "type": "stat",
+      "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
+      "targets": [
+        {
+          "expr": "increase(job_queue_jobs_failed_total[1h])",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "color": {"mode": "thresholds", "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}]}}}}
+    },
+    {
+      "id": 3,
+      "title": "Queue Depth",
+      "type": "graph",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "job_queue_pending_jobs",
+          "legendFormat": "Pending",
+          "refId": "A"
+        },
+        {
+          "expr": "job_queue_processing_jobs",
+          "legendFormat": "Processing",
+          "refId": "B"
+        }
+      ],
+      "xaxis": {"mode": "time"},
+      "yaxis": {"format": "short"}
+    },
+    {
+      "id": 4,
+      "title": "Job Duration by Type (p95)",
+      "type": "graph",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, rate(job_queue_job_duration_seconds_bucket[5m]))",
+          "legendFormat": "{{job_type}}",
+          "refId": "A"
+        }
+      ],
+      "xaxis": {"mode": "time"},
+      "yaxis": {"format": "s"}
+    },
+    {
+      "id": 5,
+      "title": "Worker Heartbeat Age",
+      "type": "graph",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "time() - job_queue_worker_last_heartbeat_timestamp",
+          "legendFormat": "{{worker_id}}",
+          "refId": "A"
+        }
+      ],
+      "xaxis": {"mode": "time"},
+      "yaxis": {"format": "s"}
+    },
+    {
+      "id": 6,
+      "title": "Jobs by Type (Last Hour)",
+      "type": "piechart",
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "sum by (job_type) (increase(job_queue_jobs_processed_total[1h]))",
+          "legendFormat": "{{job_type}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Redis Memory Usage",
+      "type": "graph",
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "targets": [
+        {
+          "expr": "redis_memory_used_bytes",
+          "legendFormat": "Used",
+          "refId": "A"
+        },
+        {
+          "expr": "redis_memory_max_bytes",
+          "legendFormat": "Max",
+          "refId": "B"
+        }
+      ],
+      "xaxis": {"mode": "time"},
+      "yaxis": {"format": "bytes"}
+    }
+  ],
+  "time": {"from": "now-1h", "to": "now"},
+  "refresh": "10s"
+}
