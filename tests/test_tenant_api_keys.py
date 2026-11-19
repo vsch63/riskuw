@@ -2,6 +2,7 @@
 import pytest
 import os
 import sys
+import uuid
 
 # Set test environment BEFORE importing backend modules
 os.environ["ENVIRONMENT"] = "test"
@@ -11,6 +12,8 @@ os.environ["JWT_SECRET"] = "test-secret-key-for-testing-only-32chars"
 # Add project root to path so 'backend' package is importable
 sys.path.insert(0, '/opt/riskuw')
 
+UNIQUE_SUFFIX = uuid.uuid4().hex[:8]
+
 
 def test_create_api_key_returns_secret_once():
     """POST /tenant/api-keys creates key and returns plaintext secret once."""
@@ -18,11 +21,11 @@ def test_create_api_key_returns_secret_once():
     from backend.deps import TokenData
 
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
-    result = create_key(KeyCreate(name="Test Key", scopes=["products:read", "evaluations:write"]), current)
+    result = create_key(KeyCreate(name=f"Test Key {UNIQUE_SUFFIX}", scopes=["products:read", "evaluations:write"]), current)
     assert "api_key" in result  # plaintext secret returned ONCE
     assert result["api_key"].startswith("rk_live_")
     assert "key_hash" not in result  # never return hash
-    assert result["name"] == "Test Key"
+    assert result["name"] == f"Test Key {UNIQUE_SUFFIX}"
     assert result["scopes"] == ["products:read", "evaluations:write"]
 
 
@@ -34,8 +37,8 @@ def test_list_keys_excludes_secrets():
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
 
     # Create a key first
-    create_key(KeyCreate(name="Key 1", scopes=["products:read"]), current)
-    create_key(KeyCreate(name="Key 2", scopes=["products:read"]), current)
+    create_key(KeyCreate(name=f"Key 1 {UNIQUE_SUFFIX}", scopes=["products:read"]), current)
+    create_key(KeyCreate(name=f"Key 2 {UNIQUE_SUFFIX}", scopes=["products:read"]), current)
 
     # List keys
     result = list_keys(current)
@@ -57,7 +60,7 @@ def test_revoke_api_key():
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
 
     # Create a key
-    created = create_key(KeyCreate(name="Revoke Test", scopes=["products:read"]), current)
+    created = create_key(KeyCreate(name=f"Revoke Test {UNIQUE_SUFFIX}", scopes=["products:read"]), current)
     key_id = created["id"]
 
     # Revoke it
@@ -78,7 +81,7 @@ def test_create_key_rejects_non_admin():
 
     current = TokenData(username="user", role="underwriter", tenant_id="00000000-0000-0000-0000-000000000001")
     with pytest.raises(HTTPException) as exc_info:
-        create_key(KeyCreate(name="Test", scopes=["products:read"]), current)
+        create_key(KeyCreate(name=f"Test {UNIQUE_SUFFIX}", scopes=["products:read"]), current)
     assert exc_info.value.status_code == 403
 
 
@@ -92,10 +95,10 @@ def test_create_key_validates_scopes():
 
     # Invalid scope should raise ValidationError
     with pytest.raises(ValidationError):
-        KeyCreate(name="Test", scopes=["invalid:scope"])
+        KeyCreate(name=f"Test {UNIQUE_SUFFIX}", scopes=["invalid:scope"])
 
     # Valid scopes should work
-    result = create_key(KeyCreate(name="Test", scopes=["products:read", "cases:write"]), current)
+    result = create_key(KeyCreate(name=f"Test {UNIQUE_SUFFIX}", scopes=["products:read", "cases:write"]), current)
     assert result["scopes"] == ["products:read", "cases:write"]
 
 

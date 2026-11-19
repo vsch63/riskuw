@@ -2,6 +2,7 @@
 import pytest
 import os
 import sys
+import uuid
 
 # Set test environment BEFORE importing backend modules
 os.environ["ENVIRONMENT"] = "test"
@@ -13,6 +14,9 @@ sys.path.insert(0, '/opt/riskuw')
 
 # Use existing tenant_id
 TEST_TENANT_ID = "00000000-0000-0000-0000-000000000001"
+
+# Generate unique test emails per test run
+UNIQUE_SUFFIX = uuid.uuid4().hex[:8]
 
 
 def test_list_users_returns_tenant_users():
@@ -35,8 +39,9 @@ def test_invite_user_creates_user_with_invite_cols():
         role: str = "underwriter"
 
     current = TokenData(username="admin", role="admin", tenant_id=TEST_TENANT_ID)
-    result = invite_user(InviteRequest(email="invite_test_1@test.com"), current)
-    assert result["email"] == "invite_test_1@test.com"
+    test_email = f"invite_test_1_{UNIQUE_SUFFIX}@test.com"
+    result = invite_user(InviteRequest(email=test_email), current)
+    assert result["email"] == test_email
     assert result["invited_at"] is not None
     # invited_by is nullable FK; in test env mock user doesn't exist so it's None
     # In production with real admin user, it would be the admin's UUID
@@ -56,7 +61,7 @@ def test_invite_user_rejects_non_admin():
 
     current = TokenData(username="user", role="underwriter", tenant_id=TEST_TENANT_ID)
     with pytest.raises(HTTPException) as exc_info:
-        invite_user(InviteRequest(email="invite_test_2@test.com"), current)
+        invite_user(InviteRequest(email=f"invite_test_2_{UNIQUE_SUFFIX}@test.com"), current)
     assert exc_info.value.status_code == 403
 
 
@@ -73,7 +78,7 @@ def test_update_user_role():
     current = TokenData(username="admin", role="admin", tenant_id=TEST_TENANT_ID)
 
     # First invite a user
-    invited = invite_user(InviteRequest(email="invite_test_3@test.com"), current)
+    invited = invite_user(InviteRequest(email=f"invite_test_3_{UNIQUE_SUFFIX}@test.com"), current)
     user_id = invited["id"]
 
     # Then update their role
@@ -97,7 +102,7 @@ def test_delete_user_soft_delete():
     current = TokenData(username="admin", role="admin", tenant_id=TEST_TENANT_ID)
 
     # First invite a user
-    invited = invite_user(InviteRequest(email="invite_test_4@test.com"), current)
+    invited = invite_user(InviteRequest(email=f"invite_test_4_{UNIQUE_SUFFIX}@test.com"), current)
     user_id = invited["id"]
 
     # Then delete them
