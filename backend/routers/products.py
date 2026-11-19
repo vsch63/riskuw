@@ -23,6 +23,7 @@ from deps import CurrentUser
 import tempfile
 import os
 import shutil
+from backend.services.product_snapshot import create_product_snapshot
 
 router = APIRouter(prefix="/products", tags=["products"])
 
@@ -530,6 +531,11 @@ def create_product(body: ProductCreate, current: CurrentUser):
                     "stp_threshold": body.stp_threshold,
                     "refer_threshold": body.refer_threshold,
                     "decline_threshold": body.decline_threshold})
+        # Create version snapshot
+        try:
+            create_product_snapshot(conn, current.tenant_id, body.product_code.upper(), current.username, "Product created")
+        except Exception:
+            pass  # Don't fail the request if snapshot fails
         return dict(row)
     finally:
         release(conn)
@@ -639,6 +645,11 @@ def update_product(code: str, body: ProductUpdate, current: CurrentUser):
             raise HTTPException(404, f"Product '{code}' not found")
         _log(conn, current, "products", code.upper(), "product.update",
              after={k: v for k, v in updates.items()})
+        # Create version snapshot
+        try:
+            create_product_snapshot(conn, current.tenant_id, code.upper(), current.username, "Product updated")
+        except Exception:
+            pass  # Don't fail the request if snapshot fails
         return {"status": "updated", "product_code": code.upper()}
     except HTTPException:
         raise
