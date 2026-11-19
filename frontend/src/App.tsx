@@ -31,6 +31,8 @@ import MedicalStandardsPage from './pages/MedicalStandardsPage'
 import ClaimsWorkspacePage from './pages/ClaimsWorkspacePage'
 import ComplianceDashboardPage from './pages/ComplianceDashboardPage'
 import CopilotPage from './pages/CopilotPage'
+import TenantAdminPage from './pages/TenantAdminPage'
+import { useTenantBranding } from './hooks/useTenantBranding'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((s) => s.user)
@@ -41,6 +43,8 @@ function RequireUW({ children }: { children: React.ReactNode }) {
   const user = useAuthStore((s) => s.user)
   if (!user) return <Navigate to="/login" replace />
   if (user.role === 'agent' || user.role === 'broker') return <Navigate to="/agent-portal" replace />
+  // Initialize tenant branding for this session
+  useTenantBranding()
   return <>{children}</>
 }
 
@@ -79,6 +83,7 @@ export default function App() {
 <Route path="/claims/workspace" element={<ClaimsWorkspacePage />} />
           <Route path="/compliance" element={<ComplianceDashboardPage />} />
           <Route path="/copilot" element={<CopilotPage />} />
+          <Route path="tenant-admin" element={<TenantAdminPage />} />
         </Route>
         <Route path="/agent-portal" element={
           <RequireAuth>
