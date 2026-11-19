@@ -6,10 +6,12 @@ Configures structlog with:
 - Contextvars for request_id and tenant_id correlation
 - Standard fields: timestamp, level, logger, message
 - Sentry breadcrumb integration (optional)
+- Dual output: stdout (Docker logs) + file (Promtail/Loki)
 """
 import os
 import sys
 import logging
+import logging.handlers
 import contextvars
 from typing import Any, Dict, Optional
 
@@ -113,12 +115,33 @@ def configure_logging(
         traces_sample_rate: % of requests with performance traces (0.0–1.0)
         profiles_sample_rate: % of requests with profiles (0.0–1.0)
     """
-    # Stdlib logging config — structlog will use this as the final sink
-    logging.basicConfig(
-        format="%(message)s",
-        stream=sys.stdout,
-        level=getattr(logging, log_level.upper(), logging.INFO),
-    )
+    # Stdlib logging config — dual output: stdout (Docker) + file (Promtail/Loki)
+    handlers = [logging.StreamHandler(sys.stdout)]
+
+    # Also log to file for Promtail/Loki if log directory exists and is writable
+    log_dir = "/app/logs"
+    if os.path.isdir(log_dir) and os.access(log_dir, os.W_OK):
+        try:
+            file_handler = logging.handlers.RotatingFileHandler(
+                os.path.join(log_dir, "app.log"),
+                maxBytes=10 * 1024 * 1024,  # 10MB
+                backupCount=5,
+            )
+            file_handler.setFormatter(logging.Formatter("%(message)s"))
+            handlers.append(file_handler)
+        except PermissionError:
+            # Fall back to stdout only if file logging fails
+            pass
+
+    # Remove any existing handlers (uvicorn may have added them)
+    root_logger = logging.getLogger()
+    for h in root_logger.handlers[:]:
+        root_logger.removeHandler(h)
+
+    # Add our handlers
+    for h in handlers:
+        root_logger.addHandler(h)
+    root_logger.setLevel(getattr(logging, log_level.upper(), logging.INFO))
 
     # Shared processors (run on every log call)
     shared_processors: list = [
@@ -159,6 +182,7 @@ def configure_logging(
     else:
         renderer = structlog.dev.ConsoleRenderer(colors=True)
 
+    # Use stdlib logging as the sink (so both stdout and file get the logs)
     structlog.configure(
         processors=shared_processors + [
             structlog.processors.dict_tracebacks,
@@ -166,7 +190,7 @@ def configure_logging(
         ],
         wrapper_class=structlog.make_filtering_bound_logger(getattr(logging, log_level.upper(), logging.INFO)),
         context_class=dict,
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stdout),
+        logger_factory=structlog.stdlib.LoggerFactory(),
         cache_logger_on_first_use=True,
     )
 

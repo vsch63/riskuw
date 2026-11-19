@@ -72,12 +72,17 @@ def instrument_app(app) -> None:
     if cfg.prometheus_enabled:
         try:
             from prometheus_fastapi_instrumentator import Instrumentator
+            from prometheus_client import REGISTRY, generate_latest, CONTENT_TYPE_LATEST
+            from fastapi.responses import Response
+            from services import metrics as custom_metrics
 
-            instrumentator = Instrumentator(excluded_handlers=["/metrics", "/health"])
-            instrumentator.instrument(app).expose(
-                app, endpoint="/metrics", include_in_schema=False
-            )
-            logger.info("Prometheus /metrics enabled")
+            # Custom metrics are registered at import time
+            # Add a custom /metrics endpoint that includes ALL metrics from REGISTRY
+            @app.get("/metrics", include_in_schema=False)
+            async def metrics_endpoint():
+                return Response(content=generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
+
+            logger.info("Prometheus /metrics enabled with custom metrics")
         except Exception as exc:  # pragma: no cover - env-dependent
             logger.warning("Prometheus instrumentation failed",
                            extra={"error": str(exc)})

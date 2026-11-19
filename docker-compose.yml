@@ -269,6 +269,71 @@ services:
     networks:
       - riskuw-network
 
+  # ── Observability: Loki (3100) ────────────────────────────────────────────────
+  loki:
+    image: grafana/loki:2.9.8
+    container_name: riskuw_loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./monitoring/loki/config.yml:/etc/loki/local-config.yaml:ro
+      - riskuw_loki_data:/loki
+    ports:
+      - "3100:3100"
+    healthcheck:
+      test: ["CMD-SHELL", "sh -c 'grep -q loki /proc/1/comm' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - riskuw-network
+
+  # ── Observability: Promtail (9095) ────────────────────────────────────────────
+  promtail:
+    image: grafana/promtail:2.9.8
+    container_name: riskuw_promtail
+    restart: unless-stopped
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./monitoring/promtail/config.yml:/etc/promtail/config.yml:ro
+      - riskuw_fastapi_logs:/app/logs:ro
+      - riskuw_worker_logs:/app/worker_logs:ro
+    ports:
+      - "9095:9080"
+    healthcheck:
+      test: ["CMD-SHELL", "sh -c 'grep -q promtail /proc/1/comm' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      loki:
+        condition: service_healthy
+    networks:
+      - riskuw-network
+
+  # ── Observability: Tempo (4317/4318) ──────────────────────────────────────────
+  tempo:
+    image: grafana/tempo:2.4.1
+    container_name: riskuw_tempo
+    restart: unless-stopped
+    command: -config.file=/etc/tempo/config.yml
+    volumes:
+      - ./monitoring/tempo/config.yml:/etc/tempo/config.yml:ro
+      - riskuw_tempo_data:/var/tempo
+    ports:
+      - "4319:4319"   # OTLP gRPC (changed from 4317 to avoid conflict)
+      - "4318:4318"   # OTLP HTTP
+      - "3200:3200"   # Tempo HTTP
+    healthcheck:
+      test: ["CMD-SHELL", "sh -c 'grep -q tempo /proc/1/comm' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - riskuw-network
+
   # ── Backup cron (daily pg_dump, 2 AM) ───────────────────────────────────────
   backup-cron:
     image: alpine:3.19
@@ -348,6 +413,10 @@ volumes:
     name: riskuw_medical_documents
   riskuw_vault_rotation_logs:
     name: riskuw_vault_rotation_logs
+  riskuw_loki_data:
+    name: riskuw_loki_data
+  riskuw_tempo_data:
+    name: riskuw_tempo_data
 
 # ── Separate network — zero overlap with DNB ───────────────────────────────────
 

@@ -1,0 +1,36 @@
+# Grafana data source provisioning — Loki (logs) and Tempo (traces).
+# UIDs are fixed so provisioned dashboards can reference them.
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        - name: traceId
+          matcherRegex: "trace[_-]?id[=: ]*([a-f0-9]{32})"
+          url: "http://localhost:3004/explore?orgId=1&left=%5B%22now-1h%22%2C%22now%22%2C%22Tempo%22%2C%7B%22queryType%22%3A%22traceql%22%2C%22query%22%3A%22%7BtraceID%3D%22%24%7B__value.raw%7D%22%7D%5D"
+
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      serviceMap:
+        datasourceUid: prometheus
+      search:
+        hide: false
+      tracesToLogs:
+        datasourceUid: loki
+        tags: ["tenant_id", "service"]
+        spanStartTimeShift: "-1h"
+        spanEndTimeShift: "1h"
+        filterByTraceID: true
+        filterBySpanID: false

@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq-dev \
         gcc \
         curl \
+        gosu \
         && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -28,10 +29,12 @@ WORKDIR /opt/riskuw/backend
 
 # Non-root user for security
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /opt/riskuw
-USER appuser
 
 # Ensure Python can find backend package
 ENV PYTHONPATH=/opt/riskuw
+
+# Entrypoint to fix log directory permissions
+ENTRYPOINT ["/opt/riskuw/scripts/entrypoint.sh"]
 
 EXPOSE 8000
 
@@ -41,4 +44,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
 
 # Default: run the API server
 # Override with CMD ["python3", "-m", "app.services.job_queue"] for the worker
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--log-config", "/opt/riskuw/backend/logging_config.yaml"]
