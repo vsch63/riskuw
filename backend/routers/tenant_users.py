@@ -10,7 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, EmailStr
 from typing import Optional
-from deps import CurrentUser
+from backend.deps import CurrentUser
 import secrets
 import string
 import bcrypt as bcrypt_lib
@@ -28,7 +28,7 @@ class RoleUpdate(BaseModel):
 
 
 def _get_db():
-    from database import get_conn, release_conn
+    from backend.database import get_conn, release_conn
     return get_conn(), release_conn
 
 

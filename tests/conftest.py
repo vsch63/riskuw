@@ -10,7 +10,7 @@ BASE_URL = os.environ.get("RISKUW_BASE_URL", "http://localhost:8001")
 
 def get_token(username: str, password: str) -> str:
     for attempt in range(5):
-        resp = requests.post(f"{BASE_URL}/auth/login",
+        resp = requests.post(f"{BASE_URL}/api/auth/login",
             json={"username": username, "password": password})
         if resp.status_code == 429:
             import time; time.sleep(10)
@@ -25,7 +25,7 @@ def admin_token():
 
 @pytest.fixture(scope="session")
 def underwriter_token():
-    return get_token("admin", "Admin@1234")  # fallback to admin
+    return get_token("invite1@test.com", "password123")
 
 @pytest.fixture(scope="session")
 def agent_token():

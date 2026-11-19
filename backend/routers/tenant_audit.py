@@ -7,14 +7,14 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from typing import Optional
-from deps import CurrentUser
+from backend.deps import CurrentUser
 from datetime import datetime
 
 router = APIRouter(prefix="/tenant", tags=["tenant"])
 
 
 def _get_db():
-    from database import get_conn, release_conn
+    from backend.database import get_conn, release_conn
     return get_conn(), release_conn
 
 

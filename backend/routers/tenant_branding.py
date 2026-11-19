@@ -8,7 +8,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from typing import Optional
-from deps import CurrentUser
+from backend.deps import CurrentUser
 
 router = APIRouter(prefix="/tenant", tags=["tenant"])
 
@@ -23,7 +23,7 @@ class BrandingUpdate(BaseModel):
 
 
 def _get_db():
-    from database import get_conn, release_conn
+    from backend.database import get_conn, release_conn
     return get_conn(), release_conn
 
 

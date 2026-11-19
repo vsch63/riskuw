@@ -8,14 +8,14 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["DATABASE_URL"] = "postgresql://uw_user:uw_password_change_in_prod@localhost:5433/riskuw"
 os.environ["JWT_SECRET"] = "test-secret-key-for-testing-only-32chars"
 
-# Add backend to path
-sys.path.insert(0, '/opt/riskuw/backend')
+# Add project root to path so 'backend' package is importable
+sys.path.insert(0, '/opt/riskuw')
 
 
 def test_audit_log_tenant_scoped():
     """GET /tenant/audit-log returns paginated events for current tenant only."""
-    from routers.tenant_audit import get_audit_log
-    from deps import TokenData
+    from backend.routers.tenant_audit import get_audit_log
+    from backend.deps import TokenData
 
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
     result = get_audit_log(current, page=1, page_size=20)
@@ -28,8 +28,8 @@ def test_audit_log_tenant_scoped():
 
 def test_audit_log_pagination():
     """GET /tenant/audit-log supports pagination."""
-    from routers.tenant_audit import get_audit_log
-    from deps import TokenData
+    from backend.routers.tenant_audit import get_audit_log
+    from backend.deps import TokenData
 
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
     result = get_audit_log(current, page=1, page_size=5)
@@ -40,8 +40,8 @@ def test_audit_log_pagination():
 
 def test_audit_log_filters():
     """GET /tenant/audit-log supports date_from, date_to, category, outcome, search filters."""
-    from routers.tenant_audit import get_audit_log
-    from deps import TokenData
+    from backend.routers.tenant_audit import get_audit_log
+    from backend.deps import TokenData
 
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
 
@@ -64,8 +64,8 @@ def test_audit_log_filters():
 
 def test_audit_log_rejects_non_admin():
     """Non-admin users cannot access audit log."""
-    from routers.tenant_audit import get_audit_log
-    from deps import TokenData
+    from backend.routers.tenant_audit import get_audit_log
+    from backend.deps import TokenData
     from fastapi import HTTPException
 
     current = TokenData(username="user", role="underwriter", tenant_id="00000000-0000-0000-0000-000000000001")
@@ -76,8 +76,8 @@ def test_audit_log_rejects_non_admin():
 
 def test_audit_log_max_page_size():
     """GET /tenant/audit-log enforces max page_size of 100."""
-    from routers.tenant_audit import get_audit_log
-    from deps import TokenData
+    from backend.routers.tenant_audit import get_audit_log
+    from backend.deps import TokenData
     from fastapi import HTTPException
 
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")

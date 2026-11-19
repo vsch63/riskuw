@@ -8,14 +8,14 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["DATABASE_URL"] = "postgresql://uw_user:uw_password_change_in_prod@localhost:5433/riskuw"
 os.environ["JWT_SECRET"] = "test-secret-key-for-testing-only-32chars"
 
-# Add backend to path
-sys.path.insert(0, '/opt/riskuw/backend')
+# Add project root to path so 'backend' package is importable
+sys.path.insert(0, '/opt/riskuw')
 
 
 def test_create_api_key_returns_secret_once():
     """POST /tenant/api-keys creates key and returns plaintext secret once."""
-    from routers.tenant_api_keys import create_key, KeyCreate
-    from deps import TokenData
+    from backend.routers.tenant_api_keys import create_key, KeyCreate
+    from backend.deps import TokenData
 
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
     result = create_key(KeyCreate(name="Test Key", scopes=["products:read", "evaluations:write"]), current)
@@ -28,8 +28,8 @@ def test_create_api_key_returns_secret_once():
 
 def test_list_keys_excludes_secrets():
     """GET /tenant/api-keys returns masked keys only, no secrets."""
-    from routers.tenant_api_keys import list_keys, create_key, KeyCreate
-    from deps import TokenData
+    from backend.routers.tenant_api_keys import list_keys, create_key, KeyCreate
+    from backend.deps import TokenData
 
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
 
@@ -51,8 +51,8 @@ def test_list_keys_excludes_secrets():
 
 def test_revoke_api_key():
     """DELETE /tenant/api-keys/{id} revokes the key."""
-    from routers.tenant_api_keys import revoke_key, create_key, list_keys, KeyCreate
-    from deps import TokenData
+    from backend.routers.tenant_api_keys import revoke_key, create_key, list_keys, KeyCreate
+    from backend.deps import TokenData
 
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
 
@@ -72,8 +72,8 @@ def test_revoke_api_key():
 
 def test_create_key_rejects_non_admin():
     """Non-admin users cannot create API keys."""
-    from routers.tenant_api_keys import create_key, KeyCreate
-    from deps import TokenData
+    from backend.routers.tenant_api_keys import create_key, KeyCreate
+    from backend.deps import TokenData
     from fastapi import HTTPException
 
     current = TokenData(username="user", role="underwriter", tenant_id="00000000-0000-0000-0000-000000000001")
@@ -84,8 +84,8 @@ def test_create_key_rejects_non_admin():
 
 def test_create_key_validates_scopes():
     """POST /tenant/api-keys validates scopes against allowed list."""
-    from routers.tenant_api_keys import create_key, KeyCreate
-    from deps import TokenData
+    from backend.routers.tenant_api_keys import create_key, KeyCreate
+    from backend.deps import TokenData
     from pydantic import ValidationError
 
     current = TokenData(username="admin", role="admin", tenant_id="00000000-0000-0000-0000-000000000001")
