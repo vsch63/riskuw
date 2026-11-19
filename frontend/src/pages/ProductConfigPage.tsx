@@ -11,6 +11,7 @@ import { api } from '../api/client'
 import { Titled } from '../components/ColHint'
 import PremiumFormulaTab from './PremiumFormulaTab'
 import ProductExtractionPanel from '../components/ProductExtractionPanel'
+import { ProductVersionList } from '../components/ProductVersionList'
 
 const { Option } = Select
 const { TextArea } = Input
@@ -1084,6 +1085,11 @@ export default function ProductConfigPage() {
       key: 'premium-formula',
        label: '💰 Premium & Benefit Formula',
       children: selected ? <PremiumFormulaTab code={selected}/> : null,
+    },
+    {
+      key: 'versions',
+      label: '📦 Versions',
+      children: selected ? <ProductVersionList productCode={selected} onVersionCreated={loadProducts} /> : null,
     },
     {
       key: 'edit',

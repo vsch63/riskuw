@@ -135,3 +135,5 @@ export function TenantAdminPage() {
     </div>
   )
 }
+
+export default TenantAdminPage
