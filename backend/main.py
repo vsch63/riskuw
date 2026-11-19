@@ -142,6 +142,7 @@ from routers.tenant_branding import router as tenant_branding_router
 from routers.tenant_users  import router as tenant_users_router
 from routers.tenant_api_keys import router as tenant_api_keys_router
 from routers.tenant_audit  import router as tenant_audit_router
+from routers.product_versions import router as product_versions_router
 from routers.users         import router as users_router
 from routers.aps           import router as aps_router
 from routers.system        import router as system_router
@@ -189,6 +190,7 @@ legacy_router.include_router(tenant_branding_router)
 legacy_router.include_router(tenant_users_router)
 legacy_router.include_router(tenant_api_keys_router)
 legacy_router.include_router(tenant_audit_router)
+legacy_router.include_router(product_versions_router)
 legacy_router.include_router(users_router)
 legacy_router.include_router(aps_router)
 legacy_router.include_router(system_router)
@@ -232,6 +234,7 @@ if os.environ.get("ENVIRONMENT") == "test":
     test_legacy_router.include_router(tenant_users_router)
     test_legacy_router.include_router(tenant_api_keys_router)
     test_legacy_router.include_router(tenant_audit_router)
+    test_legacy_router.include_router(product_versions_router)
     test_legacy_router.include_router(users_router)
     test_legacy_router.include_router(aps_router)
     test_legacy_router.include_router(system_router)

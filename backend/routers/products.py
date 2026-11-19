@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Optional
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from pydantic import BaseModel
-from deps import CurrentUser
+from backend.deps import CurrentUser
 import tempfile
 import os
 import shutil
@@ -1182,3 +1182,202 @@ def assign_bulk_rules_internal(
         return {"status": "assigned", "product_code": product_code.upper(), "rules_assigned": assigned}
     finally:
         release_conn(conn)
+
+
+# ── Upsert helpers for rollback ───────────────────────────────────────────────────
+
+def _upsert_product(cur, tenant_id: str, product_code: str, data: dict, username: str):
+    """Upsert product core data."""
+    # Remove fields that shouldn't be updated
+    for f in ("id", "created_at", "updated_at", "version", "tenant_id"):
+        data.pop(f, None)
+
+    # Build SET clause
+    set_parts = []
+    values = []
+    DATE_FIELDS = {"effective_date", "expire_date"}
+    for k, v in data.items():
+        if k in DATE_FIELDS:
+            set_parts.append(f"{k}=%s::date")
+        else:
+            set_parts.append(f"{k}=%s")
+        values.append(v)
+
+    sets = ", ".join(set_parts)
+    cur.execute(
+        f"UPDATE products SET {sets}, updated_at=now() "
+        "WHERE product_code=%s AND tenant_id=%s::uuid",
+        (*values, product_code.upper(), tenant_id)
+    )
+
+
+def _upsert_rules(cur, tenant_id: str, product_code: str, rules: list, username: str):
+    """Upsert product rules."""
+    # Delete existing rules for this product
+    cur.execute("DELETE FROM product_rules WHERE product_code=%s", (product_code.upper(),))
+
+    # Insert new rules
+    for rule in rules:
+        rule_code = rule.get("rule_id") or rule.get("rule_name")
+        if not rule_code:
+            continue
+        cur.execute("""
+            INSERT INTO product_rules
+                (product_code, rule_id, rule_name, category, default_debit, is_enabled,
+                 debit_points_override, debit_override_active, flat_extra_override, flat_extra_override_active)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (product_code, rule_id) DO UPDATE SET
+                rule_name = EXCLUDED.rule_name,
+                category = EXCLUDED.category,
+                default_debit = EXCLUDED.default_debit,
+                is_enabled = EXCLUDED.is_enabled,
+                debit_points_override = EXCLUDED.debit_points_override,
+                debit_override_active = EXCLUDED.debit_override_active,
+                flat_extra_override = EXCLUDED.flat_extra_override,
+                flat_extra_override_active = EXCLUDED.flat_extra_override_active
+        """, (
+            product_code.upper(),
+            rule_code,
+            rule.get("rule_name") or rule_code,
+            rule.get("category") or "GENERAL",
+            rule.get("default_debit") or 0,
+            rule.get("is_enabled", True),
+            rule.get("debit_points_override"),
+            rule.get("debit_override_active", False),
+            rule.get("flat_extra_override"),
+            rule.get("flat_extra_override_active", False),
+        ))
+
+
+def _upsert_thresholds(cur, tenant_id: str, product_code: str, thresholds: list, username: str):
+    """Upsert product thresholds."""
+    for t in thresholds:
+        cur.execute("""
+            INSERT INTO product_decision_thresholds
+                (id, tenant_id, product_code,
+                 stp_threshold, refer_threshold, decline_threshold,
+                 max_table_rating, max_flat_extra,
+                 allow_permanent_flat_extra, allow_exclusion_riders,
+                 max_income_multiple, max_net_worth_multiple, large_face_threshold,
+                 version, created_by, created_at, effective_date, expiry_date)
+            VALUES
+                (gen_random_uuid(), %s::uuid, %s,
+                 %s, %s, %s,
+                 %s, %s,
+                 false, true,
+                 20, 5.0, 10000000,
+                 1, %s, now(), %s, %s)
+            ON CONFLICT (tenant_id, product_code) DO UPDATE SET
+                stp_threshold     = EXCLUDED.stp_threshold,
+                refer_threshold   = EXCLUDED.refer_threshold,
+                decline_threshold = EXCLUDED.decline_threshold,
+                max_table_rating  = EXCLUDED.max_table_rating,
+                max_flat_extra    = EXCLUDED.max_flat_extra,
+                effective_date    = EXCLUDED.effective_date,
+                expiry_date       = EXCLUDED.expiry_date,
+                version           = product_decision_thresholds.version + 1,
+                updated_by        = %s,
+                updated_at        = now()
+        """, (
+            tenant_id, product_code.upper(),
+            t.get("stp_threshold", 50), t.get("refer_threshold", 150), t.get("decline_threshold", 300),
+            t.get("max_table_rating", 16), t.get("max_flat_extra", 10.0),
+            username,
+            t.get("effective_date"), t.get("expire_date"),
+            username,
+        ))
+
+
+def _upsert_build_table(cur, tenant_id: str, product_code: str, build_table: list, username: str):
+    """Upsert product build table."""
+    # Delete existing
+    cur.execute("DELETE FROM product_build_table WHERE product_code=%s", (product_code.upper(),))
+
+    for band in build_table:
+        cur.execute("""
+            INSERT INTO product_build_table
+                (product_code, bmi_min, bmi_max, debit_points, is_decline, band_label)
+            VALUES (%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (product_code, bmi_min, bmi_max) DO UPDATE SET
+                debit_points = EXCLUDED.debit_points,
+                is_decline   = EXCLUDED.is_decline,
+                band_label   = EXCLUDED.band_label
+        """, (
+            product_code.upper(),
+            band.get("bmi_min"), band.get("bmi_max"),
+            band.get("debit_points", 0), band.get("is_decline", False),
+            band.get("band_label", ""),
+        ))
+
+
+def _upsert_formulas(cur, tenant_id: str, product_code: str, formulas: list, username: str):
+    """Upsert product formulas (uw_formula)."""
+    for f in formulas:
+        cur.execute("""
+            INSERT INTO uw_formula
+                (id, tenant_id, product_code, formula_name, description, formula_type,
+                 is_active, effective_date, expiry_date, created_by, updated_by, version)
+            VALUES
+                (gen_random_uuid(), %s::uuid, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+                formula_name = EXCLUDED.formula_name,
+                description = EXCLUDED.description,
+                formula_type = EXCLUDED.formula_type,
+                is_active = EXCLUDED.is_active,
+                effective_date = EXCLUDED.effective_date,
+                expiry_date = EXCLUDED.expiry_date,
+                updated_by = EXCLUDED.updated_by,
+                updated_at = now()
+        """, (
+            tenant_id, product_code.upper(),
+            f.get("formula_name"), f.get("description"), f.get("formula_type", "BASE_PREMIUM"),
+            f.get("is_active", True), f.get("effective_date"), f.get("expiry_date"),
+            username, username, f.get("version", 1),
+        ))
+
+
+def _upsert_uw_scales(cur, tenant_id: str, product_code: str, uw_scales: list, username: str):
+    """Upsert product UW scales (uw_product_scale -> uw_rate_scale)."""
+    for scale in uw_scales:
+        # Upsert uw_rate_scale first
+        scale_id = scale.get("scale_id")
+        if not scale_id:
+            # Generate new scale_id if not provided
+            import uuid
+            scale_id = str(uuid.uuid4())
+
+        cur.execute("""
+            INSERT INTO uw_rate_scale
+                (id, tenant_id, name, description, scale_type, premium_output_type,
+                 is_active, created_by, updated_by)
+            VALUES
+                (%s::uuid, %s::uuid, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (id) DO UPDATE SET
+                name = EXCLUDED.name,
+                description = EXCLUDED.description,
+                scale_type = EXCLUDED.scale_type,
+                premium_output_type = EXCLUDED.premium_output_type,
+                is_active = EXCLUDED.is_active,
+                updated_by = EXCLUDED.updated_by,
+                updated_at = now()
+        """, (
+            scale_id, tenant_id,
+            scale.get("scale_name"), scale.get("scale_description"),
+            scale.get("scale_type", "UW"), scale.get("premium_output_type"),
+            scale.get("is_active", True), username, username,
+        ))
+
+        # Upsert uw_product_scale link
+        cur.execute("""
+            INSERT INTO uw_product_scale
+                (product_code, scale_id, effective_from, created_by)
+            VALUES
+                (%s, %s::uuid, %s, %s)
+            ON CONFLICT (product_code, scale_id) DO UPDATE SET
+                effective_from = EXCLUDED.effective_from
+        """, (
+            product_code.upper(),
+            scale_id,
+            scale.get("effective_from"),
+            username,
+        ))
