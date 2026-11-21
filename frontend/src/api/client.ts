@@ -41,6 +41,10 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
   if (!axios.isAxiosError(error)) return error instanceof Error ? error.message : fallback
   const detail = error.response?.data?.detail
   if (typeof detail === 'string') return detail
+  if (typeof detail === 'object' && detail !== null) {
+    // Handle structured error objects: { message: "...", error_code: "...", ... }
+    if (typeof detail.message === 'string') return detail.message
+  }
   if (Array.isArray(detail)) {
     const messages = detail.map(item => typeof item?.msg === 'string' ? item.msg : '').filter(Boolean)
     if (messages.length) return messages.join(', ')
@@ -96,9 +100,14 @@ export const ssoAPI = {
 
 // ─── Products ────────────────────────────────────────────────────
 export const productsAPI = {
-  list: () => api.get('/products'),
+  list: (params?: { exclude_test?: boolean }) => api.get('/products', { params }),
   get: (code: string) => api.get(`/products/${code}`),
   getRules: (code: string) => api.get(`/products/${code}/rules`),
+  // Product Versioning
+  listVersions: (code: string) => api.get(`/products/${code}/versions`),
+  getVersion: (code: string, version: number) => api.get(`/products/${code}/versions/${version}`),
+  diffVersions: (code: string, from: number, to: number) => api.get(`/products/${code}/versions/diff`, { params: { from_version: from, to_version: to } }),
+  rollbackVersion: (code: string, version: number, reason: string) => api.post(`/products/${code}/versions/${version}/rollback`, { reason }),
 }
 
 // ─── Underwriting ────────────────────────────────────────────────
@@ -177,7 +186,8 @@ export const formulaAPI = {
   listUserLabels: (productCode?: string) =>
     api.get('/formulas/user-labels', { params: productCode ? { product_code: productCode } : {} }),
   // Rate scales (RATE_SCALE parameter)
-  listScales: () => api.get('/uw-scales'),
+  listScales: (params?: { scale_type?: string; active_only?: boolean }) =>
+    api.get('/uw-scales', { params }),
   // Reference tables
   listRefTables: () => api.get('/formulas/reference-tables'),
   getRefTable: (id: string) => api.get(`/formulas/reference-tables/${id}`),
@@ -186,6 +196,24 @@ export const formulaAPI = {
     api.post(`/formulas/reference-tables/${tableId}/rows`, payload),
   removeRefRow: (tableId: string, rowId: string) =>
     api.delete(`/formulas/reference-tables/${tableId}/rows/${rowId}`),
+}
+
+/** Filter out test products (FLOW-TEST-*, GC-TEST-*, GC-REF-*, GC-TENANT-*, etc.) */
+export function filterTestProducts<T extends { product_code?: string; code?: string }>(products: readonly T[]): T[] {
+  const testPatterns = [
+    /^FLOW-TEST-/i,
+    /^GC-TEST-/i,
+    /^GC-REF-/i,
+    /^GC-TENANT-/i,
+    /^TEST-/i,
+    /^FRONTEND-TEST/i,
+    /^MANUAL-TEST/i,
+    /^EXTRACTED-/i,
+  ]
+  return products.filter(p => {
+    const code = p.product_code ?? p.code ?? ''
+    return !testPatterns.some(pattern => pattern.test(code))
+  }) as T[]
 }
 
 // ─── SAR Config (V026) ───────────────────────────────────────────
@@ -295,6 +323,15 @@ export const bundlesAPI = {
   removeRule: (id: string, ruleId: string, sourceType: string) =>
     api.delete(`/bundles/${id}/rules/${ruleId}`, { params: { source_type: sourceType } }),
   assign: (id: string, payload: object) => api.post(`/bundles/${id}/assign`, payload),
+}
+
+// ─── Outbox Dead Letter ────────────────────────────────────────────
+export const outboxAPI = {
+  getDeadLetters: (params?: { page?: number; pageSize?: number }) =>
+    api.get('/outbox/dead-letter', { params }),
+
+  retryDeadLetter: (id: string) =>
+    api.post(`/outbox/${id}/retry`),
 }
 
 // ─── Claims Transparency ────────────────────────────────────────────

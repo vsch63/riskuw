@@ -17,6 +17,7 @@ import { useAuthStore } from '../context/authStore'
 import PhysicianRegistryTab from './PhysicianRegistryTab'
 import { GSTModalConfigTab } from './GSTModalConfigTab'
 import SsoConfigTab from '../components/SsoConfigTab'
+import { OutboxDeadLetterPage } from './OutboxDeadLetterPage'
 import { Titled, CellHint } from '../components/ColHint'
 
 // ── sysApi: uses main api client (axios) which goes through /api prefix ──
@@ -2821,6 +2822,11 @@ export default function SystemConfigPage() {
               key: 'notifications',
               label: <span><BellOutlined/> Notifications</span>,
               children: <NotificationsTab configs={configs} onSave={saveConfig}/>,
+            },
+            {
+              key: 'outbox',
+              label: <span>📦 Outbox</span>,
+              children: <OutboxDeadLetterPage />,
             },
           ]}
         />
