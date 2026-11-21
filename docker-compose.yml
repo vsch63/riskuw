@@ -197,6 +197,40 @@ services:
     networks:
       - riskuw-network
 
+  # ── Outbox Publisher (same image — runs publish_outbox script) ────────────────
+  outbox_publisher:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    image: vsch63/riskuw-backend:latest
+    container_name: riskuw_outbox_publisher
+    command: python -m backend.scripts.publish_outbox --daemon --poll-interval 30 --batch-size 100
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-uw_user}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-uw_platform}
+      REDIS_URL:    redis://redis:6379/0
+      ENVIRONMENT:  ${ENVIRONMENT:-production}
+      JWT_SECRET:   '${JWT_SECRET:?Missing JWT_SECRET - generate with: python3 -c "import secrets; print(secrets.token_hex(32))"}'
+      # Vault configuration (optional — falls back to env/.env if absent)
+      VAULT_ADDR:   ${VAULT_ADDR:-http://vault:8200}
+      VAULT_TOKEN: '${VAULT_TOKEN:?Missing VAULT_TOKEN — set in .env for production}'
+      VAULT_KV_MOUNT: ${VAULT_KV_MOUNT:-secret}
+      VAULT_KV_PATH_PREFIX: ${VAULT_KV_PATH_PREFIX:-riskuw}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      vault:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - riskuw-network
+
   # ── Frontend (port 3002 — 3000=DNB frontend, 3001=DNB grafana) ───────────────
   frontend:
     build:
