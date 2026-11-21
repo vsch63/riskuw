@@ -360,8 +360,35 @@ def evaluate(
     Delegates to services.uw_engine.run_evaluation() if available,
     otherwise uses the built-in fallback engine with UW scale integration.
     """
-    if current.role not in ("underwriter","senior_underwriter","admin","super_admin","api_client"):
+    # Allow agents (with authority limits) and brokers to submit for evaluation
+    if current.role not in ("underwriter","senior_underwriter","admin","super_admin","api_client","agent","broker"):
         raise_insufficient_permissions("Underwriter role required")
+
+    # ── Authority limit check for agents ──────────────────────────────────────────
+    # Agents with an authority_limit cannot submit cases exceeding that limit
+    if current.role == "agent":
+        conn_auth, release_auth = _get_db()
+        try:
+            cur_auth = conn_auth.cursor()
+            cur_auth.execute(
+                "SELECT authority_limit FROM uw_user WHERE username = %s AND tenant_id = %s::uuid",
+                (current.username, current.tenant_id),
+            )
+            row = cur_auth.fetchone()
+            cur_auth.close()
+            # Handle both tuple (regular cursor) and dict (RealDictCursor) row types
+            authority_limit = None
+            if row:
+                authority_limit = row[0] if isinstance(row, tuple) else row.get('authority_limit')
+            if authority_limit is not None:
+                face_amount = float(body.face_amount or 0)
+                if face_amount > float(authority_limit):
+                    raise_insufficient_permissions(
+                        f"Face amount {face_amount:,.0f} exceeds agent authority limit of {float(authority_limit):,.0f}. "
+                        f"Requires referral to underwriter."
+                    )
+        finally:
+            release_auth(conn_auth)
     # Load product terms to use as defaults if not provided
     # Use new integer columns (benefit_term_yrs, premium_term_yrs) as primary,
     # fall back to legacy text columns (benefit_terms, premium_terms) for backward compatibility
@@ -408,10 +435,55 @@ def evaluate(
     body.premium_term_yrs = premium_term
 
     try:
-        from services.uw_engine import run_evaluation
-        result = run_evaluation(body.model_dump(), current.username, current.tenant_id)
+        from services.uw_engine import evaluate_application
+        from database import get_conn, release_conn
+        # Get connection for shared evaluation engine
+        conn, release = get_conn(), release_conn
+        try:
+            result = evaluate_application(conn, body.model_dump(), current.tenant_id, current.username)
+            conn.commit()
+        finally:
+            release(conn)
     except ImportError as exc:
         raise_service_unavailable("Underwriting engine", "Underwriting engine unavailable; no decision issued")
+
+    # Map "decision" to "outcome" for backward compatibility
+    result["outcome"] = result.get("decision", "REFERRED")
+
+    # Calculate premium for APPROVED cases (delegated to caller by evaluate_application)
+    if "APPROVED" in result["outcome"]:
+        from services.premium_engine import PremiumEngine
+        from database import get_conn, release_conn
+        prem_conn, prem_release = get_conn(), release_conn
+        try:
+            engine = PremiumEngine(prem_conn, tenant_id=current.tenant_id)
+            prem = engine.calculate(
+                product_code=body.product_code,
+                applicant=body.model_dump(),
+                uw_result={"net_debit_points": result.get("net_debit_points", 0), "risk_class": result.get("risk_class")},
+                mode=body.premium_mode or "ANNUAL",
+                formula_type="BASE_PREMIUM",
+            )
+            if not prem.get("error") and prem.get("formula_found"):
+                result["approved_premium"] = prem.get("annual_premium")
+                result["premium"] = prem.get("annual_premium")
+                result["premium_detail"] = {
+                    "annual_premium":      prem.get("annual_premium"),
+                    "monthly_premium":     prem.get("all_modes", {}).get("MONTHLY",     {}).get("modal_premium"),
+                    "quarterly_premium":   prem.get("all_modes", {}).get("QUARTERLY",   {}).get("modal_premium"),
+                    "half_yearly_premium": prem.get("all_modes", {}).get("HALF_YEARLY", {}).get("modal_premium"),
+                    "total_first_year":    prem.get("all_modes", {}).get("ANNUAL",      {}).get("total_first_year"),
+                    "total_renewal":       prem.get("all_modes", {}).get("ANNUAL",      {}).get("total_renewal"),
+                    "gst_first_year":      prem.get("gst_first_year"),
+                    "gst_renewal":         prem.get("gst_renewal"),
+                    "all_modes":           prem.get("all_modes"),
+                    "steps":               prem.get("steps_executed"),
+                    "formula_name":        prem.get("formula_name"),
+                }
+            else:
+                result["premium_detail"] = {"error": prem.get("error", "Formula not found")}
+        finally:
+            prem_release(prem_conn)
 
     # Apply ICD-10 extra debit points
     extra_debits = getattr(body, 'extra_debit_points', 0) or 0
@@ -1737,12 +1809,12 @@ def evaluate_proposal(body: ProposalRequest, current: FlexibleAuth):
 
             # Run the actual UW engine for this benefit
             try:
-                from services.uw_engine import run_evaluation
-                uw_result = run_evaluation(payload, current.username, current.tenant_id)
+                from services.uw_engine import evaluate_application
+                uw_result = evaluate_application(conn, payload, current.tenant_id, current.username)
             except ImportError as exc:
                 raise_service_unavailable("Underwriting engine", "Underwriting engine unavailable; no decision issued")
 
-            outcome          = uw_result.get("outcome", "ERROR")
+            outcome          = uw_result.get("decision", uw_result.get("outcome", "ERROR"))
             net_debits       = uw_result.get("net_debit_points", 0)
             _prem_detail     = uw_result.get("premium_detail") or {}
             annual_premium   = uw_result.get("approved_premium")

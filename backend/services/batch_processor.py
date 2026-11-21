@@ -141,6 +141,23 @@ def process_batch_job(job_id: str, file_bytes: bytes, filename: str,
             # product-eligibility response when it is omitted.
             row.setdefault("face_amount", 0)
 
+            applicant_ref = row.get("applicant_ref")
+
+            # Idempotency check: skip if this applicant_ref already processed for this tenant
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT 1 FROM batch_job_records
+                WHERE tenant_id = %s AND applicant_ref = %s
+                LIMIT 1
+            """, (tenant_id, applicant_ref))
+            if cur.fetchone():
+                logger.info(f"Row {i} applicant_ref={applicant_ref} already processed, skipping (idempotent)")
+                cur.close()
+                summary["processed"] += 1
+                summary["errored"] += 1  # Count as errored to indicate duplicate
+                continue
+            cur.close()
+
             t0 = time.monotonic()
             status = "OK"
             outcome = error_codes = primary_reason = risk_class = None
