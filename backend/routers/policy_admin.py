@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from typing import Optional
 from uuid import UUID
 from deps import CurrentUser
+from services.outbox import enqueue_outbox_event
 
 router = APIRouter(prefix="/policy", tags=["policy-admin"])
 
@@ -279,6 +280,14 @@ def issue_policy(case_id: str, body: IssuePolicyRequest, current: CurrentUser = 
             ORDER BY decision_date DESC
             LIMIT 1
         """, (case["case_id"], case["applicant_ref"], case["product_code"], current.tenant_id, case["case_id"]))
+
+        # ── Enqueue outbox event for policy.created ─────────────────────────────
+        enqueue_outbox_event(
+            conn, current.tenant_id, "policy", str(policy_id),
+            "policy.created",
+            {"policy_number": policy_number, "status": "PENDING_ACCEPTANCE", "case_id": str(case["case_id"])},
+            f"policy:created:{policy_id}"
+        )
 
         conn.commit()
         cur.close()

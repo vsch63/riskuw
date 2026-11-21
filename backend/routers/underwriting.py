@@ -31,6 +31,7 @@ from backend.services.error_handler import (
     raise_internal_error,
     raise_unprocessable_error,
 )
+from services.outbox import enqueue_outbox_event
 
 logger = logging.getLogger(__name__)
 
@@ -477,6 +478,25 @@ def evaluate(
             raise_conflict_error(str(exc))
         logger.error("Canonical evaluation persistence failed", exc_info=exc)
         raise_service_unavailable("Underwriting persistence", "Underwriting decision could not be committed. No case was issued.")
+
+    # ── Enqueue outbox event for case.referred ────────────────────────────────
+    case_id = result.get("case_id")
+    if case_id:
+        try:
+            from database import get_conn, release_conn
+            conn, release = get_conn(), release_conn
+            try:
+                enqueue_outbox_event(
+                    conn, current.tenant_id, "case", str(case_id),
+                    "case.referred",
+                    {"case_id": str(case_id), "applicant_ref": body.applicant_ref, "product_code": body.product_code},
+                    f"case:referred:{case_id}"
+                )
+                conn.commit()
+            finally:
+                release(conn)
+        except Exception as e:
+            logger.warning(f"Outbox enqueue failed for case {case_id}: {e}")
 
     # ── Send decision email if applicant email is available ───────────────────
     try:
