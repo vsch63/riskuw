@@ -14,6 +14,7 @@ import {
 } from 'antd'
 import { ReloadOutlined, SaveOutlined, PlusOutlined, DeleteOutlined } from '@ant-design/icons'
 import { medicalStandardsAPI, productsAPI } from '../api/client'
+import { useProducts } from '../hooks/useProducts'
 import { Titled } from '../components/ColHint'
 
 const { Text } = Typography
@@ -69,13 +70,18 @@ const uid = () => Math.random().toString(36).slice(2, 9)
 
 export default function MedicalStandardsPage({ embedded = false }: { embedded?: boolean }) {
   const [standards, setStandards] = useState<Standard[]>([])
-  const [products, setProducts] = useState<{ product_code: string; product_name: string; is_active: boolean }[]>([])
   const [loading, setLoading] = useState(false)
   const [productScope, setProductScope] = useState<string>('')
   const [draft, setDraft] = useState<StandardDraft | null>(null)
   const [rules, setRules] = useState<RuleRow[]>([])
   const [saveScope, setSaveScope] = useState<string>('')
   const [saving, setSaving] = useState(false)
+
+  // Use shared hook for consistency - show all products (active + inactive) for scope dropdowns
+  const { products, loading: productsLoading } = useProducts({
+    activeOnly: false,
+    includeRiders: true,
+  })
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -90,13 +96,6 @@ export default function MedicalStandardsPage({ embedded = false }: { embedded?: 
   }, [productScope])
 
   useEffect(() => { load() }, [load])
-
-  // Product list for the scope / override dropdowns (blank = system level).
-  useEffect(() => {
-    productsAPI.list()
-      .then((r) => setProducts(r.data || []))
-      .catch(() => { /* non-fatal — dropdowns just stay empty */ })
-  }, [])
 
   const productOptions = products.map((p) => ({
     value: p.product_code,

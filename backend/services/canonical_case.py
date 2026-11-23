@@ -12,7 +12,7 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
-from services.logging import get_logger
+from .logging import get_logger
 
 logger = get_logger("canonical_case")
 
@@ -74,7 +74,7 @@ def _result_payload(result: dict, *, application_id: str, case_id: str,
 def persist_canonical_case(body: Any, result: dict, current: Any, *,
                           idempotency_key: str | None = None,
                           source: str = "ONLINE") -> dict:
-    from services.claims_transparency import (
+    from .claims_transparency import (
         create_underwriting_snapshot,
         store_policy_declarations,
         store_rule_results,

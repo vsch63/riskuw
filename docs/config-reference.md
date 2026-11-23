@@ -13,7 +13,7 @@ Four layers. Nothing else. A value from a higher layer wins over a lower one.
 
 | # | Layer | How it works |
 |---|-------|--------------|
-| 1 | **Vault KV v2** | If `VAULT_ADDR` is set and Vault is reachable, secret values (`JWT_SECRET`, `SMTP_PASSWORD`, `DB_PASSWORD`, `ANTHROPIC_API_KEY`) are looked up under `{ENVIRONMENT}/...` and **overlay** the settings below. Vault disabled ⇒ this layer is skipped. |
+| 1 | **Vault KV v2** | **REQUIRED in production.** `VAULT_ADDR` must be set and Vault reachable. Secret values (`JWT_SECRET`, `SMTP_PASSWORD`, `DB_PASSWORD`, `ANTHROPIC_API_KEY`) are looked up under `{ENVIRONMENT}/...` and **overlay** the settings below. The app refuses to start if Vault is unavailable. |
 | 2 | **`.env` (via `env_file`)** | The file `/opt/riskuw/.env` is copied to both `fastapi` and `worker` containers. This is the primary config file. `chmod 600 .env`. |
 | 3 | **`docker-compose.yml` interpolation** | A handful of vars are interpolated by compose itself: some fall back (``${VAR:-default}``), two **fail hard** (``${VAR:?...}``) if missing. |
 | 4 | **Build args** | Only `VITE_API_BASE` — baked into the frontend image at build time. |
@@ -21,9 +21,12 @@ Four layers. Nothing else. A value from a higher layer wins over a lower one.
 Startup guards you can rely on:
 
 - `docker compose up` **refuses to start / or the container exits** if
-  `JWT_SECRET` or `GRAFANA_ADMIN_PASSWORD` is unset (compose ``${VAR:?...}``).
+  `JWT_SECRET`, `VAULT_TOKEN`, or `GRAFANA_ADMIN_PASSWORD` is unset (compose ``${VAR:?...}``).
 - In production, `validate_production_config()` (in `backend/config.py`) **fails
   fast** if `JWT_SECRET`/`VAULT_TOKEN` are still placeholder values.
+- **`_validate_vault()` runs at import time** (in `backend/config.py`) and raises
+  `RuntimeError` if Vault is not configured and accessible — this is mandatory,
+  not optional.
 
 Reference file: `backend/config.py` is the single source of truth — its
 `Settings` class defines every app-level variable and its default. If this doc
@@ -42,7 +45,7 @@ this itself, so the value in `.env` may matter less than the compose line.
 | Variable | Req | Default | Purpose |
 |----------|-----|---------|---------|
 | `DB_HOST` | ● | `postgres` | Service name of the postgres container. Keep `postgres` in `.env` for compose. |
-| `DB_PORT` | ○ | `5432` | **Container-internal** port. Host access is `localhost:5433` (compose host mapping) — DNB owns 5432 on the host. |
+| `DB_PORT` | ○ | `5432` | **Container-internal** port. Host access is `localhost:5433` (compose host mapping `5433:5432`) — DNB owns 5432 on the host. |
 | `DB_NAME` | ● | `uw_platform` | Database name. |
 | `DB_USER` | ● | `uw_user` | Database role. |
 | `DB_PASSWORD` | ● | *(placeholder)* | Strong password. STRONG password — this authenticates the app. |
@@ -54,7 +57,7 @@ this itself, so the value in `.env` may matter less than the compose line.
 
 | Variable | Req | Default | Purpose |
 |----------|-----|---------|---------|
-| `REDIS_URL` | ● | `redis://redis:6379/0` | Shared rate limiter + cache. Compose sets this for the app containers; the host mapping is `6380`. |
+| `REDIS_URL` | ● | `redis://redis:6379/0` | Shared rate limiter + cache. Compose sets this for the app containers; the host mapping is `6380:6379`. |
 
 ### JWT / auth
 
@@ -63,13 +66,13 @@ this itself, so the value in `.env` may matter less than the compose line.
 | `JWT_SECRET` | ● | *(none — compose fails if unset)* | HS256 signing secret, ≥ 32 bytes (64 hex chars). Generate per deployment — see §4. **Never reuse across clients.** |
 | `JWT_ALGORITHM` | ○ | `HS256` | Leave as-is. |
 | `JWT_EXPIRE_MINUTES` | ○ | `480` | Token lifetime (minutes). |
-| `MFA_ENFORCED` | ◐ | `true` (compose) | `true` ⇒ privileged roles (admin, super_admin, underwriter, senior_underwriter, agent) must have TOTP enrolled to log in. Production default is `true`. |
+| `MFA_ENFORCED` | ◐ | `false` (code default) / `false` (compose default) | `true` ⇒ privileged roles (admin, super_admin, underwriter, senior_underwriter, agent) must have TOTP enrolled to log in. **Production should set `true` explicitly in `.env`.** |
 
 ### Platform
 
 | Variable | Req | Default | Purpose |
 |----------|-----|---------|---------|
-| `ENVIRONMENT` | ● | `production` (compose) | Set `production` for client deploys — turns on the placeholder fail-fast guard. |
+| `ENVIRONMENT` | ● | `development` (code) / `production` (compose default) | Set `production` for client deploys — turns on the placeholder fail-fast guard. |
 | `PLATFORM_NAME` | ○ | `RiskUW` | Branding shown in UI/emails. |
 | `API_BASE` | ◐ | `http://localhost:8000` | **Public** API base URL — set to the client domain. |
 | `LOG_LEVEL` | ○ | `INFO` | `DEBUG` for troubleshooting. |
@@ -87,13 +90,13 @@ this itself, so the value in `.env` may matter less than the compose line.
 |----------|-----|---------|---------|
 | `VITE_API_BASE` | ○ | `/api` (compose build arg) | API prefix baked into the React bundle. Compose passes `/api`, which nginx proxies to the backend — keep it unless the frontend calls a different origin. |
 
-### Vault / secrets
+### Vault / secrets (REQUIRED in production)
 
 | Variable | Req | Default | Purpose |
 |----------|-----|---------|---------|
-| `VAULT_ADDR` | ○ | `http://vault:8200` | Set to enable Vault-backed secrets. Blank ⇒ secrets come straight from `.env` (valid too). |
-| `VAULT_TOKEN` | ○ | — | Root/approle token. **`dev-root-token` is refused in production.** |
-| `VAULT_ROLE_ID` / `VAULT_SECRET_ID` | ○ | — | AppRole credentials (preferred for apps). Rotate with `make vault-rotate` (`docs/security.md` §3). |
+| `VAULT_ADDR` | ● | `http://vault:8200` | **Must be set** — enables Vault-backed secrets. The app will not start without a reachable Vault. |
+| `VAULT_TOKEN` | ● | — | Root/approle token. **`dev-root-token` is refused in production.** Compose fails if unset (``${VAULT_TOKEN:?...}``). |
+| `VAULT_ROLE_ID` / `VAULT_SECRET_ID` | ◐ | — | AppRole credentials (preferred for apps). Rotate with `make vault-rotate` (`docs/security.md` §3). |
 | `MEDICAL_DOCUMENT_ENCRYPTION_KEY` | ◐ | — | Vault key path `{ENVIRONMENT}/medical_document_encryption_key`; dedicated Fernet key for medical-document bytes. |
 | `VAULT_KV_MOUNT` / `VAULT_KV_PATH_PREFIX` | ○ | `secret` / `riskuw` | KV v2 mount and path prefix. Only relevant with Vault. |
 
@@ -119,8 +122,12 @@ this itself, so the value in `.env` may matter less than the compose line.
 | Variable | Req | Default | Purpose |
 |----------|-----|---------|---------|
 | `SENTRY_DSN` | ○ | *(blank = disabled)* | Error tracking. `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` (0.1), `SENTRY_PROFILES_SAMPLE_RATE` (0.1). |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | ○ | *(blank = disabled)* | OTLP/HTTP traces collector (Honeycomb, Jaeger, Tempo…). `OTEL_SERVICE_NAME`, `OTEL_SAMPLING_RATE` (1.0). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | ◐ | `http://tempo:4318/v1/traces` | OTLP/HTTP traces collector (Tempo in dev). `OTEL_SERVICE_NAME`, `OTEL_SAMPLING_RATE` (1.0). |
 | `PROMETHEUS_ENABLED` | ○ | `true` | `false` only in air-gapped deploys. Feed `/metrics` on `:8001`. |
+| `LOKI_URL` | ◐ | `http://loki:3100` | Loki log aggregation endpoint. Used by Grafana datasource. |
+| `TEMPO_URL` | ◐ | `http://tempo:3200` | Tempo trace storage endpoint. Used by Grafana datasource. |
+| `LOG_RETENTION_DAYS` | ○ | `30` | Loki log retention (dev). Prod: 365. |
+| `TRACE_RETENTION_DAYS` | ○ | `7` | Tempo trace retention (dev). Prod: 90. |
 
 ### Grafana
 
@@ -173,19 +180,28 @@ chmod 600 .env
 
 ### 3.3 Set the client's identity
 
-- `ENVIRONMENT=production`, `MFA_ENFORCED=true` (already composed in for prod).
+- `ENVIRONMENT=production`, `MFA_ENFORCED=true` (set explicitly in `.env` for production).
 - `API_BASE=<client domain>`, `SMTP_FROM` on the client's domain, `GRAFANA_ROOT_URL=<client domain>/grafana`.
 - `DEFAULT_TENANT_ID=$(uuidgen)`.
 - Set `SENTRY_DSN` / `OTEL_EXPORTER_OTLP_ENDPOINT` if the client has a telemetry receiver; leave blank otherwise.
 
-### 3.4 Vault
+### 3.4 Vault (REQUIRED — no fallback mode)
 
-Two valid modes — pick one:
+Vault is **mandatory** in production. The application will not start without a reachable Vault instance.
 
-- **Vault server mode** (recommended): `make vault-bootstrap` once, then put the
-  returned `VAULT_ROLE_ID`/`VAULT_SECRET_ID` in `.env` (`docs/security.md` §1).
-- **Plain `.env` secrets**: leave `VAULT_ADDR` blank and let the values in `.env`
-  stand. Simpler, still works — you lose centralized rotation.
+```bash
+# 1. Start Vault (part of docker-compose.yml)
+docker compose up -d vault
+
+# 2. Bootstrap Vault once (creates KV mount, policies, AppRole)
+make vault-bootstrap
+
+# 3. Put the returned VAULT_ROLE_ID / VAULT_SECRET_ID in .env
+# 4. Store secrets in Vault:
+make vault-store-secrets
+```
+
+> **Note:** The "plain `.env` secrets" mode (leaving `VAULT_ADDR` blank) is **not supported** in production. The `_validate_vault()` function in `backend/config.py` runs at import time and raises `RuntimeError` if Vault is unavailable. This is a hard requirement for production deployments.
 
 ### 3.5 DNB co-location (important)
 
@@ -226,7 +242,8 @@ Then run the deploy (`make deploy` — `docs/ci-cd.md` §3).
       values (the prod guard will refuse them anyway — check *instead of*
       waiting for the guard).
 - [ ] `JWT_SECRET`, `DB_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` differ per client.
-- [ ] `ENVIRONMENT=production`, `MFA_ENFORCED=true`.
+- [ ] `ENVIRONMENT=production`, `MFA_ENFORCED=true` (explicitly set in `.env`).
+- [ ] `VAULT_ADDR`, `VAULT_ROLE_ID`, `VAULT_SECRET_ID` configured and Vault reachable.
 - [ ] Domain / SMTP / Grafana URL reflect the client, not `riskuw.online`.
 - [ ] `ALERT_WEBHOOK_URL` set so backup failures page someone.
 - [ ] `docker compose config` exits 0; `/health` green; `make restore-drill` PASSED.
@@ -243,3 +260,26 @@ DB_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-24)
 GRAFANA_ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-18)
 DEFAULT_TENANT_ID=$(uuidgen)
 ```
+
+---
+
+## 5. Port reference (host mappings)
+
+| Service | Container Port | Host Port | Notes |
+|---------|---------------|-----------|-------|
+| Frontend (nginx) | 80 | 3002 | Main UI entry point |
+| FastAPI | 8000 | 8001 | Backend API |
+| PostgreSQL | 5432 | 5433 | DNB owns 5432 on host |
+| Redis | 6379 | 6380 | DNB owns 6379 on host |
+| Vault | 8200 | 8200 | HashiCorp Vault |
+| Prometheus | 9090 | 9091 | DNB owns 9090 on host |
+| Grafana | 3000 | 3004 | DNB owns 3000/3001 on host |
+| Loki | 3100 | 3100 | Log aggregation |
+| Promtail | 9080 | 9095 | Log shipper |
+| Tempo (OTLP HTTP) | 4318 | 4318 | Distributed tracing |
+| Tempo (OTLP gRPC) | 4319 | 4319 | Distributed tracing |
+| Tempo (HTTP) | 3200 | 3200 | Tempo query API |
+
+> **All RiskUW ports are chosen to avoid conflicts with the DNB stack.**
+> DNB owns: 80, 443, 3000, 3001, 5432, 6379, 8000, 9000-9001, 9090, 11434
+> RiskUW uses: 3002, 5433, 6380, 8001, 9091, 3004, 3100, 9095, 4318, 4319, 3200, 8200, 8201

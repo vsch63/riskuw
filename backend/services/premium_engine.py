@@ -557,9 +557,14 @@ class PremiumEngine:
                 results = []
 
                 for p in params:
-                    pname   = p[0] if isinstance(p, tuple) else p["parameter_name"]
-                    min_v   = float(p[1]) if (p[1] if isinstance(p, tuple) else p.get("min_value")) is not None else None
-                    max_v   = float(p[2]) if (p[2] if isinstance(p, tuple) else p.get("max_value")) is not None else None
+                    if isinstance(p, tuple):
+                        pname = p[0]
+                        min_v = float(p[1]) if p[1] is not None else None
+                        max_v = float(p[2]) if p[2] is not None else None
+                    else:
+                        pname = p.get("parameter_name")
+                        min_v = float(p.get("min_value")) if p.get("min_value") is not None else None
+                        max_v = float(p.get("max_value")) if p.get("max_value") is not None else None
                     app_val = self._map_applicant_value(pname, applicant)
 
                     if app_val is None:
@@ -729,7 +734,7 @@ class PremiumEngine:
                 """
                 SELECT seq_no, description, operator, factor,
                        parameter_type, user_value, user_label, scale_id::text,
-                       reference_table_id::text, condition
+                       reference_table_id::text, condition, context_key
                 FROM uw_formula_step
                 WHERE formula_id = %s::uuid
                 ORDER BY seq_no
@@ -739,7 +744,7 @@ class PremiumEngine:
             rows = cur.fetchall()
             keys = ["seq_no","description","operator","factor",
                     "parameter_type","user_value","user_label","scale_id",
-                    "reference_table_id", "condition"]
+                    "reference_table_id", "condition", "context_key"]
             return [dict(zip(keys, r)) if isinstance(r, tuple) else dict(r) for r in rows]
         finally:
             cur.close()

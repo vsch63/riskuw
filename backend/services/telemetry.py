@@ -74,7 +74,7 @@ def instrument_app(app) -> None:
             from prometheus_fastapi_instrumentator import Instrumentator
             from prometheus_client import REGISTRY, generate_latest, CONTENT_TYPE_LATEST
             from fastapi.responses import Response
-            from services import metrics as custom_metrics
+            from backend.services import metrics as custom_metrics
 
             # Custom metrics are registered at import time
             # Add a custom /metrics endpoint that includes ALL metrics from REGISTRY

@@ -47,7 +47,11 @@ Components of this journey exist. The complete transactional, browser and downst
 
 **13. Identity and administration — IMPLEMENTED.** Tenant/user/role administration, password login, TOTP MFA, session invalidation checks, API authentication and configurable OIDC/LDAP SSO. Tenant-isolation and authentication lifecycle hardening are ongoing; no enterprise-security certification is asserted.
 
-**14. Audit, privacy and operations — IMPLEMENTED / FRAMEWORK.** Audit search/export, hash-chain checks, logging/redaction, retention/PII registries and erasure-request administration; container/deployment, backup/restore and monitoring foundations. Actual erasure execution is unfinished. These facilities do not establish regulatory compliance, disaster-recovery readiness or tamper-proof audit storage.
+**14. Tenant self-service — IMPLEMENTED (Sprint 2).** Tenant admin panel for branding (logo, colors, favicon, company name), user management (invite, role change, remove), API key management (create, list, revoke), and tenant-scoped audit log viewer. White-label injection via CSS variables at app bootstrap.
+
+**15. Product versioning — IMPLEMENTED (Sprint 3).** Immutable configuration snapshots on every product change, field-level diff UI (side-by-side, all related tables), one-click rollback to any version (creates new version preserving audit trail), version audit trail (who, when, what), and garbage collection (keeps last 100 versions per product).
+
+**16. Audit, privacy and operations — IMPLEMENTED / FRAMEWORK.** Audit search/export, hash-chain checks, logging/redaction, retention/PII registries and erasure-request administration; container/deployment, backup/restore and monitoring foundations. Actual erasure execution is unfinished. These facilities do not establish regulatory compliance, disaster-recovery readiness or tamper-proof audit storage.
 
 <!-- pagebreak -->
 

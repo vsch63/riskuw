@@ -16,7 +16,7 @@ import json
 
 router = APIRouter(prefix="/agent", tags=["agent-portal"])
 
-AGENT_ROLES = ("agent", "broker")
+AGENT_ROLES = ("agent", "broker", "api_client")
 
 def _get_db():
     from database import get_conn, release_conn

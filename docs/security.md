@@ -58,9 +58,13 @@ docker compose restart fastapi worker
 
 The app reads `VAULT_ROLE_ID` + `VAULT_SECRET_ID` from `.env`, logs in to Vault
 via AppRole to fetch a token, and reads secrets from
-`secret/data/riskuw/<key>`. Resolution order is **Vault → env var → default**
-(`backend/services/vault_client.py`), so you can run the whole stack on `.env`
-values alone and adopt Vault gradually — Vault simply wins when it holds a value.
+`secret/data/riskuw/<key>`. **Vault is REQUIRED in production** — the
+`_validate_vault()` function in `backend/config.py` runs at import time and
+raises `RuntimeError` if Vault is not configured and accessible. There is no
+fallback to `.env` for production deployments.
+
+Resolution order: **Vault → env var → default** (`backend/services/vault_client.py`),
+but the app will not start without a reachable Vault in production environments.
 
 ### Rotating the AppRole secret
 
@@ -97,8 +101,9 @@ runtime:
 
 - `JWT_SECRET` has no default in `docker-compose.yml` (must come from `.env`).
 - `GRAFANA_ADMIN_PASSWORD` is required for the `grafana` service.
-- `VAULT_TOKEN` is commented out (AppRole preferred); uncomment it only for a
-  dev root-token workflow.
+- `VAULT_TOKEN` / `VAULT_ROLE_ID` + `VAULT_SECRET_ID` are required by compose
+  (``${VAULT_TOKEN:?...}`` fails the deploy if missing). AppRole is preferred
+  for production; root token only for development.
 
 ---
 

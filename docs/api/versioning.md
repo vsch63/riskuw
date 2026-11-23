@@ -269,6 +269,114 @@ Track these metrics to monitor migration progress:
     summary: "High usage of deprecated API version"
 ```
 
+## Product Versioning API (Sprint 3)
+
+RiskUW v2 includes a product versioning system for configuration snapshots,
+diff, and rollback. These endpoints are under the product resource and require
+`admin` or `super_admin` role.
+
+### Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/products/{code}/versions` | List all versions for a product (descending) |
+| `GET` | `/products/{code}/versions/{version}` | Get full snapshot for a specific version |
+| `GET` | `/products/{code}/versions/diff?from={v1}&to={v2}` | Field-level diff between two versions |
+| `POST` | `/products/{code}/versions/{version}/rollback` | Rollback to a version (creates new version) |
+
+### List Versions Response
+
+```json
+[
+  {
+    "id": "uuid",
+    "version_number": 3,
+    "created_at": "2026-11-19T10:30:00Z",
+    "changed_by": "admin",
+    "change_reason": "Rollback to version 1: Fixed STP threshold"
+  },
+  {
+    "id": "uuid",
+    "version_number": 2,
+    "created_at": "2026-11-19T10:00:00Z",
+    "changed_by": "admin",
+    "change_reason": "Updated STP threshold"
+  },
+  {
+    "id": "uuid",
+    "version_number": 1,
+    "created_at": "2026-11-19T09:00:00Z",
+    "changed_by": "admin",
+    "change_reason": "Initial version"
+  }
+]
+```
+
+### Diff Response
+
+```json
+{
+  "from_version": 1,
+  "to_version": 2,
+  "changes": [
+    {
+      "field": "product.stp_threshold",
+      "old_value": 50,
+      "new_value": 75,
+      "change_type": "changed"
+    },
+    {
+      "field": "thresholds[0].max_age",
+      "old_value": 65,
+      "new_value": 70,
+      "change_type": "changed"
+    }
+  ],
+  "total_changes": 2
+}
+```
+
+### Rollback Request/Response
+
+**Request:**
+```json
+{
+  "reason": "Revert STP threshold change"
+}
+```
+
+**Response:**
+```json
+{
+  "version_number": 4,
+  "rollback_from_version": 1,
+  "message": "Product rolled back to version 1, created new version 4"
+}
+```
+
+### Diff Algorithm
+
+- Deep object comparison across the full product graph (product, rules, thresholds, build_table, formulas, uw_scales)
+- Nested objects use dot notation (e.g., `thresholds.stp_threshold`)
+- Arrays show as added/removed items by index
+- Change types: `added`, `removed`, `changed`
+
+### Rollback Behavior
+
+1. User selects target version N
+2. Modal shows diff (current vs version N)
+3. User enters reason → confirms
+4. System creates new version N+1 with version N's snapshot
+5. Applies all config to product + related tables in single transaction
+6. Logs audit event with `entity_ref: "product_code:vN→vN+1 (rollback)"`
+7. UI refreshes to show new version
+
+### Garbage Collection
+
+- Keeps last 100 versions per product
+- Cron job deletes older versions (soft delete with `deleted_at`)
+- Configurable via `VERSION_GC_MAX_VERSIONS` env var (default: 100)
+
 ## Support Contacts
 
 - **API Questions**: api-support@riskuw.example.com
@@ -279,5 +387,6 @@ Track these metrics to monitor migration progress:
 
 | Date | Version | Changes |
 |------|---------|---------|
+| 2026-11-19 | v2.1.0 | Product Versioning API (Sprint 3): snapshots, diff, rollback, audit trail, GC |
 | 2026-01-15 | v2.0.0 | Initial v2 release with pagination, RFC 7807 errors, tenant context |
 | 2024-01-15 | v1.0.0 | Initial API release |

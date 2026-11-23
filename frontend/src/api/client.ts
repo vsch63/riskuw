@@ -13,6 +13,35 @@ export const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
+// Separate axios instance with longer timeout for AI scoring (Ollama cold start can take 150s+)
+export const aiApi = axios.create({
+  baseURL: API_BASE,
+  timeout: 180_000, // 3 minutes for Ollama cold start
+  headers: { 'Content-Type': 'application/json' },
+})
+
+// Attach Bearer token from localStorage on every request
+aiApi.interceptors.request.use((config) => {
+  const token = localStorage.getItem('riskuw_token')
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
+
+// Same auth error handling as main api
+aiApi.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    const authAttempt = /^\/auth\/(login|verify-mfa|mfa\/(setup|verify-setup)|verify-reset-mfa|reset-password-confirm)(?:$|\?)/
+      .test(err.config?.url ?? '')
+    if (err.response?.status === 401 && !authAttempt) {
+      localStorage.removeItem('riskuw_token')
+      localStorage.removeItem('riskuw_user')
+      window.location.href = '/login'
+    }
+    return Promise.reject(err)
+  },
+)
+
 // Attach Bearer token from localStorage on every request
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('riskuw_token')
@@ -115,8 +144,9 @@ export const uwAPI = {
   evaluate: (payload: object, idempotencyKey?: string) =>
     api.post('/underwriting/evaluate', payload,
       idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined),
+  // Use aiApi for AI scoring to allow longer timeout (Ollama cold start can take 150s+)
   aiScore: (payload: object) =>
-    api.post('/underwriting/ai-score', payload),
+    aiApi.post('/underwriting/ai-score', payload),
   getCases: (pageSize = 50) =>
     api.get(`/queue/?page_size=${pageSize}`),
   getCase: (id: string) => api.get(`/queue/${encodeURIComponent(id)}`),

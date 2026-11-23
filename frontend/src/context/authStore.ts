@@ -45,5 +45,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     localStorage.removeItem('riskuw_token')
     localStorage.removeItem('riskuw_user')
     set({ user: null, mfaPending: false, mfaUsername: '', mfaSessionToken: '' })
+    // Trigger navigation to login page
+    if (typeof window !== 'undefined') {
+      window.location.href = '/login'
+    }
   },
 }))

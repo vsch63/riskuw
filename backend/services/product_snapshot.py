@@ -106,7 +106,7 @@ def get_next_version(conn, tenant_id: str, product_code: str) -> int:
 
 
 def create_product_snapshot(conn, tenant_id: str, product_code: str, changed_by: str, change_reason: str) -> int:
-    """Create a new version snapshot of the full product graph."""
+    """Create a new version snapshot of the full product graph. Returns the version number."""
     version = get_next_version(conn, tenant_id, product_code)
     graph = get_full_product_graph(conn, tenant_id, product_code)
 

@@ -326,7 +326,7 @@ def _fallback_process(job_id, file_bytes, filename, dry_run,
     import csv, io as _io, json
     import logging as _logging
     _logger = _logging.getLogger("uw_platform")
-    from services.uw_engine import run_evaluation
+    from services.uw_engine import evaluate_application
 
     conn, release = _jobs_db()
     try:
@@ -489,6 +489,19 @@ def _fallback_process(job_id, file_bytes, filename, dry_run,
             try:
                 payload = row if isinstance(row, dict) else {k.strip().lower(): v.strip() for k,v in row.items() if v is not None}
 
+                # Idempotency check: skip if this applicant_ref already processed for this tenant
+                applicant_ref = payload.get("applicant_ref", "")
+                if applicant_ref:
+                    cur.execute("""
+                        SELECT 1 FROM batch_job_records
+                        WHERE tenant_id = %s AND applicant_ref = %s
+                        LIMIT 1
+                    """, (tenant_id, applicant_ref))
+                    if cur.fetchone():
+                        _logger.info(f"Row {i} applicant_ref={applicant_ref} already processed, skipping (idempotent)")
+                        errored += 1
+                        continue
+
                 # ── Requirement 1: Product validation ────────────────────────
                 product_code = payload.get("product_code", "").strip().upper()
                 if not product_code or product_code not in valid_products:
@@ -590,8 +603,8 @@ def _fallback_process(job_id, file_bytes, filename, dry_run,
                         payload[bool_field] = str(payload[bool_field]).lower() in ("true","1","yes")
 
                 if not dry_run:
-                    result = run_evaluation(payload, username, tenant_id)
-                    outcome = result.get("outcome","ERROR")
+                    result = evaluate_application(conn, payload, tenant_id, username)
+                    outcome = result.get("decision", "ERROR")
                 else:
                     result  = {}
                     outcome = "DRY_RUN"

@@ -1162,3 +1162,288 @@ def _top_reasons(rules_fired: list, n: int = 3) -> str:
         reverse=True,
     )[:n]
     return "; ".join(r["rule_name"] for r in top) if top else "Underwriting criteria not met"
+
+
+def evaluate_application(
+    conn,
+    payload: dict,
+    tenant_id: str | None,
+    actor: str,
+) -> dict:
+    """
+    Pure evaluation function — no side effects, no DB persistence.
+    Returns the underwriting decision with all rule details.
+    Premium calculation is delegated to the caller.
+
+    This is the unified evaluation engine used by both API and batch channels
+    to ensure identical decisions for identical inputs.
+    """
+    product_code = payload.get("product_code", "")
+    age = int(payload.get("age", 0))
+    face_amount = float(payload.get("face_amount", 0))
+    submitted_face_amount = face_amount
+    gender = payload.get("gender", "MALE")
+    applicant_ref = payload.get("applicant_ref", "APP")
+
+    thresholds = _get_thresholds(product_code, tenant_id)
+    product = _get_product(product_code, tenant_id)
+
+    for config in (thresholds, product):
+        if config.get("_configuration_error"):
+            return _configuration_referral(product_code, applicant_ref, config["_configuration_error"])
+
+    # ── Benefit amount calculation ────────────────────────────────────────────
+    benefit_amount = face_amount
+    benefit_detail = None
+    if submitted_face_amount <= 0:
+        try:
+            from backend.services.premium_engine import PremiumEngine
+            benefit_result = PremiumEngine(conn, tenant_id=tenant_id).calculate(
+                product_code=product_code,
+                applicant=payload,
+                uw_result={},
+                mode="ANNUAL",
+                formula_type="BENEFIT",
+            )
+            if (benefit_result.get("formula_type") == "BENEFIT"
+                    and benefit_result.get("formula_found")):
+                benefit_detail = {
+                    "formula_name": benefit_result.get("formula_name"),
+                    "formula_type": "BENEFIT",
+                    "steps": benefit_result.get("steps_executed", []),
+                }
+                if benefit_result.get("error"):
+                    benefit_detail["error"] = benefit_result["error"]
+                    return _configuration_referral(
+                        product_code, applicant_ref,
+                        f"Benefit formula failed: {benefit_result['error']}",
+                        benefit_detail=benefit_detail,
+                    )
+                benefit_amount = benefit_result.get("benefit_amount")
+                if benefit_amount is None:
+                    return _configuration_referral(
+                        product_code, applicant_ref,
+                        "Benefit formula returned no amount",
+                        benefit_detail=benefit_detail,
+                    )
+                benefit_amount = float(benefit_amount)
+                import math
+                if not math.isfinite(benefit_amount) or benefit_amount < 0:
+                    return _configuration_referral(
+                        product_code, applicant_ref,
+                        "Benefit formula returned an invalid amount",
+                        benefit_detail=benefit_detail,
+                    )
+                benefit_detail["benefit_amount"] = benefit_amount
+                payload["face_amount"] = benefit_amount
+                face_amount = benefit_amount
+        except Exception as exc:
+            logger.warning("Benefit formula lookup failed for %s: %s", product_code, exc)
+
+    debits: int = 0
+    credits: int = 0
+    rules_fired: list[dict] = []
+
+    def fire(rule_id: str, name: str, pts: int, category: str,
+             desc: str = "", hard_stop: bool = False,
+             requires_aps: bool = False, aps_reason: str = ""):
+        nonlocal debits, credits
+        if pts > 0:
+            debits += pts
+        elif pts < 0:
+            credits += abs(pts)
+        rules_fired.append({
+            "rule_id":      rule_id,
+            "rule_name":    name,
+            "debit_points": max(pts, 0),
+            "credit_points": max(-pts, 0),
+            "category":     category,
+            "description":  desc,
+            "hard_stop":    hard_stop,
+            "requires_aps": requires_aps,
+            "aps_reason":   aps_reason,
+        })
+
+    # ── Hard stop checks ─────────────────────────────────────────────────────
+    if payload.get("hiv_positive"):
+        return _hard_decline("HIV positive — hard stop on all individual life products",
+                             applicant_ref, rules_fired)
+
+    if payload.get("cirrhosis"):
+        return _hard_decline("Liver cirrhosis — hard stop",
+                             applicant_ref, rules_fired)
+
+    occ_class = str(payload.get("occupation_class", "1"))
+    if occ_class == "D":
+        return _hard_decline("Declined occupation class (Class D)",
+                             applicant_ref, rules_fired)
+
+    driving = payload.get("driving_record") or {}
+    if _g(driving, "dui_dwi_count_5yr", default=0) >= 2:
+        return _hard_decline("2 or more DUI/DWI convictions in last 5 years",
+                             applicant_ref, rules_fired)
+
+    if payload.get("heart_condition") == "MI" and float(payload.get("heart_event_years_ago") or 0) < 1:
+        return _hard_decline("MI within last 12 months — postpone minimum 12 months",
+                             applicant_ref, rules_fired)
+
+    # ── Product eligibility ───────────────────────────────────────────────────
+    min_age = product.get("min_age") or 18
+    max_age = product.get("max_age") or 70
+    min_face = product.get("min_face") or 0
+    max_face = product.get("max_face") or 0
+    if age < min_age or age > max_age:
+        return _hard_decline(
+            f"Age {age} outside product eligibility range {min_age}–{max_age}",
+            applicant_ref, rules_fired,
+            face_amount=face_amount,
+            submitted_face_amount=submitted_face_amount,
+            benefit_amount=benefit_amount,
+            benefit_detail=benefit_detail,
+        )
+    if min_face and face_amount < min_face:
+        return _hard_decline(
+            f"Face amount {face_amount:g} below product minimum {min_face:g}",
+            applicant_ref, rules_fired,
+            face_amount=face_amount,
+            submitted_face_amount=submitted_face_amount,
+            benefit_amount=benefit_amount,
+            benefit_detail=benefit_detail,
+        )
+    if max_face and face_amount > max_face:
+        return _hard_decline(
+            f"Face amount {face_amount:g} above product maximum {max_face:g}",
+            applicant_ref, rules_fired,
+            face_amount=face_amount,
+            submitted_face_amount=submitted_face_amount,
+            benefit_amount=benefit_amount,
+            benefit_detail=benefit_detail,
+        )
+    allowed_terms = _available_terms(product.get("available_terms"))
+    coverage_term = payload.get("coverage_term_yrs") or payload.get("term_yrs")
+    if allowed_terms and coverage_term is not None:
+        try:
+            requested_term = int(float(coverage_term))
+        except (TypeError, ValueError):
+            requested_term = 0
+        if requested_term not in allowed_terms:
+            return _hard_decline(
+                f"Coverage term {requested_term:g} years is not available for this product "
+                f"(allowed: {', '.join(str(term) for term in allowed_terms)} years)",
+                applicant_ref, rules_fired,
+                face_amount=face_amount,
+                submitted_face_amount=submitted_face_amount,
+                benefit_amount=benefit_amount,
+                benefit_detail=benefit_detail,
+            )
+
+    # ── Data-driven standards (R001–R080 from uw_medical_standard / V034) ────
+    try:
+        standards = _load_standards(tenant_id, product_code)
+    except UnderwritingConfigurationError as exc:
+        return _configuration_referral(product_code, applicant_ref, str(exc))
+    ctx = _build_context(payload)
+
+    for std in standards:
+        for rule in std.get("rules") or []:
+            if rule.get("condition") and not _cond_ok(rule["condition"], ctx):
+                continue
+            if rule["rule_type"] == "RANGE":
+                val = ctx.get(rule.get("param"))
+                if val is None:
+                    continue
+                try:
+                    num = float(val)
+                except (TypeError, ValueError):
+                    continue
+                band = _band_match(rule.get("ranges") or [], num)
+                if band is None:
+                    continue
+                name = _fmt_template(band.get("name") or rule.get("name") or std["name"], ctx)
+                desc = _fmt_template(band.get("description") or rule.get("description") or "", ctx)
+                pts = int(band.get("debit_points") or 0) - int(band.get("credit_points") or 0)
+                fire(std["code"], name, pts, std["category"], desc,
+                     requires_aps=bool(band.get("requires_aps")),
+                     aps_reason=band.get("aps_reason"))
+            else:
+                name = _fmt_template(rule.get("name") or std["name"], ctx)
+                desc = _fmt_template(rule.get("description") or "", ctx)
+                pts = int(rule.get("debit_points") or 0) - int(rule.get("credit_points") or 0)
+                fire(std["code"], name, pts, std["category"], desc,
+                     requires_aps=bool(rule.get("requires_aps")),
+                     aps_reason=rule.get("aps_reason"))
+
+    # ── Gender credit (females lower mortality at most ages) ──────────────────
+    if gender == "FEMALE" and age <= 55:
+        credits += 5  # minor mortality credit
+
+    # ── Determine final outcome ───────────────────────────────────────────────
+    stp_t = int(thresholds.get("stp_threshold", DEFAULT_STP_THRESHOLD))
+    refer_t = int(thresholds.get("refer_threshold", DEFAULT_REFER_THRESHOLD))
+    decline_t = int(thresholds.get("decline_threshold", DEFAULT_DECLINE_THRESHOLD))
+
+    net = debits - credits
+
+    if net > decline_t:
+        outcome = "DECLINED"
+        risk_class = "DECLINE"
+        is_stp = False
+        pathway = "INSTANT_DECLINE"
+        adverse = _top_reasons(rules_fired)
+    elif net > refer_t:
+        outcome = "REFERRED"
+        risk_class = "SUBSTANDARD"
+        is_stp = False
+        pathway = "REFERRED"
+        adverse = None
+    elif net > stp_t:
+        # Rated but approvable
+        table = min(8, max(1, (net - stp_t) // 15))
+        outcome = "APPROVED_RATED"
+        risk_class = f"TABLE_{table}"
+        is_stp = False
+        pathway = "ACCELERATED"
+        adverse = None
+    else:
+        outcome = "APPROVED_STP"
+        risk_class = "PREFERRED" if net <= 15 else "STANDARD"
+        is_stp = True
+        pathway = "STRAIGHT_THROUGH"
+        adverse = None
+
+    # Check if any rule requires APS — bump STP to REFERRED
+    aps_needed = any(r.get("requires_aps") for r in rules_fired)
+    if aps_needed and is_stp:
+        is_stp = False
+        outcome = "REFERRED"
+        pathway = "REFERRED"
+        risk_class = "SUBSTANDARD"
+
+    # Premium calculation is delegated to caller
+    approved_premium = None
+    premium_detail = None
+
+    now = datetime.now(timezone.utc).isoformat()
+
+    return {
+        "decision":           outcome,
+        "risk_class":         risk_class,
+        "net_debit_points":   net,
+        "total_debits":       debits,
+        "total_credits":      credits,
+        "rules_fired":        rules_fired,
+        "is_stp":             is_stp,
+        "pathway":            pathway,
+        "adverse_action_text": adverse,
+        "product_code":       product_code,
+        "face_amount":        face_amount,
+        "submitted_face_amount": submitted_face_amount,
+        "application_id":     applicant_ref,
+        "evaluated_at":       now,
+        "rules_version":      "engine-2.0",
+        "approved_premium":   approved_premium,
+        "premium":            None,  # caller calculates
+        "premium_detail":     None,  # caller calculates
+        "benefit_amount":     benefit_amount,
+        "benefit_detail":     benefit_detail,
+    }

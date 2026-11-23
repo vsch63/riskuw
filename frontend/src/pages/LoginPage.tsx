@@ -233,8 +233,7 @@ export default function LoginPage() {
       }
       setUser(user)
     } catch (e: unknown) {
-      const err = e as { response?: { data?: { detail?: string } } }
-      setError(err.response?.data?.detail ?? 'Login failed. Check your credentials.')
+      setError(apiErrorMessage(e, 'Login failed. Check your credentials.'))
     } finally {
       setLoading(false)
     }

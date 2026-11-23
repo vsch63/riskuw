@@ -46,6 +46,10 @@ export interface Product {
   max_face_amount?: number;
   available_terms?: number[] | string | null;
   terms?: number[];
+  benefit_term_yrs?: number;
+  premium_term_yrs?: number;
+  benefit_terms?: number[] | string | null;
+  premium_terms?: number[] | string | null;
   uw_method?: string;
   exam_note?: string;
   notes?: string;

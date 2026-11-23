@@ -14,6 +14,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { api, apiErrorMessage, productsAPI, uwAPI } from '../api/client'
+import { useProducts } from '../hooks/useProducts'
 
 // INR formatter for SAR breakdown (backend returns SAR values as strings).
 const inr = (v: any) =>
@@ -704,11 +705,17 @@ function DecisionCard({ result, loading, appRef }: {
         borderRadius: 12, padding: '0 16px', marginBottom: 14, flexShrink: 0 }}>
         <SectionLabel>Reference</SectionLabel>
         {result.application_id && <DataRow label="Application ID" value={result.application_id} mono />}
-        {result.submitted_face_amount != null && (
-          <DataRow label="Submitted Face Amount" value={fmtCurr(result.submitted_face_amount)} mono />
-        )}
+        {/* Coverage / Benefit Amount — shown prominently */}
         {result.face_amount != null && (
-          <DataRow label="Effective Face Amount" value={fmtCurr(result.face_amount)} mono highlight />
+          <DataRow
+            label={result.benefit_detail?.formula_name ? "Benefit Amount (Calculated)" : "Coverage Amount / Sum Assured"}
+            value={fmtCurr(result.face_amount)}
+            mono
+            highlight
+          />
+        )}
+        {result.submitted_face_amount != null && result.submitted_face_amount !== result.face_amount && (
+          <DataRow label="Submitted Face Amount" value={fmtCurr(result.submitted_face_amount)} mono />
         )}
         {result.benefit_detail?.formula_name && (
           <DataRow label="Benefit Formula" value={result.benefit_detail.formula_name} />
@@ -938,7 +945,6 @@ export default function EvaluatePage() {
   const [products, setProducts] = useState<Record<string, Product>>({})
   const [productList, setProductList] = useState<Product[]>([])
   const [loading, setLoading] = useState(false)
-  const [prodLoading, setProdLoading] = useState(true)
   const [result, setResult] = useState<UWDecision | null>(null)
   const [submitting, setSubmitting] = useState(false)
   // Multi-benefit proposal state
@@ -1066,47 +1072,51 @@ export default function EvaluatePage() {
     message.success('New case started — enter the applicant details')
   }
 
-  // Load products
-  const loadProducts = useCallback(async () => {
-    setProdLoading(true)
-    try {
-      const res = await productsAPI.list()
-      const data = Array.isArray(res.data) ? res.data : (res.data.products ?? [])
-      const map: Record<string, Product> = {}
-      const list: Product[] = []
-      for (const p of data) {
-        const code = p.product_code ?? p.code
-        if (!code) continue
-        const prod: Product = {
-          ...p,
-          product_code: code,
-          name: p.product_name ?? p.name ?? code,
-          min_face: p.min_face_amount ?? p.min_face ?? 100_000,
-          max_face: p.max_face_amount ?? p.max_face ?? 5_000_000,
-           terms: productTerms(p.terms ?? p.available_terms),
-          is_gi: p.is_gi ?? false,
-        }
-        map[code] = prod
-        list.push(prod)
+  // Load products using shared hook for consistency with ProductConfigPage
+  // EvaluatePage shows only ACTIVE, non-rider products that can be evaluated
+  const onProductsLoaded = useCallback((list: Product[]) => {
+    // Transform for EvaluatePage's specific format
+    const map: Record<string, Product> = {}
+    for (const p of list) {
+      const code = p.product_code
+      if (!code) continue
+      const prod: Product = {
+        ...p,
+        product_code: code,
+        name: p.product_name ?? p.name ?? code,
+        min_face: p.min_face_amount ?? p.min_face ?? 100_000,
+        max_face: p.max_face_amount ?? p.max_face ?? 5_000_000,
+        // Use benefit_term_yrs and premium_term_yrs if available, fall back to available_terms
+        terms: productTerms(p.benefit_term_yrs ?? p.premium_term_yrs ?? p.available_terms),
+        is_gi: p.is_gi ?? false,
       }
-      setProducts(map)
-      setProductList(list)
-      if (list.length > 0) {
-        const first = list[0].product_code
-        setMultiBaseCode(first)
-        setMultiFaceAmount(list[0].min_face ?? list[0].min_face_amount ?? 500000)
-        const defaultTerm = list[0].terms?.[0] ?? 20
-        setMultiBenefitTermYrs(defaultTerm)
-        setMultiPremiumTermYrs(defaultTerm)
-      }
-    } catch {
-      message.error('Could not load products — check API connection')
-    } finally {
-      setProdLoading(false)
+      map[code] = prod
     }
-  }, [form])
+    setProducts(map)
+    setProductList(list)
+    if (list.length > 0) {
+      const first = list[0].product_code
+      setMultiBaseCode(first)
+      setMultiFaceAmount(list[0].min_face ?? list[0].min_face_amount ?? 500000)
+      // Use benefit_term_yrs and premium_term_yrs if available, fall back to first term or 20
+      const benefitTerm = (list[0] as any).benefit_term_yrs ?? (list[0] as any).available_terms?.[0] ?? 20
+      const premiumTerm = (list[0] as any).premium_term_yrs ?? (list[0] as any).available_terms?.[0] ?? 20
+      setMultiBenefitTermYrs(Number(benefitTerm))
+      setMultiPremiumTermYrs(Number(premiumTerm))
+    }
+  }, [])
 
-  useEffect(() => { loadProducts() }, [loadProducts])
+  const { products: hookProducts, productMap, loading: prodLoading, error: productsError, reload: loadProducts } = useProducts({
+    activeOnly: true,
+    includeRiders: false,
+    onLoaded: onProductsLoaded,
+  })
+
+  // Keep the manual reload function for backward compatibility with buttons
+  // But we also expose loadProducts from the hook
+  useEffect(() => {
+    // Trigger initial load if needed (hook handles this automatically)
+  }, [])
 
   const invalidateEvaluation = () => {
     setResult(null)
@@ -1312,6 +1322,22 @@ export default function EvaluatePage() {
                 textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
                 Primary Benefit (Base Plan)
               </div>
+              {productsError && (
+                <div style={{
+                  background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)',
+                  borderRadius: 6, padding: '8px 12px', marginBottom: 12, color: '#f87171', fontSize: 12
+                }}>
+                  ⚠ Could not load products: {productsError}
+                  <Button size="small" type="link" style={{ marginLeft: 8, color: '#f87171' }} onClick={loadProducts}>
+                    Retry
+                  </Button>
+                </div>
+              )}
+              {prodLoading && (
+                <div style={{ color: 'var(--slate-400)', fontSize: 12, marginBottom: 12 }}>
+                  Loading products...
+                </div>
+              )}
               <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 10 }}>
                 <div>
                   <div style={{ fontSize: 11, color: 'var(--slate-400)', marginBottom: 4 }}>Product</div>

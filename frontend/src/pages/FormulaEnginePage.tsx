@@ -11,11 +11,13 @@
 // lookups (age scales, salary multiples, member-count scales, employer tables).
 // ══════════════════════════════════════════════════════════════════════════
 import { useEffect, useState } from 'react'
+import dayjs from 'dayjs'
 import {
   Table, Button, Modal, Form, Input, Select, InputNumber,
   message, Tag, Space, Tabs, Card, Typography, Popconfirm,
+  DatePicker, Switch,
 } from 'antd'
-import { PlusOutlined, ReloadOutlined, DeleteOutlined } from '@ant-design/icons'
+import { PlusOutlined, ReloadOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons'
 import { formulaAPI } from '../api/client'
 import { Titled } from '../components/ColHint'
 import {
@@ -181,7 +183,33 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
   const [expressionPreview, setExpressionPreview] = useState<any>(null)
   const [expressionLoading, setExpressionLoading] = useState(false)
   const [stepForm] = Form.useForm()
+  const [editingHeader, setEditingHeader] = useState(false)
+  const [headerData, setHeaderData] = useState({
+    formula_name: '',
+    description: '',
+    is_active: true,
+    effective_date: null as string | null,
+    expiry_date: null as string | null,
+  })
+  // Local formula state for display mode (updated after save)
+  const [formulaData, setFormulaData] = useState(formula)
   const structuralOp = Form.useWatch('operator', stepForm) || '+'
+
+  // Initialize header data when formula changes or edit mode opens
+  useEffect(() => {
+    setHeaderData({
+      formula_name: formulaData.formula_name || '',
+      description: formulaData.description || '',
+      is_active: formulaData.is_active ?? true,
+      effective_date: formulaData.effective_date ? formulaData.effective_date.split('T')[0] : null,
+      expiry_date: formulaData.expiry_date ? formulaData.expiry_date.split('T')[0] : null,
+    })
+  }, [formulaData, editingHeader])
+
+  // Sync local formulaData when prop changes (e.g., parent passes new formula)
+  useEffect(() => {
+    setFormulaData(formula)
+  }, [formula])
 
   // Load user labels for the USER_LABEL dropdown. For a product-scoped formula
   // prefer the labels its formulas already use, but fall back to the full list
@@ -196,7 +224,11 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
         setUserLabels(all)
       }
     }).catch(() => {})
-    formulaAPI.listScales().then(({ data }: any) => setScales(data || [])).catch(() => {})
+    // Only load scales once (cache in component state via localStorage fallback)
+    // Filter to PREMIUM scales only since RATE_SCALE expressions require premium rate scales
+    if (scales.length === 0) {
+      formulaAPI.listScales({ scale_type: 'PREMIUM' }).then(({ data }: any) => setScales(data || [])).catch(() => {})
+    }
   }, [formula.id])
 
   const nextSeq = (rows: any[]) =>
@@ -239,6 +271,11 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
       message.warning('Enter a formula first')
       return
     }
+    // Validate: if expression uses rate scale, a scale must be selected
+    if (expressionUsesRateScale && !expressionScaleId) {
+      message.error('Select a rate scale before converting a formula that uses RATE_SCALE')
+      return
+    }
     setExpressionLoading(true)
     setExpressionPreview(null)
     try {
@@ -256,6 +293,11 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
   const applyExpression = async () => {
     if (!expression.trim()) {
       message.warning('Enter a formula first')
+      return
+    }
+    // Validate: if expression uses rate scale, a scale must be selected
+    if (expressionUsesRateScale && !expressionScaleId) {
+      message.error('Select a rate scale before applying a formula that uses RATE_SCALE')
       return
     }
     setExpressionLoading(true)
@@ -301,8 +343,32 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
     ) },
   ]
 
+  const saveHeader = async () => {
+    // Validate required fields
+    if (!headerData.formula_name.trim()) {
+      message.error('Formula name is required')
+      return
+    }
+    // effective_date cannot be null (NOT NULL constraint in DB) - default to today if cleared
+    // expiry_date can be null (nullable in DB)
+    const payload = {
+      ...headerData,
+      effective_date: headerData.effective_date || new Date().toISOString().split('T')[0],
+      expiry_date: headerData.expiry_date || null,
+    }
+    try {
+      await formulaAPI.update(formulaData.id, payload)
+      message.success('Formula header updated')
+      setEditingHeader(false)
+      const { data } = await formulaAPI.get(formulaData.id)
+      setFormulaData(data)  // Update local state for display mode
+      onSaved?.()
+      setSteps(data.steps || [])
+    } catch (e: any) { message.error(e.message) }
+  }
+
   return (
-    <Modal open onCancel={onClose} width={720} title={`Formula · ${formula.formula_name}`} destroyOnClose
+    <Modal open onCancel={onClose} width={720} title={`Formula · ${formula.formula_name}`}
       footer={[<Button key="done" type="primary" onClick={onClose}>Done</Button>]}>
       <div style={{ marginBottom: 12 }}>
         <Space wrap>
@@ -311,6 +377,82 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
           <span style={mono}>{steps.length} steps</span>
         </Space>
       </div>
+
+      {/* Formula Header Editor */}
+      <Card size="small" title={editingHeader ? 'Edit Formula Header' : 'Formula Details'} style={{ marginBottom: 14 }}>
+        {!editingHeader ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, fontSize: 13 }}>
+            <div><strong>Name:</strong> {formulaData.formula_name}</div>
+            <div><strong>Type:</strong> {formulaData.formula_type}</div>
+            <div><strong>Product:</strong> {formulaData.product_code || 'System-wide'}</div>
+            <div><strong>Active:</strong> {formulaData.is_active ? '✓ Yes' : '✗ No'}</div>
+            <div><strong>Effective:</strong> {formulaData.effective_date ? formulaData.effective_date.split('T')[0] : 'Immediate'}</div>
+            <div><strong>Expiry:</strong> {formulaData.expiry_date ? formulaData.expiry_date.split('T')[0] : 'Never'}</div>
+            {formulaData.description && <div style={{ width: '100%' }}><strong>Description:</strong> {formulaData.description}</div>}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>Formula Name <span style={{ color: 'red' }}>*</span></label>
+              <Input
+                value={headerData.formula_name}
+                onChange={e => setHeaderData(prev => ({ ...prev, formula_name: e.target.value }))}
+                placeholder="Enter formula name"
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>Description</label>
+              <Input
+                value={headerData.description}
+                onChange={e => setHeaderData(prev => ({ ...prev, description: e.target.value }))}
+                placeholder="Optional description"
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>Active</label>
+              <Switch
+                checked={headerData.is_active}
+                onChange={checked => setHeaderData(prev => ({ ...prev, is_active: checked }))}
+                checkedChildren="Yes"
+                unCheckedChildren="No"
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>Effective Date</label>
+              <DatePicker
+                format="YYYY-MM-DD"
+                placeholder="Optional: future activation"
+                allowClear
+                value={headerData.effective_date ? dayjs(headerData.effective_date) : null}
+                onChange={(date) => setHeaderData(prev => ({ ...prev, effective_date: date ? date.format('YYYY-MM-DD') : null }))}
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>Expiry Date</label>
+              <DatePicker
+                format="YYYY-MM-DD"
+                placeholder="Optional: auto-expire"
+                allowClear
+                value={headerData.expiry_date ? dayjs(headerData.expiry_date) : null}
+                onChange={(date) => setHeaderData(prev => ({ ...prev, expiry_date: date ? date.format('YYYY-MM-DD') : null }))}
+                style={{ width: '100%' }}
+              />
+            </div>
+            <Space>
+              <Button type="primary" onClick={saveHeader}>Save</Button>
+              <Button onClick={() => setEditingHeader(false)}>Cancel</Button>
+            </Space>
+          </div>
+        )}
+        <div style={{ marginTop: 8 }}>
+          {editingHeader ? null : (
+            <Button type="text" icon={<EditOutlined />} onClick={() => setEditingHeader(true)}>Edit Header</Button>
+          )}
+        </div>
+      </Card>
 
       <Card size="small" title="Optional: enter formula directly" style={{ marginBottom: 14 }}>
         <Typography.Text type="secondary" style={{ display: 'block', fontSize: 11, marginBottom: 8 }}>
@@ -525,8 +667,15 @@ function FormulasTab({ tick }: { tick: number }) {
 
   const create = async () => {
     const v = await form.validateFields()
+    // effective_date cannot be null (NOT NULL constraint in DB) - default to today if not provided
+    // expiry_date can be null (nullable in DB)
+    const payload = {
+      ...v,
+      effective_date: v.effective_date || new Date().toISOString().split('T')[0],
+      expiry_date: v.expiry_date || null,
+    }
     try {
-      const { data } = await formulaAPI.create(v)
+      const { data } = await formulaAPI.create(payload)
       message.success('Formula created — now add steps')
       setOpen(false); form.resetFields()
       const full = await formulaAPI.get(data.id)   // open step editor immediately
@@ -578,6 +727,15 @@ function FormulasTab({ tick }: { tick: number }) {
             <Input placeholder="Leave blank for a shared system formula" />
           </Form.Item>
           <Form.Item name="description" label="Description"><Input /></Form.Item>
+          <Form.Item name="is_active" label="Active" valuePropName="checked">
+            <Switch checkedChildren="Yes" unCheckedChildren="No" />
+          </Form.Item>
+          <Form.Item name="effective_date" label="Effective Date">
+            <DatePicker format="YYYY-MM-DD" placeholder="Optional: future activation" />
+          </Form.Item>
+          <Form.Item name="expiry_date" label="Expiry Date">
+            <DatePicker format="YYYY-MM-DD" placeholder="Optional: auto-expire" />
+          </Form.Item>
         </Form>
       </Modal>
 

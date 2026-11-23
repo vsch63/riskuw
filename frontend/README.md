@@ -37,8 +37,9 @@ npm run dev
 | `/` | DashboardPage | Decision metrics, approval rate bar, recent cases |
 | `/evaluate` | **EvaluatePage** | Full intake form → live decision panel (key demo page) |
 | `/cases` | CasesPage | Searchable queue table with all decisions |
-| `/products/:code` | ProductConfigPage | Product rules, overrides, decision thresholds, **Rule Bundles (Assign tab)** |
+| `/products/:code` | ProductConfigPage | Product rules, overrides, decision thresholds, **Rule Bundles (Assign tab)**, **Versions tab (Sprint 3)** |
 | `/rules` | RuleConfigPage | Library rules, custom rules, **Bundle Manager (Assign tab → Bundles sub-tab)** |
+| `/tenant-admin` | TenantAdminPage | **Tenant self-service (Sprint 2): Branding, Users, API Keys, Audit Log** |
 
 ## API endpoints consumed
 
@@ -58,6 +59,24 @@ DELETE /bundles/{id}/rules/{rule_id}  204 (admin)
 POST /bundles/{id}/assign             → { ok, product_code, rules_assigned } (admin)
 GET  /products/{code}/rules           → ProductRuleOut[]
 POST /products/{code}/rules/assign/bulk → { rules_assigned, rules_skipped } (admin)
+
+# Tenant Self-Service (Sprint 2)
+GET  /tenant/branding                 → BrandingOut (admin)
+PUT  /tenant/branding                 → BrandingOut (admin)
+GET  /tenant/users                    → UserOut[] (admin)
+POST /tenant/users/invite             → UserOut (admin)
+PUT  /tenant/users/{id}/role          → UserOut (admin)
+DELETE /tenant/users/{id}             204 (admin)
+GET  /tenant/api-keys                 → ApiKeyOut[] (admin)
+POST /tenant/api-keys                 → ApiKeyCreateOut (admin, returns secret once)
+DELETE /tenant/api-keys/{id}          204 (admin)
+GET  /tenant/audit-log                → AuditLogEntry[] (admin)
+
+# Product Versioning (Sprint 3)
+GET  /products/{code}/versions                    → VersionOut[] (admin)
+GET  /products/{code}/versions/{version}          → VersionDetailOut (admin)
+GET  /products/{code}/versions/diff?from={v1}&to={v2} → DiffOut (admin)
+POST /products/{code}/versions/{version}/rollback → RollbackOut (admin)
 ```
 
 ## Evaluate payload (complete)

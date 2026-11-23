@@ -157,6 +157,7 @@ from routers.analytics        import router as analytics_router             # �
 from routers.icd10            import router as icd10_router                 # ← ICD10
 from routers.agent_portal     import router as agent_router                 # ← AGENT
 from routers.policy_admin     import router as policy_router                # ← POLICY
+from routers.outbox           import router as outbox_router                # ← OUTBOX ADMIN
 from routers.formula          import router as formula_router               # ← FORMULA ENGINE (system-level)
 from routers.sar_config       import router as sar_config_router            # ← SAR CONFIG
 from routers.medical_standards import router as medical_standards_router    # ← MEDICAL STANDARDS (Phase 2)
@@ -214,6 +215,7 @@ legacy_router.include_router(erasure_router)
 legacy_router.include_router(consent_router)
 legacy_router.include_router(rate_limits_router)
 legacy_router.include_router(copilot_router)
+legacy_router.include_router(analytics_router)
 legacy_router.include_router(notifications_router)
 legacy_router.include_router(workbench_router)  # already has prefix="/workbench"
 # legacy_router.include_router(feature_flags_router)  # temporarily disabled
@@ -260,6 +262,7 @@ if os.environ.get("ENVIRONMENT") == "test":
     test_legacy_router.include_router(copilot_router)
     test_legacy_router.include_router(notifications_router)
     test_legacy_router.include_router(workbench_router)
+    test_legacy_router.include_router(outbox_router)
     app.include_router(test_legacy_router)
 
 # Optional: reinsurance router (stub until V002 trigger is live)
@@ -290,10 +293,10 @@ except ImportError:
     logger.warning("routers/reinsurance.py not found — RI endpoints disabled")
 
 app.include_router(ocr_router)
-app.include_router(analytics_router)
 app.include_router(icd10_router)
 app.include_router(agent_router)
 app.include_router(policy_router)
+app.include_router(outbox_router)
 
 try:
     from routers.api_keys import router as api_keys_router

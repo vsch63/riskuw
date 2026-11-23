@@ -23,7 +23,7 @@ from typing import Any
 
 import bcrypt
 import pyotp
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, HTTPException
 from jose import jwt
 from deps import CurrentUser, AdminOnly, TokenData, get_current_user, SECRET_KEY, ALGORITHM
 from backend.config import cfg

@@ -211,8 +211,8 @@ def list_formulas(formula_type: str | None = None,
         sql = """
             SELECT id::text, formula_name, description, formula_type, product_code,
                    is_active, effective_date, expiry_date, version,
-                   (SELECT COUNT(*) FROM uw_formula_step s WHERE s.formula_id = f.id) AS step_count
-            FROM uw_formula f
+                   step_count
+            FROM uw_formula
             WHERE tenant_id = %s::uuid
         """
         params: list = [current.tenant_id]
@@ -392,16 +392,19 @@ def update_formula(formula_id: str, body: FormulaIn, current: CurrentUser = Curr
             FROM uw_formula WHERE id = %s::uuid AND tenant_id = %s::uuid
         """, (formula_id, current.tenant_id))
         before = _row(cur.fetchone())
+        # Treat empty string or None as "clear" for date fields
+        eff_date = body.effective_date if body.effective_date and body.effective_date.strip() else None
+        exp_date = body.expiry_date if body.expiry_date and body.expiry_date.strip() else None
         cur.execute("""
             UPDATE uw_formula SET
                 formula_name = %s, description = %s, formula_type = %s, product_code = %s,
-                is_active = %s, effective_date = COALESCE(%s::date, effective_date), expiry_date = %s,
+                is_active = %s, effective_date = %s, expiry_date = %s,
                 version = version + 1,
                 updated_by = %s, updated_at = now()
             WHERE id = %s::uuid AND tenant_id = %s::uuid
         """, (
             body.formula_name, body.description, body.formula_type, body.product_code,
-            body.is_active, body.effective_date, body.expiry_date,
+            body.is_active, eff_date, exp_date,
             current.username, formula_id, current.tenant_id,
         ))
         conn.commit()

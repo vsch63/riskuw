@@ -75,6 +75,8 @@ function RuleLibraryTab() {
   const [search, setSearch]     = useState('')
   const [catFilter, setCat]     = useState('All')
   const [showFilter, setShow]   = useState('All')
+  const [selectedRule, setSelectedRule] = useState<any|null>(null)
+  const [detailOpen, setDetailOpen]     = useState(false)
 
   useEffect(() => {
     api.get('/rules/library').then(r => setRules(Array.isArray(r.data) ? r.data : []))
@@ -89,10 +91,10 @@ function RuleLibraryTab() {
     const mQ  = !q || (r.rule_id||'').toLowerCase().includes(q) || (r.rule_name||'').toLowerCase().includes(q) || (r.category||'').toLowerCase().includes(q)
     const mC  = catFilter === 'All' || r.category === catFilter
     const mS  = showFilter === 'All'
-      || (showFilter === 'Hard stops'   && r.hard_stop)
-      || (showFilter === 'Debits only'  && r.debit_points > 0 && !r.hard_stop)
-      || (showFilter === 'Credits only' && r.credit_points > 0)
-      || (showFilter === 'APS required' && r.requires_aps)
+      || (showFilter === 'Hard stops'   && r.is_hard_stop)
+      || (showFilter === 'Debits only'  && r.debits > 0 && !r.is_hard_stop)
+      || (showFilter === 'Credits only' && r.credits > 0)
+      || (showFilter === 'APS required' && r.aps_required)
     return mQ && mC && mS
   })
 
@@ -100,24 +102,34 @@ function RuleLibraryTab() {
     { title:Titled('Rule ID','rule_id'),   dataIndex:'rule_id',   width:100, render:(v:string) => <span style={{ fontFamily:'var(--font-mono,monospace)', color:'#00d4aa', fontWeight:600 }}>{v}</span> },
     { title:Titled('Rule Name','rule_name'), dataIndex:'rule_name'  },
     { title:Titled('Category','category'),  dataIndex:'category',  width:140 },
-    { title:Titled('Debits','debit_points'),  dataIndex:'debit_points',  width:80  },
-    { title:Titled('Credits','credit_points'), dataIndex:'credit_points', width:80  },
+    { title:Titled('Debits','debit_points'),  dataIndex:'debits',  width:80  },
+    { title:Titled('Credits','credit_points'), dataIndex:'credits', width:80  },
     { title:Titled('Flat Extra','flat_extra'), dataIndex:'flat_extra', width:100, render:(v:number) => v ? `$${v}/K` : '—' },
-    { title:Titled('Hard Stop','hard_stop'), dataIndex:'hard_stop',  width:90,  render:(v:boolean) => v ? <Tag color="error">🔴</Tag> : '' },
-    { title:Titled('APS','requires_aps'), dataIndex:'requires_aps', width:70, render:(v:boolean) => v ? <Tag color="purple">📋</Tag> : '' },
+    { title:Titled('Hard Stop','hard_stop'), dataIndex:'is_hard_stop',  width:90,  render:(v:boolean) => v ? <Tag color="error">🔴</Tag> : '' },
+    { title:Titled('APS','requires_aps'), dataIndex:'aps_required', width:70, render:(v:boolean) => v ? <Tag color="purple">📋</Tag> : '' },
   ]
+
+  const handleRowClick = (record: any) => {
+    setSelectedRule(record)
+    setDetailOpen(true)
+  }
+
+  const detailStyle: React.CSSProperties = {
+    background: 'var(--alpha-02)', border: '1px solid var(--alpha-07)',
+    borderRadius: 10, padding: '20px 24px', marginTop: 16,
+  }
 
   return (
     <div>
       <div style={{ fontSize:13, color:'#6b7280', marginBottom:16 }}>
-        Core medical impairment rules — <strong style={{ color:'var(--slate-200)' }}>{rules.length} rules</strong> built into the engine. Read-only reference.
+        Core medical impairment rules — <strong style={{ color:'var(--slate-200)' }}>{rules.length} rules</strong> built into the engine. Read-only reference. Click a row to view details.
       </div>
 
       <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:12, marginBottom:20 }}>
         {[
           { label:'Total Rules',  value:rules.length,                           color:'#00d4aa' },
-          { label:'Hard Stops',   value:rules.filter(r=>r.hard_stop).length,    color:'#ef4444' },
-          { label:'APS Required', value:rules.filter(r=>r.requires_aps).length, color:'#c084fc' },
+          { label:'Hard Stops',   value:rules.filter(r=>r.is_hard_stop).length,    color:'#ef4444' },
+          { label:'APS Required', value:rules.filter(r=>r.aps_required).length, color:'#c084fc' },
         ].map(s => (
           <div key={s.label} style={{ background:'var(--alpha-025)', border:'1px solid var(--alpha-07)', borderRadius:10, padding:'12px 16px' }}>
             <div style={{ fontSize:20, fontWeight:700, color:s.color }}>{s.value}</div>
@@ -141,11 +153,121 @@ function RuleLibraryTab() {
       <div style={{ fontSize:12, color:'#6b7280', marginBottom:8 }}>Showing {filtered.length} of {rules.length} rules</div>
 
       {loading ? <Spin/> : (
-        <Table dataSource={filtered} columns={cols} rowKey="rule_id" size="small"
+        <Table
+          dataSource={filtered}
+          columns={cols}
+          rowKey="rule_id"
+          size="small"
           pagination={{ pageSize:20, showSizeChanger:false }}
-          locale={{ emptyText: rules.length === 0 ? 'Rule library endpoint not available — rules are active in the engine.' : 'No rules match your filters' }}/>
+          locale={{ emptyText: rules.length === 0 ? 'Rule library endpoint not available — rules are active in the engine.' : 'No rules match your filters' }}
+          onRow={(record) => ({ style: { cursor: 'pointer' }, onClick: () => handleRowClick(record) })}
+        />
+      )}
+
+      {/* Detail Modal */}
+      {detailOpen && selectedRule && (
+        <Modal
+          title={`${selectedRule.rule_id} — ${selectedRule.rule_name}`}
+          open={detailOpen}
+          onOk={() => setDetailOpen(false)}
+          onCancel={() => setDetailOpen(false)}
+          width={720}
+          footer={null}
+        >
+          <div style={detailStyle}>
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(2,1fr)', gap:16, marginBottom:16 }}>
+              <div>
+                <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', marginBottom:4 }}>Category</div>
+                <div style={{ fontWeight:600 }}>{selectedRule.category}</div>
+              </div>
+              <div>
+                <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', marginBottom:4 }}>Debit Points</div>
+                <div style={{ fontWeight:600, color:'#ef4444' }}>{selectedRule.debits}</div>
+              </div>
+              <div>
+                <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', marginBottom:4 }}>Credit Points</div>
+                <div style={{ fontWeight:600, color:'#22c55e' }}>{selectedRule.credits}</div>
+              </div>
+              <div>
+                <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', marginBottom:4 }}>Flat Extra</div>
+                <div style={{ fontWeight:600 }}>{selectedRule.flat_extra ? `$${selectedRule.flat_extra}/K` : '—'}</div>
+              </div>
+              <div>
+                <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', marginBottom:4 }}>Hard Stop</div>
+                <div style={{ fontWeight:600 }}>{selectedRule.is_hard_stop ? <Tag color="error">🔴 Yes</Tag> : <Tag color="default">No</Tag>}</div>
+              </div>
+              <div>
+                <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', marginBottom:4 }}>APS Required</div>
+                <div style={{ fontWeight:600 }}>{selectedRule.aps_required ? <Tag color="purple">📋 Yes</Tag> : <Tag color="default">No</Tag>}</div>
+              </div>
+            </div>
+
+            <Divider style={{ marginBottom:16 }} />
+
+            <div style={{ marginBottom:16 }}>
+              <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', marginBottom:8, fontWeight:600 }}>Description</div>
+              <div style={{ fontSize:13, lineHeight:1.6, color:'var(--slate-200)' }}>
+                {selectedRule.description || 'No description available.'}
+              </div>
+            </div>
+
+            <Divider style={{ marginBottom:16 }} />
+
+            <div>
+              <div style={{ fontSize:11, color:'#6b7280', textTransform:'uppercase', marginBottom:8, fontWeight:600 }}>When This Rule Triggers (Logic Summary)</div>
+              <div style={{ fontSize:12, lineHeight:1.7, color:'var(--slate-300)', background:'var(--alpha-01)', border:'1px solid var(--alpha-05)', borderRadius:8, padding:'16px' }}>
+                {getRuleLogic(selectedRule)}
+              </div>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
+  )
+}
+
+// Helper to generate human-readable logic for each built-in rule
+function getRuleLogic(rule: any): React.ReactNode {
+  const logicMap: Record<string, string> = {
+    'R001': 'Applicant age ≥ 46 AND ≤ 55',
+    'R002': 'Applicant age ≥ 56',
+    'R005': 'Tobacco status = current user (cigarettes, beedis, gutka, chewing tobacco)',
+    'R010': 'BMI ≥ 30 AND < 35 (Obese Class I)',
+    'R011': 'BMI ≥ 35 (Obese Class II+)',
+    'R015': 'Diabetes type = Type 2 (non-insulin dependent) → APS required',
+    'R016': 'Diabetes type = Type 1 (insulin dependent) → APS required',
+    'R020': 'Cardiac event (MI, CABG, stent) within last 2 years → APS required',
+    'R021': 'Cardiac event 2–5 years ago → APS required',
+    'R022': 'Cardiac event > 5 years ago with good recovery → APS required',
+    'R025': 'Systolic BP 140–159 OR Diastolic BP 90–99 (Stage 2 Hypertension)',
+    'R026': 'Systolic BP ≥ 160 OR Diastolic BP ≥ 100 (Uncontrolled) → APS required',
+    'R030': 'History of stroke or TIA → APS required',
+    'R031': 'Chronic kidney disease stage 3+ → APS required',
+    'R032': 'Depression requiring inpatient hospitalization → APS required',
+    'R033': 'Depression managed outpatient only',
+    'R034': 'Epilepsy or recurrent seizure disorder → APS required',
+    'R035': 'COPD / Emphysema → APS required',
+    'R040': 'Alcohol consumption ≥ 22 drinks/week',
+    'R045': 'Participation in hazardous hobbies/activities',
+    'R050': 'Parent/sibling with CVD before age 60',
+    'R051': 'Parent/sibling with stroke before age 65',
+    'R052': 'First-degree family history of malignant cancer',
+    'R053': 'First-degree family history of diabetes mellitus',
+    'R060': 'Major traffic violation in last 3 years',
+    'R061': 'At-fault accident in last 3 years',
+    'R062': 'Current or recent driving license suspension',
+    'R100': 'HIV positive → ABSOLUTE DECLINE (individual life products)',
+    'R101': 'Liver cirrhosis → ABSOLUTE DECLINE',
+    'R102': '2+ DUI/DWI convictions in last 5 years → ABSOLUTE DECLINE',
+    'R103': 'Occupation class D (highest hazard) → ABSOLUTE DECLINE',
+    'R104': 'Applicant age outside product eligible range → ABSOLUTE DECLINE',
+  }
+  return logicMap[rule.rule_id] || (
+    <span style={{ color:'#6b7280' }}>
+      Logic defined in engine. Rule ID: {rule.rule_id}, Category: {rule.category}.
+      {rule.is_hard_stop && ' ⚠ This is a HARD STOP rule — auto-declines the case.'}
+      {rule.aps_required && ' 📋 APS (Attending Physician Statement) required.'}
+    </span>
   )
 }
 

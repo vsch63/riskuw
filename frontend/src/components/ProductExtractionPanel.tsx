@@ -9,7 +9,7 @@ import {
   ExclamationCircleOutlined, EditOutlined, SaveOutlined,
   DeleteOutlined, EyeOutlined, DownloadOutlined,
 } from '@ant-design/icons'
-import { api } from '../api/client'
+import { api, aiApi } from '../api/client'
 import { Titled } from '../components/ColHint'
 
 const { Option } = Select
@@ -160,7 +160,8 @@ export default function ProductExtractionPanel({ onExtractionComplete }: { onExt
     formData.append('file', file)
 
     try {
-      const r = await api.post('/products/extract-from-doc', formData, {
+      // Use aiApi (3 min timeout) for extraction since Ollama cold start can take 150s+
+      const r = await aiApi.post('/products/extract-from-doc', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
       console.log('Extraction response:', r.data) // DEBUG

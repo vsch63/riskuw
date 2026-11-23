@@ -24,6 +24,8 @@ class RollbackRequest(BaseModel):
 def _get_db(current: CurrentUser):
     from backend.database import get_conn, release_conn
     conn, release = get_conn(), release_conn
+    # Ensure clean transaction state (connection may be reused from pool)
+    conn.rollback()
     # Set RLS tenant context for this connection
     with conn.cursor() as cur:
         cur.execute("SET LOCAL app.current_tenant_id = %s", (current.tenant_id,))
@@ -198,12 +200,12 @@ def rollback_version(product_code: str, version_number: int, body: RollbackReque
         # Update uw_scales
         _upsert_uw_scales(cur, current.tenant_id, product_code, target_snapshot.get("uw_scales", []), current.username)
 
-        conn.commit()
-
-        # Create new version from rollback
+        # Create new version from rollback (uses same connection/transaction)
         from backend.services.product_snapshot import create_product_snapshot
         new_version = create_product_snapshot(conn, current.tenant_id, product_code, current.username,
                                                f"Rollback to version {version_number}: {body.reason}")
+
+        conn.commit()
 
         cur.close()
         return {

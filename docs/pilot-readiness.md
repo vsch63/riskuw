@@ -81,6 +81,9 @@ Expand this with a full synthetic proposal/policy/letter/delivery fixture before
 | SSO | Existing code retained; new token issuance uses current account state | Full LDAP/OIDC provider/MFA/tenant lifecycle regression suite |
 | OCR / AI | Authentication required; no document or external AI call made | Synthetic document field fidelity and model/provider governance review |
 | Reinsurance | Selected case/cession tenancy guards tested | Treaty ownership, automated trigger, slip and decision workflow validation |
+| **Loki / Tempo (Sprint 1)** | Single-binary Loki + Tempo in docker-compose; structured JSON logs; OTLP traces; Grafana datasources provisioned | Retention policies validated; trace-to-logs correlation verified; 30d/7d retention tested |
+| **Tenant Self-Service (Sprint 2)** | Admin panel: branding, users, API keys, audit log; CSS variable white-label injection | Cross-tenant isolation verified; branding applies to UI + emails; API key auth integrated with JWT flow |
+| **Product Versioning (Sprint 3)** | Snapshots on create/update; diff UI (full product graph); rollback creates new version; audit trail; GC keeps last 100 | Full version history replay; diff accuracy across all child tables; rollback idempotency; GC cron verified |
 
 ## Measurement plan
 

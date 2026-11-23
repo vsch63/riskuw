@@ -10,7 +10,8 @@ live in `docs/slos.md`; backup/restore alerting in `docs/backup-restore.md`.
 
 ```text
 FastAPI ──┬─ /metrics  (prometheus client, port 8001) ──▶ Prometheus (:9091) ──▶ Grafana (:3004) ─ rules → webhook/Sentry
-          ├─ OTLP/HTTP trace export ──▶ any OTLP collector (Tempo/Jaeger/Honeycomb)
+          ├─ OTLP/HTTP trace export ──▶ Tempo (:4318) ──▶ Grafana (:3004)
+          ├─ Loki log aggregation ──▶ Loki (:3100) ──▶ Grafana (:3004)
           └─ structlog JSON (stdout ← traced via Docker) ──▶ logs driver
 
 Sentry ── captures unhandled 500s + structured traces (opt-in via SENTRY_DSN)
@@ -20,12 +21,15 @@ Sentry ── captures unhandled 500s + structured traces (opt-in via SENTRY_DSN
 | ------- | --------------------- | ----------- | ----------------- |
 | Metrics | Prometheus            | 9091 → 9090 | `prometheus` container |
 | Alerting| Grafana               | 3004 → 3000 | `grafana` container (provisioned) |
-| Traces  | user's OTLP endpoint  | —           | `backend/services/telemetry.py` |
-| Logs    | container stdout      | —           | structlog JSON renderer |
+| Traces  | Tempo (OTLP HTTP)     | 4318        | `backend/services/telemetry.py` |
+| Traces  | Tempo (OTLP gRPC)     | 4319        | `backend/services/telemetry.py` |
+| Traces  | Tempo (HTTP query)    | 3200        | `grafana` datasource |
+| Logs    | Loki                  | 3100        | `promtail` → Loki |
+| Logs    | Promtail (metrics)    | 9095        | `promtail` container |
 | Errors  | Sentry (optional)     | —           | `sentry_sdk` + global exception handler |
 
 > Ports purposely avoid the host's DNB stack: Prometheus is **9091** (DNB owns
-> 9090), Grafana is **3004** (DNB owns 3000/3001).
+> 9090), Grafana is **3004** (DNB owns 3000/3001). Loki uses **3100**, Tempo OTLP HTTP uses **4318**, Tempo OTLP gRPC uses **4319**, Tempo HTTP query uses **3200**, Promtail metrics uses **9095**.
 
 ---
 
@@ -58,7 +62,59 @@ sum(rate(http_requests_total{status=~"5.."}[5m]))
 
 ---
 
-## 3. Traces (OpenTelemetry)
+## 3. Loki Log Aggregation (Sprint 1)
+
+**Deployment:** `loki` and `promtail` services in `docker-compose.yml`
+- Loki: single binary, boltdb-shipper + filesystem (dev), S3 (prod)
+- Promtail: tails `/var/log/containers/*.json` + FastAPI structured logs
+- Retention: 30 days dev, 1 year prod (configurable)
+
+**Grafana Datasource:** Provisioned via `monitoring/grafana/provisioning/datasources/loki.yml`
+- UID: `loki`
+- Default: true (for logs)
+
+**Log Labels (structured):**
+```json
+{
+  "service": "riskuw-api",
+  "tenant_id": "uuid",
+  "trace_id": "hex",
+  "span_id": "hex",
+  "level": "info|warn|error",
+  "logger": "uw_platform|job_queue|product_extraction"
+}
+```
+
+**Query examples in Grafana Explore (LogQL):**
+```logql
+# All error logs
+{service="riskuw-api", level="error"}
+
+# Logs for a specific tenant
+{service="riskuw-api", tenant_id="<tenant-uuid>"}
+
+# Logs correlated to a trace
+{service="riskuw-api", trace_id="<trace-hex>"}
+```
+
+---
+
+## 4. Tempo Distributed Tracing (Sprint 1)
+
+**Deployment:** `tempo` service in `docker-compose.yml`
+- Tempo: single binary, local blocks + filesystem (dev), S3/GCS (prod)
+- OTLP HTTP endpoint: `http://tempo:4318/v1/traces`
+- Retention: 7 days dev, 90 days prod
+
+**Grafana Datasource:** Provisioned via `monitoring/grafana/provisioning/datasources/tempo.yml`
+- UID: `tempo`
+- Trace to logs correlation: enabled
+
+**Instrumentation:** Already in `backend/services/telemetry.py` — just needs `OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318/v1/traces`
+
+---
+
+## 5. Traces (OpenTelemetry)
 
 `backend/services/telemetry.py.setup_tracing()`:
 - `TracerProvider` with `ParentBased(TraceIdRatioBased(OTEL_SAMPLING_RATE))`,
@@ -80,7 +136,7 @@ OTEL_SAMPLING_RATE=1.0        # 0.1 = 10% head sampling
 
 ---
 
-## 4. Logs (structlog JSON)
+## 6. Logs (structlog JSON)
 
 `backend/services/logging.py` configures structlog:
 - JSON renderer in production (`LOG_FORMAT=json`), pretty console in dev,
@@ -99,7 +155,7 @@ docker compose logs --tail=200 worker
 
 ---
 
-## 5. Errors (Sentry, optional)
+## 7. Errors (Sentry, optional)
 
 If `SENTRY_DSN` is set, the global exception handler calls
 `sentry_sdk.capture_exception()` for unhandled 500s, and structlog events are
@@ -114,7 +170,7 @@ SENTRY_TRACES_SAMPLE_RATE=0.1
 
 ---
 
-## 6. Alerting rules (Grafana)
+## 8. Alerting rules (Grafana)
 
 Rules are *provisioned* — read definitions at
 `monitoring/grafana/provisioning/alerting/`:
@@ -134,7 +190,7 @@ Full chapter — SLOs, budgets, response playbooks: `docs/slos.md`.
 
 ---
 
-## 7. Verify it's live
+## 9. Verify it's live
 
 ```bash
 # metrics exposed
@@ -145,7 +201,13 @@ curl -s 'http://127.0.0.1:9091/api/v1/targets' | jq '.data.activeTargets[0].scra
 
 # grafana healthy
 curl -I http://127.0.0.1:3004
+
+# loki healthy
+curl -s http://127.0.0.1:3100/ready
+
+# tempo healthy
+curl -s http://127.0.0.1:4318/ready
 ```
 
 Or open Grafana (`https://riskuw.online/grafana` or `:3004`), dashboards →
-`RiskUW`, Explore → Prometheus, Federate the four alert frames.
+`RiskUW`, Explore → Prometheus/Loki/Tempo, Federate the alert frames.

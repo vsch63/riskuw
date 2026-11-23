@@ -36,9 +36,9 @@ class ModelGateway:
         self.logger = logging.getLogger("model_gateway")
         ollama_host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
         self.ollama_url = f"{ollama_host}/api/generate"
-        # Reduced timeout to fail fast when Ollama is unavailable
-        # Fallback template will be used instead
-        self.timeout = 5  # 5 seconds - fail fast to fallback
+        # Timeout for Ollama calls - summary/explain prompts are large and need more time
+        # OLLAMA_KEEP_ALIVE=-1 keeps model loaded, but first request after idle can take 10-15s
+        self.timeout = 30  # 30 seconds - allow time for model inference
 
     async def complete(
         self,

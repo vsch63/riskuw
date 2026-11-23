@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react'
-import { Table, Button, Tag, Modal, Form, Input, Spin, Divider, message } from 'antd'
-import { ClockCircleOutlined, UserOutlined, EditOutlined, UndoOutlined, EyeOutlined } from '@ant-design/icons'
+import { Table, Button, Tag, Modal, Spin, Divider, message } from 'antd'
+import { ClockCircleOutlined, UserOutlined, UndoOutlined, EyeOutlined } from '@ant-design/icons'
 import { api } from '../api/client'
-
-const { TextArea } = Input
+import { ProductVersionDiff } from './ProductVersionDiff'
+import { RollbackConfirmModal } from './RollbackConfirmModal'
 
 interface Version {
   id: string
@@ -30,10 +30,6 @@ interface DiffResponse {
   total_changes: number
 }
 
-interface RollbackRequest {
-  reason: string
-}
-
 interface ProductVersionListProps {
   productCode: string
   onVersionCreated?: () => void
@@ -48,7 +44,6 @@ export function ProductVersionList({ productCode, onVersionCreated }: ProductVer
   const [diffData, setDiffData] = useState<DiffResponse | null>(null)
   const [diffLoading, setDiffLoading] = useState(false)
   const [rollbackLoading, setRollbackLoading] = useState(false)
-  const [form] = Form.useForm()
 
   const loadVersions = async () => {
     setLoading(true)
@@ -106,15 +101,14 @@ export function ProductVersionList({ productCode, onVersionCreated }: ProductVer
 
   const handleRollback = (version: Version) => {
     setSelectedVersion(version)
-    form.resetFields()
     setRollbackModalVisible(true)
   }
 
-  const handleRollbackConfirm = async (values: RollbackRequest) => {
+  const handleRollbackConfirm = async (reason: string) => {
     if (!selectedVersion) return
     setRollbackLoading(true)
     try {
-      await api.post(`/products/${productCode}/versions/${selectedVersion.version_number}/rollback`, values)
+      await api.post(`/products/${productCode}/versions/${selectedVersion.version_number}/rollback`, { reason })
       message.success(`Product rolled back to version ${selectedVersion.version_number}`)
       setRollbackModalVisible(false)
       loadVersions()
@@ -239,100 +233,18 @@ export function ProductVersionList({ productCode, onVersionCreated }: ProductVer
         footer={null}
         destroyOnHidden
       >
-        {diffLoading ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
-            <Spin size="large" />
-          </div>
-        ) : diffData && diffData.changes.length === 0 ? (
-          <div style={{ padding: '20px', textAlign: 'center', color: '#6b7280' }}>
-            No changes between these versions.
-          </div>
-        ) : diffData && (
-          <div style={{ maxHeight: '60vh', overflow: 'auto', padding: '0 8px' }}>
-            <Table
-              dataSource={diffData.changes}
-              columns={[
-                {
-                  title: 'Field',
-                  dataIndex: 'field',
-                  width: 300,
-                  render: (v: string) => <span style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 12 }}>{v}</span>,
-                },
-                {
-                  title: 'Old Value',
-                  dataIndex: 'old_value',
-                  render: (v: any, record: DiffChange) => {
-                    if (record.change_type === 'added') return <span style={{ color: '#6b7280' }}>—</span>
-                    return <span style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 12, color: '#ef4444' }}>{JSON.stringify(v)}</span>
-                  },
-                },
-                {
-                  title: 'New Value',
-                  dataIndex: 'new_value',
-                  render: (v: any, record: DiffChange) => {
-                    if (record.change_type === 'removed') return <span style={{ color: '#6b7280' }}>—</span>
-                    return <span style={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 12, color: '#22c55e' }}>{JSON.stringify(v)}</span>
-                  },
-                },
-                {
-                  title: 'Change',
-                  dataIndex: 'change_type',
-                  width: 100,
-                  render: (v: string) => {
-                    const colors = { added: '#22c55e', removed: '#ef4444', changed: '#fbbf24' }
-                    return <Tag color={colors[v as keyof typeof colors] || 'default'} style={{ fontSize: 11 }}>{v}</Tag>
-                  },
-                },
-              ]}
-              rowKey={(_, i) => i}
-              size="small"
-              pagination={false}
-              bordered
-            />
-            <Divider style={{ margin: '16px 0' }} />
-            <div style={{ fontSize: 12, color: '#6b7280' }}>
-              Total changes: <strong>{diffData.total_changes}</strong>
-            </div>
-          </div>
-        )}
+        <ProductVersionDiff diffData={diffData} loading={diffLoading} />
       </Modal>
 
       {/* Rollback Confirm Modal */}
-      <Modal
-        title={`Rollback to version ${selectedVersion?.version_number}`}
+      <RollbackConfirmModal
         open={rollbackModalVisible}
         onCancel={() => { setRollbackModalVisible(false); setSelectedVersion(null) }}
-        width={500}
-        destroyOnHidden
-        footer={null}
-      >
-        <Form form={form} layout="vertical" onFinish={handleRollbackConfirm}>
-          <div style={{ padding: '0 8px' }}>
-            <div style={{ fontSize: 13, color: '#6b7280', marginBottom: 16 }}>
-              This will restore the product configuration from version <strong>v{selectedVersion?.version_number}</strong>
-              and create a new version with the restored settings. The current configuration will be preserved in version history.
-            </div>
-
-            <Form.Item
-              name="reason"
-              label="Reason for rollback *"
-              rules={[{ required: true, message: 'Please provide a reason for the rollback' }]}
-            >
-              <TextArea
-                rows={3}
-                placeholder="e.g. Reverting threshold changes from v3 due to adverse experience"
-              />
-            </Form.Item>
-
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 24 }}>
-              <Button onClick={() => { setRollbackModalVisible(false); setSelectedVersion(null) }}>Cancel</Button>
-              <Button type="primary" danger loading={rollbackLoading} htmlType="submit">
-                Confirm Rollback
-              </Button>
-            </div>
-          </div>
-        </Form>
-      </Modal>
+        onConfirm={handleRollbackConfirm}
+        loading={rollbackLoading}
+        selectedVersion={selectedVersion}
+        diffData={diffData}
+      />
     </div>
   )
 }

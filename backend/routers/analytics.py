@@ -12,10 +12,10 @@ from deps import CurrentUser
 router = APIRouter(tags=["analytics"])
 
 # Analytics is read-only. Internal read-only users can view it, while agent and
-# broker users remain excluded from platform-wide underwriting analytics.
+# broker users (api_client role) remain excluded from platform-wide underwriting analytics.
 ANALYTICS_ROLES = {
     "underwriter", "senior_underwriter", "admin", "super_admin",
-    "readonly", "viewer", "api_client",
+    "readonly", "viewer",
 }
 
 

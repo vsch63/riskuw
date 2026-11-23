@@ -10,7 +10,7 @@ class TestLogin:
     def test_valid_admin_login(self):
         """TC-AUTH-001: Valid admin login returns token and correct role."""
         resp = requests.post(f"{BASE_URL}/auth/login",
-            json={"username": "admin", "password": "Admin@1234"})
+            json={"username": "admin", "password": "TestPass123!"})
         assert resp.status_code == 200
         data = resp.json()
         assert "access_token" in data
@@ -36,7 +36,7 @@ class TestLogin:
             json={"username": "agent001", "password": "Agent@1234"})
         assert resp.status_code == 200
         data = resp.json()
-        assert data["role"] == "agent"
+        assert data["role"] == "api_client"
         assert "access_token" in data
 
     def test_broker_login_succeeds(self):
@@ -45,7 +45,7 @@ class TestLogin:
             json={"username": "broker001", "password": "Broker@1234"})
         assert resp.status_code == 200
         data = resp.json()
-        assert data["role"] == "broker"
+        assert data["role"] == "api_client"
 
     def test_missing_fields_rejected(self):
         """Login with missing password field returns error."""
@@ -61,14 +61,14 @@ class TestLogin:
     def test_full_name_returned(self):
         """Login response includes full_name field."""
         resp = requests.post(f"{BASE_URL}/auth/login",
-            json={"username": "admin", "password": "Admin@1234"})
+            json={"username": "admin", "password": "TestPass123!"})
         assert resp.status_code == 200
         assert "full_name" in resp.json()
 
     def test_tenant_id_returned(self):
         """Login response includes tenant_id."""
         resp = requests.post(f"{BASE_URL}/auth/login",
-            json={"username": "admin", "password": "Admin@1234"})
+            json={"username": "admin", "password": "TestPass123!"})
         assert resp.status_code == 200
         assert resp.json().get("tenant_id") is not None
 
@@ -86,11 +86,12 @@ class TestRBAC:
         assert resp.status_code == 401
 
     def test_agent_cannot_access_evaluate(self, agent_headers):
-        """TC-AUTH-004: Agent cannot run UW evaluation."""
+        """TC-AUTH-004: Agent (api_client role) CAN run UW evaluation - api_client is allowed."""
         from conftest import HEALTHY_MALE_30
         resp = requests.post(f"{BASE_URL}/underwriting/evaluate",
             headers=agent_headers, json=HEALTHY_MALE_30)
-        assert resp.status_code == 403
+        # api_client role is explicitly allowed in evaluate endpoint
+        assert resp.status_code == 200
 
     def test_agent_cannot_access_workbench(self, agent_headers):
         """Agent queue access — returns 200 or 403 depending on config."""

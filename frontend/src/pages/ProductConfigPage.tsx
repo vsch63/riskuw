@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useProducts } from '../hooks/useProducts'
 import {
   Table, Tag, Button, Select, Spin, Switch, InputNumber,
   message, Form, Input, Popconfirm, Tabs,
@@ -7,7 +8,7 @@ import {
   ReloadOutlined, SettingOutlined, SaveOutlined, PlusOutlined,
   EditOutlined, DeleteOutlined, SearchOutlined, FileTextOutlined,
 } from '@ant-design/icons'
-import { api } from '../api/client'
+import { productsAPI } from '../api/client'
 import { Titled } from '../components/ColHint'
 import PremiumFormulaTab from './PremiumFormulaTab'
 import ProductExtractionPanel from '../components/ProductExtractionPanel'
@@ -1040,25 +1041,23 @@ function AddProductTab({ onCreated }: { onCreated: () => void }) {
 // PAGE SHELL
 // ══════════════════════════════════════════════════════════════════════════════
 export default function ProductConfigPage() {
-  const [products, setProducts] = useState<Product[]>([])
+  const { products, productMap, loading, reload } = useProducts({
+    // Product Config shows ALL products (active + inactive, including riders)
+    // so admins can configure any product
+    activeOnly: false,
+    includeRiders: true,
+  })
   const [selected, setSelected] = useState('')
-  const [loading, setLoading]   = useState(true)
   const [activeTab, setTab]     = useState('rules')
 
-  const loadProducts = async () => {
-    setLoading(true)
-    try {
-      const r = await api.get('/products')
-      const list = Array.isArray(r.data) ? r.data : []
-      setProducts(list)
-      if (list.length > 0 && !selected) setSelected(list[0].product_code)
-    } catch { message.error('Failed to load products') }
-    finally { setLoading(false) }
-  }
+  // Auto-select first product on load
+  useEffect(() => {
+    if (products.length > 0 && !selected) {
+      setSelected(products[0].product_code)
+    }
+  }, [products, selected])
 
-  useEffect(() => { loadProducts() }, [])
-
-  const prod = products.find(p => p.product_code === selected)
+  const prod = productMap[selected] || products.find(p => p.product_code === selected)
 
   const tabs = [
     {
@@ -1089,22 +1088,22 @@ export default function ProductConfigPage() {
     {
       key: 'versions',
       label: '📦 Versions',
-      children: selected ? <ProductVersionList productCode={selected} onVersionCreated={loadProducts} /> : null,
+      children: selected ? <ProductVersionList productCode={selected} onVersionCreated={reload} /> : null,
     },
     {
       key: 'edit',
       label: <span><EditOutlined/> Edit Product</span>,
-      children: selected ? <EditProductTab code={selected} onSaved={loadProducts}/> : null,
+      children: selected ? <EditProductTab code={selected} onSaved={reload}/> : null,
     },
     {
       key: 'ai-extract',
       label: <span><FileTextOutlined style={{ marginRight: 6 }} /> AI Extract</span>,
-      children: selected ? <ProductExtractionPanel onExtractionComplete={loadProducts} /> : null,
+      children: selected ? <ProductExtractionPanel onExtractionComplete={reload} /> : null,
     },
     {
       key: 'add',
       label: <span><PlusOutlined/> Add Product</span>,
-      children: <AddProductTab onCreated={() => { loadProducts(); setTab('rules') }}/>,
+      children: <AddProductTab onCreated={() => { reload(); setTab('rules') }}/>,
     },
   ]
 
@@ -1122,7 +1121,7 @@ export default function ProductConfigPage() {
       <ProductSelector
         products={products} selected={selected}
         onSelect={code => { setSelected(code); setTab('rules') }}
-        loading={loading} onRefresh={loadProducts}
+        loading={loading} onRefresh={reload}
       />
 
       {!selected && !loading ? (

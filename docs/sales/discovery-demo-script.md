@@ -108,7 +108,21 @@ aggregation escalation and the records requiring review.
 Assign a case, record requirement/override reasons, display the case identity
 and audit trail, then show the downstream handoff boundary if included.
 
-### 8. Close — 2 minutes
+### 8. Show tenant self-service & white-label — 3 minutes (Sprint 2)
+
+Open the Tenant Admin panel. Show branding (logo, colors, favicon), user
+invite/role change, API key create/revoke, and audit log viewer. Demonstrate
+white-label: CSS variables inject brand colors/logo into the running app
+instantly — no rebuild needed.
+
+### 9. Show product versioning — 3 minutes (Sprint 3)
+
+Open a product's Versions tab. Show version history (v1 → v2 → v3), click
+Diff to see field-level changes across all related tables (rules, thresholds,
+formulas, build table, uw_scales). Click Rollback on v1 → confirm reason →
+new v4 created with v1's config. Show audit trail with actor, timestamp, reason.
+
+### 10. Close — 2 minutes
 
 Ask: “Which of these cases resembles your operation?” Then agree one product,
 one input path, one baseline and a technical scoping date.

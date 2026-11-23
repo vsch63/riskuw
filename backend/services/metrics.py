@@ -5,29 +5,58 @@ Centralized metric definitions for product extraction, job queue, and business K
 """
 from __future__ import annotations
 
-from prometheus_client import Counter, Histogram, Gauge
+from prometheus_client import Counter, Histogram, Gauge, REGISTRY
+from prometheus_client.metrics import MetricWrapperBase
+
+# ─── Helper to avoid duplicate registration ────────────────────────────────────
+
+def _create_metric(metric_class, name, *args, **kwargs):
+    """Create a metric, returning existing one if already registered.
+
+    Note: prometheus_client Counter/Histogram create multiple time series
+    (e.g., _total, _created, _sum, _count, _bucket). We need to check for any of these.
+    """
+    # Check if metric already exists in registry (including suffixes)
+    # Also check if any metric name starts with our base name + separator
+    for collector in REGISTRY._collector_to_names:
+        for metric_name in REGISTRY._collector_to_names[collector]:
+            if metric_name == name or metric_name.startswith(name + '_'):
+                return collector
+    try:
+        return metric_class(name, *args, **kwargs)
+    except ValueError:
+        # Metric already exists, find and return it
+        for collector in REGISTRY._collector_to_names:
+            for metric_name in REGISTRY._collector_to_names[collector]:
+                if metric_name == name or metric_name.startswith(name + '_'):
+                    return collector
+        raise
 
 # ─── Product Extraction Metrics ────────────────────────────────────────────────
 
-product_extractions_total = Counter(
+product_extractions_total = _create_metric(
+    Counter,
     "product_extractions_total",
     "Total number of product extraction attempts",
     ["status"],  # success, error
 )
 
-product_extraction_duration_seconds = Histogram(
+product_extraction_duration_seconds = _create_metric(
+    Histogram,
     "product_extraction_duration_seconds",
     "Time spent extracting product configuration from documents",
     buckets=[1, 2, 5, 10, 30, 60, 120, 300],
 )
 
-product_extraction_field_confidence = Gauge(
+product_extraction_field_confidence = _create_metric(
+    Gauge,
     "product_extraction_field_confidence",
     "Confidence score for each extracted field (0.0-1.0)",
     ["field"],
 )
 
-product_drafts_by_status = Gauge(
+product_drafts_by_status = _create_metric(
+    Gauge,
     "product_drafts_by_status",
     "Number of product drafts by status",
     ["status"],  # pending_review, approved, rejected, archived
@@ -35,30 +64,35 @@ product_drafts_by_status = Gauge(
 
 # ─── Job Queue Metrics ─────────────────────────────────────────────────────────
 
-job_queue_jobs_processed_total = Counter(
+job_queue_jobs_processed_total = _create_metric(
+    Counter,
     "job_queue_jobs_processed_total",
     "Total number of jobs processed by the worker",
     ["job_type", "status"],  # status: success, failed
 )
 
-job_queue_job_duration_seconds = Histogram(
+job_queue_job_duration_seconds = _create_metric(
+    Histogram,
     "job_queue_job_duration_seconds",
     "Time spent processing each job",
     ["job_type"],
     buckets=[0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300],
 )
 
-job_queue_pending_jobs = Gauge(
+job_queue_pending_jobs = _create_metric(
+    Gauge,
     "job_queue_pending_jobs",
     "Number of jobs pending in the queue",
 )
 
-job_queue_processing_jobs = Gauge(
+job_queue_processing_jobs = _create_metric(
+    Gauge,
     "job_queue_processing_jobs",
     "Number of jobs currently being processed",
 )
 
-job_queue_worker_last_heartbeat_timestamp = Gauge(
+job_queue_worker_last_heartbeat_timestamp = _create_metric(
+    Gauge,
     "job_queue_worker_last_heartbeat_timestamp",
     "Unix timestamp of last heartbeat from each worker",
     ["worker_id"],
@@ -66,24 +100,28 @@ job_queue_worker_last_heartbeat_timestamp = Gauge(
 
 # ─── Business KPIs ─────────────────────────────────────────────────────────────
 
-products_total = Gauge(
+products_total = _create_metric(
+    Gauge,
     "products_total",
     "Total number of active products",
 )
 
-products_by_type = Gauge(
+products_by_type = _create_metric(
+    Gauge,
     "products_by_type",
     "Number of products by type",
     ["product_type"],
 )
 
-uw_evaluations_total = Counter(
+uw_evaluations_total = _create_metric(
+    Counter,
     "uw_evaluations_total",
     "Total number of underwriting evaluations",
     ["decision"],  # auto_approve, refer, auto_decline
 )
 
-uw_evaluation_duration_seconds = Histogram(
+uw_evaluation_duration_seconds = _create_metric(
+    Histogram,
     "uw_evaluation_duration_seconds",
     "Time spent evaluating underwriting applications",
     buckets=[0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5],

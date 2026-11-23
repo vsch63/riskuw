@@ -247,22 +247,42 @@ def get_product_benefit_formula(code: str, current: CurrentUser):
 # ── Products ───────────────────────────────────────────────────────────────────
 
 @router.get("")
-def list_products(current: CurrentUser):
+def list_products(current: CurrentUser, exclude_test: bool = False):
     conn, release = _get_db()
     try:
         cur = conn.cursor()
-        cur.execute("""
+        # Build query with optional test product exclusion
+        base_query = """
             SELECT product_code, product_name, product_type, category,
                    uw_method, min_age, max_age, min_face_amount, max_face_amount,
                    is_active, is_guaranteed_issue, is_group_product,
                    stp_threshold, refer_threshold, decline_threshold,
-                   available_terms, exam_required, non_medical_limit,
+                   available_terms, benefit_term_yrs, premium_term_yrs,
+                   benefit_terms, premium_terms,
+                   exam_required, non_medical_limit,
                    reinsurance_threshold, max_issue_age,
                    effective_date, expire_date, description, uw_notes, created_at
             FROM products
             WHERE tenant_id = %s::uuid
-            ORDER BY product_code
-        """, (current.tenant_id,))
+        """
+        params = [current.tenant_id]
+
+        if exclude_test:
+            base_query += """ AND product_code NOT ILIKE 'FLOW-TEST-%%'
+                AND product_code NOT ILIKE 'GC-TEST-%%'
+                AND product_code NOT ILIKE 'GC-REF-%%'
+                AND product_code NOT ILIKE 'GC-TENANT-%%'
+                AND product_code NOT ILIKE 'TEST-%%'
+                AND product_code NOT ILIKE 'FRONTEND-TEST-%%'
+                AND product_code NOT ILIKE 'MANUAL-TEST-%%'
+                AND product_code NOT ILIKE 'EXTRACTED-%%'
+                AND product_code NOT ILIKE 'FRONTEND-TEST%%'
+                AND product_code NOT ILIKE 'MANUAL-TEST%%'"""
+
+        base_query += " ORDER BY product_code"
+
+        # Pass params as list for RealDictCursor compatibility
+        cur.execute(base_query, params)
         rows = cur.fetchall()
         cur.close()
         result = []

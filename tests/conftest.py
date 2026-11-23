@@ -21,7 +21,7 @@ def get_token(username: str, password: str) -> str:
 
 @pytest.fixture(scope="session")
 def admin_token():
-    return get_token("admin", "Admin@1234")
+    return get_token("admin", "TestPass123!")
 
 @pytest.fixture(scope="session")
 def underwriter_token():

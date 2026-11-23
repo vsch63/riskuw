@@ -19,7 +19,8 @@ import {
 import dayjs from 'dayjs'
 import { PlusOutlined, ReloadOutlined, MinusCircleOutlined } from '@ant-design/icons'
 import { Titled } from '../components/ColHint'
-import { sarConfigAPI, productsAPI } from '../api/client'
+import { sarConfigAPI } from '../api/client'
+import { useProducts } from '../hooks/useProducts'
 
 const { Option } = Select
 
@@ -363,14 +364,13 @@ function ExposureGroupsTab({ notify }: { notify: () => void }) {
 // NULL means the rule applies to ALL products / ALL exposure groups.
 const ANY = '__ANY__'
 
-function AggregationTab({ notify }: { notify: () => void }) {
+function AggregationTab({ notify, products, productsLoading }: { notify: () => void; products: any[]; productsLoading: boolean }) {
   const [rows, setRows] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<any>(null)
   const [riskGroups, setRiskGroups] = useState<any[]>([])
   const [exposureOptions, setExposureOptions] = useState<any[]>([])
-  const [productOptions, setProductOptions] = useState<any[]>([])
   const [form] = Form.useForm()
 
   const load = async () => {
@@ -380,20 +380,24 @@ function AggregationTab({ notify }: { notify: () => void }) {
   }
 
   // Dropdown sources: risk groups + exposure groups (Risk Groups/Exposure
-  // Groups tabs) and active products (Product Config) — no free-text typos.
+  // Groups tabs) and active products (shared hook) — no free-text typos.
   const loadDropdowns = async () => {
     try {
-      const [rg, eg, pr] = await Promise.all([
+      const [rg, eg] = await Promise.all([
         sarConfigAPI.listRiskGroups(),
         sarConfigAPI.listExposureGroups(),
-        productsAPI.list(),
       ])
       setRiskGroups((rg.data || []).filter((g: any) => g.is_active))
       setExposureOptions((eg.data || []).filter((e: any) => e.is_active))
-      setProductOptions((pr.data || []).filter((p: any) => p.is_active))
     } catch (e: any) { message.error(e.message) }
   }
   useEffect(() => { load(); loadDropdowns() }, [])
+
+  // Build product options from shared products
+  const productOptions = products.map((p) => ({
+    value: p.product_code,
+    label: `${p.product_code} · ${p.product_name ?? ''}`,
+  }))
 
   const openModal = (r?: any) => {
     setEditing(r || null)
@@ -490,13 +494,12 @@ function AggregationTab({ notify }: { notify: () => void }) {
 }
 
 // ─────────────────────────── FCL Config ──────────────────────────
-function FclTab({ notify }: { notify: () => void }) {
+function FclTab({ notify, products, productsLoading }: { notify: () => void; products: any[]; productsLoading: boolean }) {
   const [rows, setRows] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<any>(null)
   const [exposureOptions, setExposureOptions] = useState<any[]>([])
-  const [productOptions, setProductOptions] = useState<any[]>([])
   const [form] = Form.useForm()
 
   const load = async () => {
@@ -505,15 +508,20 @@ function FclTab({ notify }: { notify: () => void }) {
     catch (e: any) { message.error(e.message) } finally { setLoading(false) }
   }
 
-  // Dropdown sources: active products (Product Config) + exposure groups.
+  // Dropdown sources: active products (shared hook) + exposure groups.
   const loadDropdowns = async () => {
     try {
-      const [eg, pr] = await Promise.all([sarConfigAPI.listExposureGroups(), productsAPI.list()])
+      const eg = await sarConfigAPI.listExposureGroups()
       setExposureOptions((eg.data || []).filter((e: any) => e.is_active))
-      setProductOptions((pr.data || []).filter((p: any) => p.is_active))
     } catch (e: any) { message.error(e.message) }
   }
   useEffect(() => { load(); loadDropdowns() }, [])
+
+  // Build product options from shared products
+  const productOptions = products.map((p) => ({
+    value: p.product_code,
+    label: `${p.product_code} · ${p.product_name ?? ''}`,
+  }))
 
   const openModal = (r?: any) => {
     setEditing(r || null)
@@ -643,12 +651,11 @@ function FclTab({ notify }: { notify: () => void }) {
 }
 
 // ─────────────────────────── NML Config ──────────────────────────
-function NmlTab({ notify }: { notify: () => void }) {
+function NmlTab({ notify, products, productsLoading }: { notify: () => void; products: any[]; productsLoading: boolean }) {
   const [rows, setRows] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<any>(null)
-  const [productOptions, setProductOptions] = useState<any[]>([])
   const [form] = Form.useForm()
 
   const load = async () => {
@@ -656,15 +663,13 @@ function NmlTab({ notify }: { notify: () => void }) {
     try { const { data } = await sarConfigAPI.listNml(); setRows(data || []) }
     catch (e: any) { message.error(e.message) } finally { setLoading(false) }
   }
+  useEffect(() => { load() }, [])
 
-  // Dropdown source: active products (Product Config) — no free-text typos.
-  const loadProducts = async () => {
-    try {
-      const pr = await productsAPI.list()
-      setProductOptions((pr.data || []).filter((p: any) => p.is_active))
-    } catch (e: any) { message.error(e.message) }
-  }
-  useEffect(() => { load(); loadProducts() }, [])
+  // Build product options from shared products
+  const productOptions = products.map((p) => ({
+    value: p.product_code,
+    label: `${p.product_code} · ${p.product_name ?? ''}`,
+  }))
 
   const openModal = (r?: any) => {
     setEditing(r || null)
@@ -791,6 +796,13 @@ function NmlTab({ notify }: { notify: () => void }) {
 // ─────────────────────────── Page ────────────────────────────────
 export default function SarConfigPage() {
   const [tick, setTick] = useState(0)
+
+  // Shared products for all SAR config tabs: active base products only (no riders, no test products)
+  const { products, loading: productsLoading, reload: reloadProducts } = useProducts({
+    activeOnly: true,
+    includeRiders: false,
+  })
+
   // After a save each tab reloads itself; notify is a cross-tab hook for
   // future needs and intentionally does not reset the active tab.
   const notify = () => {}
@@ -798,13 +810,13 @@ export default function SarConfigPage() {
     { key: 'benefits', label: 'Benefit Master', children: <BenefitsTab notify={notify} /> },
     { key: 'risk-groups', label: 'Risk Groups', children: <RiskGroupsTab notify={notify} /> },
     { key: 'exposure-groups', label: 'Exposure Groups', children: <ExposureGroupsTab notify={notify} /> },
-    { key: 'aggregation', label: 'Aggregation', children: <AggregationTab notify={notify} /> },
-    { key: 'fcl', label: 'FCL Config', children: <FclTab notify={notify} /> },
-    { key: 'nml', label: 'NML Config', children: <NmlTab notify={notify} /> },
+    { key: 'aggregation', label: 'Aggregation', children: <AggregationTab notify={notify} products={products} productsLoading={productsLoading} /> },
+    { key: 'fcl', label: 'FCL Config', children: <FclTab notify={notify} products={products} productsLoading={productsLoading} /> },
+    { key: 'nml', label: 'NML Config', children: <NmlTab notify={notify} products={products} productsLoading={productsLoading} /> },
   ]
   return (
     <div style={{ padding: 20 }}>
-      <PageHeader onReload={() => setTick(t => t + 1)} />
+      <PageHeader onReload={() => { setTick(t => t + 1); reloadProducts(); }} />
       <Tabs items={items} key={`tabs-${tick}`} destroyInactiveTabPane />
     </div>
   )

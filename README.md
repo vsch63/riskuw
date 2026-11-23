@@ -97,12 +97,15 @@ sudo certbot --nginx -d riskuw.online -d www.riskuw.online
 
 | Priority | File | Issue |
 |---|---|---|
-| 🔴 CRITICAL | `backend/deps.py` | `TokenData.username` was missing — **fixed in this PR** |
 | 🔴 CRITICAL | `scripts/admin/create_tenant.py` | Run this before ANY user login or API call |
 | 🟡 HIGH | `migrations/V002__ri_cession_trigger.sql` | Run to activate auto RI cession on high face-amount approvals |
 | 🟡 HIGH | `scripts/db/seed_demo_data.py` | Run before carrier demos to have realistic data |
 | 🟠 MEDIUM | `backend/routers/reinsurance.py` | Manual RI cession route still needs building (auto-trigger is now in V002) |
 | 🟠 MEDIUM | `backend/services/batch_processor.py` | Batch job worker — extract from Streamlit into FastAPI background task |
+| 🟢 DONE | `backend/routers/product_versions.py` | Product versioning API (list, get, diff, rollback) — Sprint 3 complete |
+| 🟢 DONE | `frontend/src/components/ProductVersionList.tsx` | Version history UI with diff + rollback — Sprint 3 complete |
+| 🟢 DONE | `monitoring/` | Loki, Tempo, Grafana datasources, SLO dashboard, runbooks — Sprint 1 complete |
+| 🟢 DONE | `backend/routers/tenants.py` + `frontend TenantAdmin` | Tenant self-service (branding, users, API keys, audit) — Sprint 2 complete |
 
 ---
 
@@ -130,9 +133,9 @@ riskuw.online (HTTPS)
 | `uw_user` · `mfa_config` · `login_attempts` | `routers/auth.py` |
 | `application` · `applicant_master` | `routers/underwriting.py` |
 | `uw_case` · `uw_decision` · `aps_request` | `routers/queue.py` |
-| `product` · `product_rules` · `product_decision_thresholds` | `routers/products.py` |
+| `product` · `product_rules` · `product_decision_thresholds` · `product_build_table` · `product_formulas` · `product_uw_scales` · **`product_version`** | `routers/products.py` + **`routers/product_versions.py`** |
 | `batch_jobs` · `batch_job_records` · `batch_recurring_schedules` | `routers/batch.py` |
-| `tenant` · `system_config` · `tenant_rule_config` | `routers/tenants.py` |
+| `tenant` · `system_config` · `tenant_rule_config` · **`tenant_branding`** · **`api_key`** | `routers/tenants.py` |
 | `aps_request` · `letter_templates` · `physicians` | `routers/aps.py` |
 | `ri_cession` · `ri_reinsurer` | `routers/reinsurance.py` |
 | `user_authority_limits` | `routers/users.py` |
