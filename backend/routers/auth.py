@@ -51,10 +51,16 @@ MFA_ENFORCED_ROLES = {
 }
 
 # ── Helpers ───────────────────────────────────────────────────────
-
-def _get_db():
+# Use request-scoped connection so RLS session variables (set by middleware) are available.
+# The middleware sets app.current_tenant_id via SET (session-scoped), which persists across rollback.
+# Return a release function that passes the request so release_conn knows not to release
+# request-scoped connections (middleware manages their lifecycle).
+def _get_db(request=None):
     from database import get_conn, release_conn
-    return get_conn(), release_conn
+    conn = get_conn(request, use_request_conn=True)
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 def _assert_admin_target(cur, current: TokenData, username: str, new_role: str | None = None) -> dict:
     """Resolve an administrative target and enforce tenant/role boundaries."""
@@ -142,7 +148,7 @@ def _audit(conn, event_type: str, actor: str, entity_id: str, after: dict,
 
 @router.post("/login", response_model=TokenResponse)
 async def login(body: LoginRequest, request: Request):
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     ip = request.client.host if request.client else None
     try:
         # ── SSO (LDAP) login ──────────────────────────────────────
@@ -340,7 +346,7 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request):
     if token_data.username != body.username or token_data.token_kind != "mfa_challenge":
         raise_mfa_invalid("Invalid MFA challenge")
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -416,7 +422,7 @@ async def mfa_setup(body: MFASetupRequest, request: Request):
     totp = pyotp.TOTP(secret, issuer=cfg.platform_name)
     otpauth_uri = totp.provisioning_uri(name=body.username, issuer_name=cfg.platform_name)
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -448,7 +454,7 @@ async def mfa_verify_setup(body: MFAVerifySetupRequest, request: Request):
     if token_data.username != body.username:
         raise HTTPException(status_code=401, detail="Username mismatch")
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -499,7 +505,7 @@ async def mfa_disable(body: MFASetupRequest, request: Request):
     if token_data.username != body.username:
         raise HTTPException(status_code=401, detail="Username mismatch")
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -519,8 +525,8 @@ async def mfa_disable(body: MFASetupRequest, request: Request):
 # ── Users ─────────────────────────────────────────────────────────
 
 @router.get("/users", response_model=list[UserOut])
-async def list_users(current: CurrentUser):
-    conn, release = _get_db()
+async def list_users(request: Request, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         if current.role == "super_admin":
@@ -565,10 +571,10 @@ async def list_users(current: CurrentUser):
         release(conn)
 
 @router.get("/users/{username}", response_model=UserOut)
-async def get_user(username: str, current: CurrentUser):
+async def get_user(request: Request, username: str, current: CurrentUser):
     if current.username != username and current.role not in {"admin", "super_admin"}:
         raise HTTPException(403, "Forbidden")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -590,7 +596,7 @@ async def get_user(username: str, current: CurrentUser):
 
 
 @router.post("/register", response_model=UserOut, status_code=201)
-async def register_user(body: UserCreate, current: CurrentUser):
+async def register_user(request: Request, body: UserCreate, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(status_code=403, detail="Only admins can create users")
     _validate_password_strength(body.password)
@@ -609,7 +615,7 @@ async def register_user(body: UserCreate, current: CurrentUser):
         if body.tenant_id and body.tenant_id != tenant_id:
             raise HTTPException(status_code=403, detail="Admins can only create users in their own tenant")
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         # Check username uniqueness within the tenant
@@ -646,14 +652,14 @@ async def register_user(body: UserCreate, current: CurrentUser):
 
 
 @router.patch("/users/{username}", response_model=UserOut)
-async def update_user(username: str, updates: dict, current: CurrentUser):
+async def update_user(request: Request, username: str, updates: dict, current: CurrentUser):
     if current.role not in ("admin", "super_admin") and current.username != username:
         raise HTTPException(status_code=403, detail="Forbidden")
     allowed = {"email", "full_name"}
     safe = {k: v for k, v in updates.items() if k in allowed}
     if not safe:
         raise HTTPException(status_code=400, detail="No updatable fields provided")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         if current.username != username:
@@ -678,10 +684,10 @@ async def update_user(username: str, updates: dict, current: CurrentUser):
 
 
 @router.post("/users/{username}/deactivate")
-async def deactivate_user(username: str, current: CurrentUser):
+async def deactivate_user(request: Request, username: str, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(status_code=403, detail="Forbidden")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         _assert_admin_target(cur, current, username)
@@ -698,10 +704,10 @@ async def deactivate_user(username: str, current: CurrentUser):
 
 
 @router.post("/users/{username}/activate")
-async def activate_user(username: str, current: CurrentUser):
+async def activate_user(request: Request, username: str, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(status_code=403, detail="Forbidden")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         _assert_admin_target(cur, current, username)
@@ -718,13 +724,13 @@ async def activate_user(username: str, current: CurrentUser):
 
 
 @router.post("/users/{username}/unlock")
-async def unlock_user(username: str, current: CurrentUser):
+async def unlock_user(request: Request, username: str, current: CurrentUser):
     """Manually unlock a user account (clear failed login attempts and lockout).
     Admin/super_admin only.
     """
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(status_code=403, detail="Forbidden")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         _assert_admin_target(cur, current, username)
@@ -744,11 +750,11 @@ async def unlock_user(username: str, current: CurrentUser):
 
 
 @router.post("/users/{username}/change-role")
-async def change_role(username: str, body: dict, current: CurrentUser):
+async def change_role(request: Request, username: str, body: dict, current: CurrentUser):
     new_role = body.get("role")
     if new_role not in {"super_admin", "admin", "senior_underwriter", "underwriter", "api_client", "readonly", "viewer", "agent", "broker"}:
         raise HTTPException(status_code=400, detail="Invalid role")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         _assert_admin_target(cur, current, username, new_role)
@@ -765,9 +771,9 @@ async def change_role(username: str, body: dict, current: CurrentUser):
 
 
 @router.post("/users/{username}/reset-password")
-async def reset_password(username: str, body: PasswordReset, current: CurrentUser):
+async def reset_password(request: Request, username: str, body: PasswordReset, current: CurrentUser):
     _validate_password_strength(body.new_password)
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         _assert_admin_target(cur, current, username)
@@ -804,7 +810,7 @@ async def forgot_password(body: dict, request: Request):
     if not identifier:
         return {"message": "If that account exists, a reset link has been sent."}
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
 
@@ -947,7 +953,7 @@ async def forgot_password(body: dict, request: Request):
 
 
 @router.post("/verify-reset-mfa")
-async def verify_reset_mfa(body: dict):
+async def verify_reset_mfa(request: Request, body: dict):
     """
     Step 2 (MFA users only): Verify TOTP before allowing password reset.
     Marks the token as mfa_verified=true.
@@ -958,7 +964,7 @@ async def verify_reset_mfa(body: dict):
     if not token or not totp_code:
         raise HTTPException(status_code=400, detail="token and totp_code are required")
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -1007,7 +1013,7 @@ async def verify_reset_mfa(body: dict):
 
 
 @router.post("/reset-password-confirm")
-async def reset_password_confirm(body: dict):
+async def reset_password_confirm(request: Request, body: dict):
     """
     Final step: Set new password using the reset token.
     Token must be mfa_verified=true (auto-true for non-MFA users).
@@ -1019,7 +1025,7 @@ async def reset_password_confirm(body: dict):
         raise HTTPException(status_code=400, detail="token and new_password are required")
     _validate_password_strength(new_password)
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -1076,12 +1082,12 @@ async def reset_password_confirm(body: dict):
 # ── MFA Setup ─────────────────────────────────────────────────────────────────
 
 @router.get("/mfa/setup/{username}")
-def get_mfa_setup(username: str, current: CurrentUser):
+def get_mfa_setup(request: Request, username: str, current: CurrentUser):
     """Start self-service TOTP enrollment without exposing an enrolled secret."""
     if current.username != username:
         raise HTTPException(status_code=403, detail="MFA setup is only available for your own account")
     import pyotp, base64, io
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -1146,13 +1152,13 @@ def get_mfa_setup(username: str, current: CurrentUser):
         release(conn)
 
 @router.post("/mfa/enable/{username}")
-def enable_mfa(username: str, body: dict, current: CurrentUser):
+def enable_mfa(request: Request, username: str, body: dict, current: CurrentUser):
     """Verify a caller's own pending TOTP enrollment."""
     if current.username != username:
         raise HTTPException(status_code=403, detail="MFA setup is only available for your own account")
     import pyotp
     totp_code = body.get("totp_code", "").strip()
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute("SELECT totp_secret FROM mfa_config WHERE username=%s", (username,))
@@ -1177,10 +1183,10 @@ def enable_mfa(username: str, body: dict, current: CurrentUser):
 
 
 @router.post("/mfa/disable/{username}")
-def disable_mfa(username: str, current: CurrentUser):
+def disable_mfa(request: Request, username: str, current: CurrentUser):
     if current.username != username:
         raise HTTPException(403, "MFA changes are only available for your own account")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
