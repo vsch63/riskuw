@@ -62,6 +62,15 @@ def _get_db(request=None):
         release_conn(c, request)
     return conn, _release
 
+
+# For public/unauthenticated endpoints (no valid JWT in Authorization header),
+# force a fresh connection from pool to avoid any request-scoped connection
+# left by middleware early-return path.
+def _get_db_public():
+    from database import get_conn, release_conn
+    conn = get_conn(use_request_conn=False)
+    return conn, release_conn
+
 def _assert_admin_target(cur, current: TokenData, username: str, new_role: str | None = None) -> dict:
     """Resolve an administrative target and enforce tenant/role boundaries."""
     cur.execute(
@@ -148,9 +157,14 @@ def _audit(conn, event_type: str, actor: str, entity_id: str, after: dict,
 
 @router.post("/login", response_model=TokenResponse)
 async def login(body: LoginRequest, request: Request):
-    conn, release = _get_db(request)
+    # Use fresh connection from pool (not request-scoped) since middleware
+    # returns early for unauthenticated requests and may leave pooled
+    # connections in inconsistent state.
+    conn, release = _get_db_public()
     ip = request.client.host if request.client else None
     try:
+        # Ensure clean transaction state
+        conn.rollback()
         # ── SSO (LDAP) login ──────────────────────────────────────
         # Corporate-directory credentials: bind against the LDAP provider and
         # resolve (or JIT-provision) the RiskUW account. Lockout/MFA do not
@@ -346,8 +360,11 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request):
     if token_data.username != body.username or token_data.token_kind != "mfa_challenge":
         raise_mfa_invalid("Invalid MFA challenge")
 
-    conn, release = _get_db(request)
+    # Session token in body, not Authorization header — middleware won't find it.
+    conn, release = _get_db_public()
     try:
+        # Ensure clean transaction state
+        conn.rollback()
         cur = conn.cursor()
         cur.execute(
             "SELECT totp_secret FROM mfa_config WHERE username = %s AND is_enabled = true AND is_verified = true",
@@ -810,8 +827,11 @@ async def forgot_password(body: dict, request: Request):
     if not identifier:
         return {"message": "If that account exists, a reset link has been sent."}
 
-    conn, release = _get_db(request)
+    # Public endpoint — no auth header
+    conn, release = _get_db_public()
     try:
+        # Ensure clean transaction state
+        conn.rollback()
         cur = conn.cursor()
 
         # Look up by username or email
@@ -964,8 +984,11 @@ async def verify_reset_mfa(request: Request, body: dict):
     if not token or not totp_code:
         raise HTTPException(status_code=400, detail="token and totp_code are required")
 
-    conn, release = _get_db(request)
+    # Public endpoint — token in body, not auth header
+    conn, release = _get_db_public()
     try:
+        # Ensure clean transaction state
+        conn.rollback()
         cur = conn.cursor()
         cur.execute(
             """
@@ -1025,8 +1048,11 @@ async def reset_password_confirm(request: Request, body: dict):
         raise HTTPException(status_code=400, detail="token and new_password are required")
     _validate_password_strength(new_password)
 
-    conn, release = _get_db(request)
+    # Public endpoint — token in body, not auth header
+    conn, release = _get_db_public()
     try:
+        # Ensure clean transaction state
+        conn.rollback()
         cur = conn.cursor()
         cur.execute(
             """
