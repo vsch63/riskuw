@@ -11,7 +11,7 @@
 set -euo pipefail
 
 export VAULT_ADDR="${VAULT_ADDR:-http://vault:8200}"
-STATE_DIR="${STATE_DIR:-/vault/file}"
+STATE_DIR="${STATE_DIR:-/vault/data}"
 
 # ── Root token ──────────────────────────────────────────────────────────────
 if [ -f "$STATE_DIR/root-token" ]; then

@@ -8,10 +8,10 @@
 set -e
 
 export VAULT_ADDR="${VAULT_ADDR:-http://127.0.0.1:8200}"
-STATE_DIR=/vault/file
+STATE_DIR=/vault/data
 
 # Start the server, then wait for the API to come up.
-vault server -config=/vault/config.hcl &
+vault server -config=/vault/scripts/config.hcl &
 VAULT_PID=$!
 
 for _ in $(seq 1 30); do
@@ -22,7 +22,7 @@ done
 # First boot: initialize with 1 unseal key (threshold 1).
 # Both the unseal key and the root token are stored on the data volume —
 # the root token is consumed once by scripts/vault/bootstrap.sh.
-if vault status -format=json 2>/dev/null | grep -q '"initialized":false'; then
+if vault status -format=json 2>/dev/null | grep -q '"initialized": false'; then
   echo ">> Vault not initialized — first-boot init"
   vault operator init -key-shares=1 -key-threshold=1 </dev/null > "$STATE_DIR/vault-init.out"
   grep 'Unseal Key 1:' "$STATE_DIR/vault-init.out" | awk '{print $NF}' > "$STATE_DIR/unseal-key"

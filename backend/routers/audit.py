@@ -299,7 +299,7 @@ def get_event(event_id: UUID, current: CurrentUser, scope: str = Query("")):
                    actor_username, actor_role, entity_type, entity_id::text,
                    entity_ref, outcome, failure_reason,
                    before_state, after_state, event_metadata, actor_ip
-            FROM audit_trail WHERE event_id = %s::uuid {tenant_clause}
+            FROM audit_trail WHERE event_id = %s {tenant_clause}
         """, params)
         row = cur.fetchone()
         cur.close()

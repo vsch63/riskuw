@@ -18,7 +18,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
 from api_key_auth import hash_key
-from database import get_conn, release_conn, set_request_conn, clear_request_conn
+from database import get_conn, release_conn, set_request_conn, clear_request_conn, _pool
 from deps import TokenData, decode_token
 
 logger = logging.getLogger("uw_platform")
@@ -154,8 +154,8 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
                     extra={"roles": roles, "username": username},
                 )
 
-            # Commit to make session variables persist on this connection
-            conn.commit()
+            # SET commands are session-scoped in PostgreSQL, no commit needed
+            # Commit would start a new transaction that could be aborted by endpoint errors
 
             # Process request - hold connection for request lifetime
             response = await call_next(request)
@@ -167,14 +167,21 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
                 exc_info=exc,
                 extra={"tenant_id": tenant_id, "username": username},
             )
-            # Don't fail the request - let it proceed without tenant context
-            # (RLS will block if tenant context is required)
-            if conn:
-                release_conn(conn, request)
-            return await call_next(request)
+            # Re-raise the exception to let FastAPI's error handlers deal with it
+            # Do NOT call call_next again - that would re-run the middleware chain
+            # Connection cleanup happens in finally block
+            raise
 
         finally:
             # Clear request-scoped connection
             clear_request_conn(request, token)
             if conn:
-                release_conn(conn, request)
+                # Don't use release_conn with request - it skips request-scoped connections
+                # Return directly to pool
+                try:
+                    if not conn.closed:
+                        conn.rollback()
+                    if _pool:
+                        _pool.putconn(conn)
+                except Exception as exc:
+                    logger.warning("Middleware release_conn failed", exc_info=exc)

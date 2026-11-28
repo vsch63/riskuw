@@ -13,7 +13,7 @@ import uuid
 from datetime import date
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, status, Request
 from pydantic import BaseModel, field_validator, model_validator
 
 from deps import CurrentUser   # same as queue.py, batch.py, etc.
@@ -21,10 +21,17 @@ from deps import CurrentUser   # same as queue.py, batch.py, etc.
 router = APIRouter()
 
 
-# ── DB helper (identical pattern to queue.py) ─────────────────────────────────
-def _get_db():
+# ── DB helper ───────────────────────────────────────────────────────────────────
+# Use request-scoped connection so RLS session variables (set by middleware) are available.
+# The middleware sets app.current_tenant_id via SET (session-scoped), which persists across rollback.
+# Return a release function that passes the request so release_conn knows not to release
+# request-scoped connections (middleware manages their lifecycle).
+def _get_db(request=None):
     from database import get_conn, release_conn
-    return get_conn(), release_conn
+    conn = get_conn(request, use_request_conn=True)
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 
 # ── Constants ─────────────────────────────────────────────────────────────────
@@ -152,11 +159,12 @@ def _get_tenant(conn, username: str) -> str:
 
 @router.get("/", summary="List all scales")
 def list_scales(
+    request: Request,
     scale_type: Optional[str] = None,
     active_only: bool = True,
     user: CurrentUser = CurrentUser,
 ):
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         tenant_id = _get_tenant(conn, user.username)
         cur = conn.cursor()
@@ -182,10 +190,11 @@ def list_scales(
 
 @router.get("/product-attachments/", summary="List product-scale attachments")
 def list_attachments(
+    request: Request,
     product_code: Optional[str] = None,
     user: CurrentUser = CurrentUser,
 ):
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         q = """
@@ -207,13 +216,13 @@ def list_attachments(
 
 
 @router.get("/{scale_id}", summary="Get scale with full tranche tree")
-def get_scale(scale_id: str, user: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def get_scale(request: Request, scale_id: str, user: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         tenant_id = _get_tenant(conn, user.username)
         cur = conn.cursor()
         cur.execute(
-            "SELECT * FROM uw_rate_scale WHERE id=%s::uuid AND tenant_id=%s::uuid",
+            "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
             (scale_id, tenant_id),
         )
         scale = _row(cur.fetchone())
@@ -221,19 +230,19 @@ def get_scale(scale_id: str, user: CurrentUser = CurrentUser):
             raise HTTPException(status_code=404, detail="Scale not found")
 
         cur.execute(
-            "SELECT * FROM uw_scale_tranche WHERE scale_id=%s::uuid ORDER BY sort_order, effective_date",
+            "SELECT * FROM uw_scale_tranche WHERE scale_id=%s ORDER BY sort_order, effective_date",
             (scale_id,),
         )
         tranches = _rows(cur.fetchall())
         for t in tranches:
-            tid = str(t["id"])
+            tid = t["id"]  # Already a UUID object from psycopg2
             cur.execute(
-                "SELECT * FROM uw_tranche_parameter WHERE tranche_id=%s::uuid ORDER BY sort_order",
+                "SELECT * FROM uw_tranche_parameter WHERE tranche_id=%s ORDER BY sort_order",
                 (tid,),
             )
             t["parameters"] = _rows(cur.fetchall())
             cur.execute(
-                "SELECT * FROM uw_tranche_detail WHERE tranche_id=%s::uuid ORDER BY sort_order, age_from",
+                "SELECT * FROM uw_tranche_detail WHERE tranche_id=%s ORDER BY sort_order, age_from",
                 (tid,),
             )
             t["details"] = _rows(cur.fetchall())
@@ -248,12 +257,12 @@ def get_scale(scale_id: str, user: CurrentUser = CurrentUser):
 # ── Scale write operations ────────────────────────────────────────────────────
 
 @router.post("/", status_code=status.HTTP_201_CREATED, summary="Create scale with tranches")
-def create_scale(body: ScaleIn, user: CurrentUser = CurrentUser):
+def create_scale(request: Request, body: ScaleIn, user: CurrentUser = CurrentUser):
     _require_admin(user)
-    conn, release = _get_db()
+    conn, release = _get_db(request)
+    conn.autocommit = False
     try:
         tenant_id = _get_tenant(conn, user.username)
-        conn.autocommit = False
         cur = conn.cursor()
 
         scale_id = str(uuid.uuid4())
@@ -318,15 +327,15 @@ def create_scale(body: ScaleIn, user: CurrentUser = CurrentUser):
 
 
 @router.put("/{scale_id}", summary="Update scale header")
-def update_scale(scale_id: str, body: ScaleIn, user: CurrentUser = CurrentUser):
+def update_scale(request: Request, scale_id: str, body: ScaleIn, user: CurrentUser = CurrentUser):
     _require_admin(user)
-    conn, release = _get_db()
+    conn, release = _get_db(request)
+    conn.autocommit = False
     try:
         tenant_id = _get_tenant(conn, user.username)
-        conn.autocommit = False
         cur = conn.cursor()
         cur.execute(
-            "SELECT id FROM uw_rate_scale WHERE id=%s::uuid AND tenant_id=%s::uuid",
+            "SELECT id FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
             (scale_id, tenant_id),
         )
         if not cur.fetchone():
@@ -336,7 +345,7 @@ def update_scale(scale_id: str, body: ScaleIn, user: CurrentUser = CurrentUser):
             UPDATE uw_rate_scale
             SET name=%s, description=%s, scale_type=%s,
                 premium_output_type=%s, is_active=%s, updated_by=%s
-            WHERE id=%s::uuid
+            WHERE id=%s
             """,
             (body.name, body.description, body.scale_type,
              body.premium_output_type, body.is_active,
@@ -354,15 +363,15 @@ def update_scale(scale_id: str, body: ScaleIn, user: CurrentUser = CurrentUser):
 
 
 @router.delete("/{scale_id}", summary="Delete scale")
-def delete_scale(scale_id: str, user: CurrentUser = CurrentUser):
+def delete_scale(request: Request, scale_id: str, user: CurrentUser = CurrentUser):
     _require_admin(user)
-    conn, release = _get_db()
+    conn, release = _get_db(request)
+    conn.autocommit = False
     try:
         tenant_id = _get_tenant(conn, user.username)
-        conn.autocommit = False
         cur = conn.cursor()
         cur.execute(
-            "DELETE FROM uw_rate_scale WHERE id=%s::uuid AND tenant_id=%s::uuid",
+            "DELETE FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
             (scale_id, tenant_id),
         )
         if cur.rowcount == 0:
@@ -381,15 +390,15 @@ def delete_scale(scale_id: str, user: CurrentUser = CurrentUser):
 # ── Tranche operations ────────────────────────────────────────────────────────
 
 @router.post("/{scale_id}/tranches", status_code=201, summary="Add tranche to scale")
-def add_tranche(scale_id: str, body: TrancheIn, user: CurrentUser = CurrentUser):
+def add_tranche(request: Request, scale_id: str, body: TrancheIn, user: CurrentUser = CurrentUser):
     _require_admin(user)
-    conn, release = _get_db()
+    conn, release = _get_db(request)
+    conn.autocommit = False
     try:
         tenant_id = _get_tenant(conn, user.username)
-        conn.autocommit = False
         cur = conn.cursor()
         cur.execute(
-            "SELECT id FROM uw_rate_scale WHERE id=%s::uuid AND tenant_id=%s::uuid",
+            "SELECT id FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
             (scale_id, tenant_id),
         )
         if not cur.fetchone():
@@ -401,7 +410,7 @@ def add_tranche(scale_id: str, body: TrancheIn, user: CurrentUser = CurrentUser)
             INSERT INTO uw_scale_tranche
                 (id, scale_id, description, effective_date,
                  expiry_date, parameter_logic, sort_order)
-            VALUES (%s::uuid,%s::uuid,%s,%s,%s,%s,%s)
+            VALUES (%s::uuid,%s,%s,%s,%s,%s,%s)
             """,
             (tranche_id, scale_id, body.description,
              body.effective_date, body.expiry_date,
@@ -413,7 +422,7 @@ def add_tranche(scale_id: str, body: TrancheIn, user: CurrentUser = CurrentUser)
                 INSERT INTO uw_tranche_parameter
                     (id, tranche_id, parameter_name, parameter_type,
                      min_value, max_value, sort_order)
-                VALUES (%s::uuid,%s::uuid,%s,%s,%s,%s,%s)
+                VALUES (%s::uuid,%s,%s,%s,%s,%s,%s)
                 """,
                 (str(uuid.uuid4()), tranche_id,
                  p.parameter_name, p.parameter_type,
@@ -424,7 +433,7 @@ def add_tranche(scale_id: str, body: TrancheIn, user: CurrentUser = CurrentUser)
                 """
                 INSERT INTO uw_tranche_detail
                     (id, tranche_id, age_from, age_to, value, sort_order)
-                VALUES (%s::uuid,%s::uuid,%s,%s,%s,%s)
+                VALUES (%s::uuid,%s,%s,%s,%s,%s)
                 """,
                 (str(uuid.uuid4()), tranche_id,
                  d.age_from, d.age_to, d.value, d.sort_order),
@@ -441,14 +450,14 @@ def add_tranche(scale_id: str, body: TrancheIn, user: CurrentUser = CurrentUser)
 
 
 @router.delete("/{scale_id}/tranches/{tranche_id}", summary="Delete tranche")
-def delete_tranche(scale_id: str, tranche_id: str, user: CurrentUser = CurrentUser):
+def delete_tranche(request: Request, scale_id: str, tranche_id: str, user: CurrentUser = CurrentUser):
     _require_admin(user)
-    conn, release = _get_db()
+    conn, release = _get_db(request)
+    conn.autocommit = False
     try:
-        conn.autocommit = False
         cur = conn.cursor()
         cur.execute(
-            "DELETE FROM uw_scale_tranche WHERE id=%s::uuid AND scale_id=%s::uuid",
+            "DELETE FROM uw_scale_tranche WHERE id=%s AND scale_id=%s",
             (tranche_id, scale_id),
         )
         if cur.rowcount == 0:
@@ -467,11 +476,11 @@ def delete_tranche(scale_id: str, tranche_id: str, user: CurrentUser = CurrentUs
 # ── Product ↔ Scale attachment ────────────────────────────────────────────────
 
 @router.post("/product-attachments/", status_code=201, summary="Attach scale to product")
-def attach_to_product(body: ProductScaleIn, user: CurrentUser = CurrentUser):
+def attach_to_product(request: Request, body: ProductScaleIn, user: CurrentUser = CurrentUser):
     _require_admin(user)
-    conn, release = _get_db()
+    conn, release = _get_db(request)
+    conn.autocommit = False
     try:
-        conn.autocommit = False
         cur = conn.cursor()
         cur.execute(
             """
@@ -492,11 +501,11 @@ def attach_to_product(body: ProductScaleIn, user: CurrentUser = CurrentUser):
 
 
 @router.delete("/product-attachments/{attachment_id}", summary="Remove attachment")
-def detach_from_product(attachment_id: str, user: CurrentUser = CurrentUser):
+def detach_from_product(request: Request, attachment_id: str, user: CurrentUser = CurrentUser):
     _require_admin(user)
-    conn, release = _get_db()
+    conn, release = _get_db(request)
+    conn.autocommit = False
     try:
-        conn.autocommit = False
         cur = conn.cursor()
         cur.execute("DELETE FROM uw_product_scale WHERE id=%s::uuid", (attachment_id,))
         if cur.rowcount == 0:
@@ -515,12 +524,12 @@ def detach_from_product(attachment_id: str, user: CurrentUser = CurrentUser):
 # ── Evaluate (called by UW engine) ────────────────────────────────────────────
 
 @router.post("/evaluate/", summary="Evaluate a scale against applicant data")
-def evaluate_scale(body: dict, user: CurrentUser = CurrentUser):
+def evaluate_scale(request: Request, body: dict, user: CurrentUser = CurrentUser):
     scale_id  = body.get("scale_id")
     applicant = body.get("applicant", {})
     today     = date.today()
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -537,9 +546,9 @@ def evaluate_scale(body: dict, user: CurrentUser = CurrentUser):
         matched  = []
 
         for tranche in tranches:
-            tid = str(tranche["id"])
+            tid = tranche["id"]  # Already a UUID object from psycopg2
             cur.execute(
-                "SELECT * FROM uw_tranche_parameter WHERE tranche_id=%s::uuid", (tid,)
+                "SELECT * FROM uw_tranche_parameter WHERE tranche_id=%s", (tid,)
             )
             params  = _rows(cur.fetchall())
             results = []
@@ -574,10 +583,10 @@ def evaluate_scale(body: dict, user: CurrentUser = CurrentUser):
             cur.execute(
                 """
                 SELECT * FROM uw_tranche_detail
-                WHERE tranche_id=%s::uuid AND age_from <= %s AND age_to >= %s
+                WHERE tranche_id=%s AND age_from <= %s AND age_to >= %s
                 ORDER BY sort_order LIMIT 1
                 """,
-                (str(tranche["id"]), age, age),
+                (tranche["id"], age, age),
             )
             detail = _row(cur.fetchone())
             if detail:
