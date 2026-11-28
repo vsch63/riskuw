@@ -129,7 +129,7 @@ export const ssoAPI = {
 
 // ─── Products ────────────────────────────────────────────────────
 export const productsAPI = {
-  list: (params?: { exclude_test?: boolean }) => api.get('/products', { params }),
+  list: (params?: { exclude_test?: boolean }) => api.get('/products/', { params }),
   get: (code: string) => api.get(`/products/${code}`),
   getRules: (code: string) => api.get(`/products/${code}/rules`),
   // Product Versioning
