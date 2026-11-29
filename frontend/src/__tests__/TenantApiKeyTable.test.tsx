@@ -10,7 +10,7 @@ jest.mock('../api/client', () => ({
         {
           id: 'key-1',
           name: 'Production Key',
-          key_prefix: 'rk_live_abc123',
+          key_prefix: 'rk_test_abc123',
           scopes: ['products:read', 'products:write', 'evaluations:read'],
           expires_at: '2027-01-15T10:00:00Z',
           last_used_at: '2026-11-18T08:30:00Z',
@@ -21,7 +21,7 @@ jest.mock('../api/client', () => ({
         {
           id: 'key-2',
           name: 'Test Key',
-          key_prefix: 'rk_live_def456',
+          key_prefix: 'rk_test_def456',
           scopes: ['products:read'],
           expires_at: null,
           last_used_at: null,
@@ -33,11 +33,11 @@ jest.mock('../api/client', () => ({
     }),
     post: jest.fn().mockResolvedValue({
       data: {
-        api_key: 'rk_live_abc123def456ghi789jkl012mnop345',
+        api_key: 'rk_test_abc123def456ghi789jkl012mnop345',
         key: {
           id: 'key-3',
           name: 'New Key',
-          key_prefix: 'rk_live_new789',
+          key_prefix: 'rk_test_new789',
           scopes: ['products:read'],
           expires_at: null,
           last_used_at: null,
@@ -83,8 +83,8 @@ describe('TenantApiKeyTable', () => {
     expect(screen.getByText(/Test Key/i)).toBeInTheDocument()
 
     // Check for key prefix (masked)
-    expect(screen.getByText(/rk_live_abc123/i)).toBeInTheDocument()
-    expect(screen.getByText(/rk_live_def456/i)).toBeInTheDocument()
+    expect(screen.getByText(/rk_test_abc123/i)).toBeInTheDocument()
+    expect(screen.getByText(/rk_test_def456/i)).toBeInTheDocument()
 
     // Check for scopes (they appear in table and in modal options)
     expect(screen.getAllByText(/products:read/i).length).toBeGreaterThan(0)
