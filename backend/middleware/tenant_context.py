@@ -173,15 +173,9 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
             raise
 
         finally:
-            # Clear request-scoped connection
+            # Clear request-scoped connection tracking only.
+            # Do NOT release the connection here - the endpoint's finally block
+            # calls release_conn() which properly handles request-scoped connections.
+            # Releasing here causes double-release and pool corruption.
             clear_request_conn(request, token)
-            if conn:
-                # Don't use release_conn with request - it skips request-scoped connections
-                # Return directly to pool
-                try:
-                    if not conn.closed:
-                        conn.rollback()
-                    if _pool:
-                        _pool.putconn(conn)
-                except Exception as exc:
-                    logger.warning("Middleware release_conn failed", exc_info=exc)
+            # Connection will be released by endpoint via release_conn(conn, request)
