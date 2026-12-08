@@ -1,0 +1,12 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Prometheus with baked-in config
+# ─────────────────────────────────────────────────────────────────────────────
+FROM prom/prometheus:v2.54.1
+
+COPY prometheus.yml /etc/prometheus/prometheus.yml
+
+# Run as non-root (prometheus user exists in base image)
+USER nobody
+
+ENTRYPOINT ["/bin/prometheus"]
+CMD ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=30d"]

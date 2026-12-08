@@ -1,0 +1,11 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Loki with baked-in config
+# ─────────────────────────────────────────────────────────────────────────────
+FROM grafana/loki:2.9.8
+
+COPY config.yml /etc/loki/local-config.yaml
+
+USER root
+
+ENTRYPOINT ["/usr/bin/loki"]
+CMD ["-config.file=/etc/loki/local-config.yaml"]
