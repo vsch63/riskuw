@@ -8,7 +8,7 @@ import {
   ReloadOutlined, SettingOutlined, SaveOutlined, PlusOutlined,
   EditOutlined, DeleteOutlined, SearchOutlined, FileTextOutlined,
 } from '@ant-design/icons'
-import { productsAPI } from '../api/client'
+import { api, productsAPI } from '../api/client'
 import { Titled } from '../components/ColHint'
 import PremiumFormulaTab from './PremiumFormulaTab'
 import ProductExtractionPanel from '../components/ProductExtractionPanel'
@@ -742,10 +742,25 @@ function ProductScalesTab({ code }: { code: string }) {
         api.get('/uw-scales/product-attachments/', { params: { product_code: code } }),
         api.get('/uw-scales/', { params: { active_only: true } }),
       ])
-      setAttachments(Array.isArray(attRes.data) ? attRes.data : [])
-      setAvailable(Array.isArray(scaleRes.data) ? scaleRes.data : [])
-    } catch { message.error('Failed to load scales') }
-    finally { setLoading(false) }
+      const attachmentsData = Array.isArray(attRes.data) ? attRes.data : []
+      const availableData = Array.isArray(scaleRes.data) ? scaleRes.data : []
+      setAttachments(attachmentsData)
+      setAvailable(availableData)
+      if (attachmentsData.length === 0 && availableData.length > 0) {
+        message.info('No scales attached to this product')
+      } else if (availableData.length === 0) {
+        message.warning('No UW scales available. Create scales first.')
+      }
+    } catch (e: any) {
+      const detail = e?.response?.data?.detail
+      if (e?.response?.status === 404) {
+        message.info('No scales attached to this product')
+      } else if (e?.response?.status === 401 || e?.response?.status === 403) {
+        message.error('Authentication required')
+      } else {
+        message.error(detail || 'Failed to load scales')
+      }
+    } finally { setLoading(false) }
   }
 
   useEffect(() => { if (code) load() }, [code])

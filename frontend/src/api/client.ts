@@ -217,7 +217,7 @@ export const formulaAPI = {
     api.get('/formulas/user-labels', { params: productCode ? { product_code: productCode } : {} }),
   // Rate scales (RATE_SCALE parameter)
   listScales: (params?: { scale_type?: string; active_only?: boolean }) =>
-    api.get('/uw-scales', { params }),
+    api.get('/uw-scales/', { params }),
   // Reference tables
   listRefTables: () => api.get('/formulas/reference-tables'),
   getRefTable: (id: string) => api.get(`/formulas/reference-tables/${id}`),
