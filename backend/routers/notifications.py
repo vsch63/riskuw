@@ -10,9 +10,8 @@ In-app notification feed (Phase 3d) — powers the header bell.
 
 Recipients are uw_user.usernames; every query is scoped to the caller.
 """
-from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from database import get_conn, release_conn
@@ -22,9 +21,14 @@ from services.inapp_notify import check_sla_breaches
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 
-def _get_db():
-    conn = get_conn()
-    return conn, lambda c: release_conn(c)
+def _get_db(request: Request):
+    from database import get_conn, release_conn
+    import psycopg2.extras
+    conn = get_conn(request, use_request_conn=True)
+    conn.cursor_factory = psycopg2.extras.RealDictCursor
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 
 class ReadRequest(BaseModel):
@@ -33,9 +37,9 @@ class ReadRequest(BaseModel):
 
 
 @router.get("")
-def list_notifications(unread_only: bool = False, limit: int = 30,
+def list_notifications(request: Request, unread_only: bool = False, limit: int = 30,
                        current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         sql = """
@@ -61,8 +65,8 @@ def list_notifications(unread_only: bool = False, limit: int = 30,
 
 
 @router.get("/unread-count")
-def unread_count(current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def unread_count(request: Request, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -77,8 +81,8 @@ def unread_count(current: CurrentUser = CurrentUser):
 
 
 @router.post("/read")
-def mark_read(body: ReadRequest, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def mark_read(request: Request, body: ReadRequest, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         if body.all:
@@ -102,11 +106,11 @@ def mark_read(body: ReadRequest, current: CurrentUser = CurrentUser):
 
 
 @router.post("/sync")
-def sync(current: CurrentUser = CurrentUser):
+def sync(request: Request, current: CurrentUser = CurrentUser):
     """Detect fresh SLA breaches for this tenant and return the caller's
     unread count. Called by the frontend bell poll so breach alerts surface
     without a background scheduler."""
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         emitted = check_sla_breaches(conn, tenant_id=current.tenant_id)
         cur = conn.cursor()

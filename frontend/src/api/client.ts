@@ -16,7 +16,7 @@ export const api = axios.create({
 // Separate axios instance with longer timeout for AI scoring (Ollama cold start can take 150s+)
 export const aiApi = axios.create({
   baseURL: API_BASE,
-  timeout: 180_000, // 3 minutes for Ollama cold start
+  timeout: 600_000, // 10 minutes for AI product extraction (Ollama CPU inference)
   headers: { 'Content-Type': 'application/json' },
 })
 
@@ -129,7 +129,7 @@ export const ssoAPI = {
 
 // ─── Products ────────────────────────────────────────────────────
 export const productsAPI = {
-  list: (params?: { exclude_test?: boolean }) => api.get('/products/', { params }),
+  list: (params?: { exclude_test?: boolean }) => api.get('/products', { params }),
   get: (code: string) => api.get(`/products/${code}`),
   getRules: (code: string) => api.get(`/products/${code}/rules`),
   // Product Versioning

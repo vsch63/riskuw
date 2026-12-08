@@ -355,7 +355,7 @@ function CreateUserTab({ onCreated }: { onCreated: () => void }) {
 
   useEffect(() => {
     if (isSuperAdmin) {
-      api.get('/tenants/').then(r => {
+      api.get('/tenants').then(r => {
         setTenants(Array.isArray(r.data) ? r.data : [])
         // Pre-select first tenant if only one exists
         if (Array.isArray(r.data) && r.data.length === 1) {

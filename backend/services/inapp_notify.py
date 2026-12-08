@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 
-from database import get_conn, release_conn
+from backend.database import get_conn, release_conn
 
 logger = logging.getLogger("uw_platform")
 

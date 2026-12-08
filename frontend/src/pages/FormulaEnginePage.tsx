@@ -224,12 +224,27 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
         setUserLabels(all)
       }
     }).catch(() => {})
-    // Only load scales once (cache in component state via localStorage fallback)
-    // Filter to PREMIUM scales only since RATE_SCALE expressions require premium rate scales
-    if (scales.length === 0) {
-      formulaAPI.listScales({ scale_type: 'PREMIUM' }).then(({ data }: any) => setScales(data || [])).catch(() => {})
-    }
-  }, [formula.id])
+
+    // Determine scale type based on formula type
+    const premiumFormulaTypes = ['PREMIUM', 'BASE_PREMIUM', 'SUBSTANDARD_LOADING', 'FLAT_EXTRA', 'GST', 'FCL']
+    const scaleType = premiumFormulaTypes.includes(formula.formula_type) ? 'PREMIUM' : 'UW'
+
+    // Load appropriate scales for RATE_SCALE dropdown. Reload on each formula change
+    // to ensure fresh data and handle cases where scales were added after modal opened.
+    formulaAPI.listScales({ scale_type: scaleType })
+      .then(({ data }: any) => setScales(data || []))
+      .catch((e: any) => {
+        const status = e?.response?.status
+        if (status === 401 || status === 403) {
+          // Auth error - interceptor will redirect to login, but show message first
+          message.error('Session expired. Please log in again.')
+        } else if (status === 404) {
+          message.info('No scales found')
+        } else {
+          message.error(e?.response?.data?.detail || 'Failed to load scales')
+        }
+      })
+  }, [formula.id, formula.formula_type])
 
   const nextSeq = (rows: any[]) =>
     Math.max(0, ...rows.map(row => Number(row.seq_no) || 0)) + 10
@@ -286,7 +301,9 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
       })
       setExpressionPreview(data)
     } catch (e: any) {
-      message.error(e.response?.data?.detail || e.message || 'Formula could not be converted')
+      // Backend returns structured error: { error_code, message, ... }
+      const msg = e.response?.data?.message || e.response?.data?.detail || e.message || 'Formula could not be converted'
+      message.error(msg)
     } finally { setExpressionLoading(false) }
   }
 
@@ -312,7 +329,9 @@ function FormulaModal({ formula, refTables, onClose, onSaved }: any) {
       setExpressionPreview(data)
       message.success('Formula converted to sentences and saved')
     } catch (e: any) {
-      message.error(e.response?.data?.detail || e.message || 'Formula could not be saved')
+      // Backend returns structured error: { error_code, message, ... }
+      const msg = e.response?.data?.message || e.response?.data?.detail || e.message || 'Formula could not be saved'
+      message.error(msg)
     } finally { setExpressionLoading(false) }
   }
 
@@ -740,7 +759,7 @@ function FormulasTab({ tick }: { tick: number }) {
       </Modal>
 
       {viewing && (
-        <FormulaModal formula={viewing} refTables={refTables}
+        <FormulaModal key={viewing.id} formula={viewing} refTables={refTables}
           onClose={() => { setViewing(null); load() }}
           onSaved={() => load()} />
       )}

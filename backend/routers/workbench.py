@@ -15,12 +15,11 @@ Endpoints:
   POST   /workbench/cases/{id}/decision         — record final UW decision (overrides outcome)
   GET    /workbench/underwriters                — list assignable underwriters
 """
-from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from database import get_conn, release_conn
@@ -32,9 +31,14 @@ logger = logging.getLogger("uw_platform")
 router = APIRouter(prefix="/workbench", tags=["workbench"])
 
 
-def _get_db():
-    conn = get_conn()
-    return conn, lambda c: release_conn(c)
+def _get_db(request: Request):
+    from database import get_conn, release_conn
+    import psycopg2.extras
+    conn = get_conn(request, use_request_conn=True)
+    conn.cursor_factory = psycopg2.extras.RealDictCursor
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 
 def _row(r) -> dict:
@@ -131,13 +135,13 @@ def _ensure_assignment(cur, case_ref_id: int):
 
 @router.get("/queue")
 def get_queue(
-    current: CurrentUser,
+    request: Request, current: CurrentUser,
     status: str = "ALL",
     assigned_to: str = "ALL",
     priority: str = "ALL",
     search: str = "",
 ):
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
 
@@ -225,10 +229,10 @@ def get_queue(
 # ── SLA Dashboard ────────────────────────────────────────────────────────────
 
 @router.get("/sla-dashboard")
-def sla_dashboard(current: CurrentUser):
+def sla_dashboard(request: Request, current: CurrentUser):
     """Aggregate SLA health for the workbench: breach counts, avg TAT by
     product, the breached queue, and a status breakdown."""
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         now = datetime.now(timezone.utc)
@@ -311,8 +315,8 @@ def sla_dashboard(current: CurrentUser):
 # ── Case detail ───────────────────────────────────────────────────────────────
 
 @router.get("/cases/{case_id}")
-def get_case_detail(case_id: int, current: CurrentUser):
-    conn, release = _get_db()
+def get_case_detail(case_id: int, request: Request, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         tenant_id = current.tenant_id if current else "00000000-0000-0000-0000-000000000001"
@@ -402,14 +406,14 @@ def get_case_detail(case_id: int, current: CurrentUser):
 
 
 @router.get("/cases/{case_id}/assistant")
-def prepare_case_assistant_brief(case_id: int, current: CurrentUser):
+def prepare_case_assistant_brief(case_id: int, request: Request, current: CurrentUser):
     """Prepare an explainable, human-review case brief.
 
     This is the first controlled agent capability: it reads only the
     tenant-scoped case, requirements and notes, and returns suggested next
     actions. It never changes the decision, pricing or case status.
     """
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         require_case_access(cur, current, case_id)
@@ -488,8 +492,8 @@ def prepare_case_assistant_brief(case_id: int, current: CurrentUser):
 # ── Assign ────────────────────────────────────────────────────────────────────
 
 @router.post("/cases/{case_id}/assign")
-def assign_case(case_id: int, body: AssignRequest, current: CurrentUser):
-    conn, release = _get_db()
+def assign_case(case_id: int, request: Request, body: AssignRequest, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         require_case_access(cur, current, case_id, write=True)
@@ -533,8 +537,8 @@ def assign_case(case_id: int, body: AssignRequest, current: CurrentUser):
 # ── Status / priority / SLA update ────────────────────────────────────────────
 
 @router.post("/cases/{case_id}/status")
-def update_status(case_id: int, body: StatusUpdateRequest, current: CurrentUser):
-    conn, release = _get_db()
+def update_status(case_id: int, request: Request, body: StatusUpdateRequest, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         require_case_access(cur, current, case_id, write=True)
@@ -585,8 +589,8 @@ def update_status(case_id: int, body: StatusUpdateRequest, current: CurrentUser)
 # ── Notes ─────────────────────────────────────────────────────────────────────
 
 @router.get("/cases/{case_id}/notes")
-def list_notes(case_id: int, current: CurrentUser):
-    conn, release = _get_db()
+def list_notes(case_id: int, request: Request, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         require_case_access(cur, current, case_id)
@@ -602,10 +606,10 @@ def list_notes(case_id: int, current: CurrentUser):
 
 
 @router.post("/cases/{case_id}/notes")
-def add_note(case_id: int, body: NoteRequest, current: CurrentUser):
+def add_note(case_id: int, request: Request, body: NoteRequest, current: CurrentUser):
     if not body.note.strip():
         raise HTTPException(400, "Note cannot be empty")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         require_case_access(cur, current, case_id, write=True)
@@ -638,10 +642,10 @@ def add_note(case_id: int, body: NoteRequest, current: CurrentUser):
 # ── Requirements ──────────────────────────────────────────────────────────────
 
 @router.post("/cases/{case_id}/requirements")
-def add_requirement(case_id: int, body: RequirementCreate, current: CurrentUser):
+def add_requirement(case_id: int, request: Request, body: RequirementCreate, current: CurrentUser):
     if body.requirement_type not in REQUIREMENT_TYPES:
         raise HTTPException(400, f"Invalid type. Must be one of {REQUIREMENT_TYPES}")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         require_case_access(cur, current, case_id, write=True)
@@ -685,11 +689,11 @@ def add_requirement(case_id: int, body: RequirementCreate, current: CurrentUser)
 
 
 @router.patch("/requirements/{req_id}")
-def update_requirement(req_id: int, body: RequirementUpdate, current: CurrentUser):
+def update_requirement(req_id: int, request: Request, body: RequirementUpdate, current: CurrentUser):
     require_underwriter(current)
     if body.status not in REQUIREMENT_STATUSES:
         raise HTTPException(400, f"Invalid status. Must be one of {REQUIREMENT_STATUSES}")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         received_at_sql = "now()" if body.status in ("RECEIVED", "WAIVED") else "NULL"
@@ -751,13 +755,13 @@ def update_requirement(req_id: int, body: RequirementUpdate, current: CurrentUse
 # ── Final decision ────────────────────────────────────────────────────────────
 
 @router.post("/cases/{case_id}/decision")
-def record_decision(case_id: int, body: DecisionRequest, current: CurrentUser):
+def record_decision(case_id: int, request: Request, body: DecisionRequest, current: CurrentUser):
     if body.final_outcome not in {"APPROVED", "APPROVED_RATED", "DECLINED", "POSTPONED"}:
         raise HTTPException(400, "Invalid final outcome")
     if not body.final_reason.strip():
         raise HTTPException(400, "A reason is required for the final decision")
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         require_case_access(cur, current, case_id, write=True)
@@ -884,8 +888,8 @@ def record_decision(case_id: int, body: DecisionRequest, current: CurrentUser):
 # ── Assignable underwriters ───────────────────────────────────────────────────
 
 @router.get("/underwriters")
-def list_underwriters(current: CurrentUser):
-    conn, release = _get_db()
+def list_underwriters(request: Request, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute("""

@@ -208,6 +208,7 @@ export interface QueueCase {
   status?: string;
   created_at?: string;
   assigned_to?: string;
+  case_id?: string; // uw_case UUID for policy issuance
 }
 
 // ─── Claims Transparency ──────────────────────────────────────────

@@ -15,9 +15,8 @@ DELETE /products/{code}/build-table       — delete a BMI band
 
 Tables: products · product_rules · product_decision_thresholds · product_build_table
 """
-from __future__ import annotations
 from typing import Optional
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Request
 from pydantic import BaseModel
 from backend.deps import CurrentUser
 import tempfile
@@ -28,12 +27,14 @@ from backend.services.product_snapshot import create_product_snapshot
 router = APIRouter(prefix="/products", tags=["products"])
 
 
-def _get_db():
+def _get_db(request: Request):
     from database import get_conn, release_conn
     import psycopg2.extras
-    conn = get_conn()
+    conn = get_conn(request, use_request_conn=True)
     conn.cursor_factory = psycopg2.extras.RealDictCursor
-    return conn, release_conn
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 
 # ── Schemas ────────────────────────────────────────────────────────────────────
@@ -204,7 +205,7 @@ class ApproveDraftRequest(BaseModel):
 # ── Product formula attachment ────────────────────────────────────────────────
 
 @router.get("/{code}/benefit-formula")
-def get_product_benefit_formula(code: str, current: CurrentUser):
+def get_product_benefit_formula(code: str, request: Request, current: CurrentUser):
     """Return the active BENEFIT formula attached to a product, if any.
 
     Attachment is intentionally represented by the existing
@@ -212,7 +213,7 @@ def get_product_benefit_formula(code: str, current: CurrentUser):
     configuration screens and integrations an explicit, stable way to inspect
     that attachment without introducing a second formula relationship table.
     """
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
@@ -247,8 +248,8 @@ def get_product_benefit_formula(code: str, current: CurrentUser):
 # ── Products ───────────────────────────────────────────────────────────────────
 
 @router.get("")
-def list_products(current: CurrentUser, exclude_test: bool = False):
-    conn, release = _get_db()
+def list_products(request: Request, current: CurrentUser, exclude_test: bool = False):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         # Build query with optional test product exclusion
@@ -476,8 +477,8 @@ async def delete_product_draft(
 
 
 @router.get("/{code}")
-def get_product(code: str, current: CurrentUser):
-    conn, release = _get_db()
+def get_product(code: str, request: Request, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute("""
@@ -506,10 +507,10 @@ def get_product(code: str, current: CurrentUser):
 
 
 @router.post("", status_code=201)
-def create_product(body: ProductCreate, current: CurrentUser):
+def create_product(request: Request, body: ProductCreate, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(403, "Admins only")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute("SELECT 1 FROM products WHERE product_code=%s", (body.product_code.upper(),))
@@ -562,12 +563,12 @@ def create_product(body: ProductCreate, current: CurrentUser):
 
 
 @router.get("/{code}/formula-labels")
-def get_product_formula_labels(code: str, current: CurrentUser):
+def get_product_formula_labels(code: str, request: Request, current: CurrentUser):
     """Return user label fields required by the product's active formula.
 
     Both BASE_PREMIUM and BENEFIT formulas can reference USER_LABEL inputs.
     """
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
@@ -602,7 +603,7 @@ def get_product_formula_labels(code: str, current: CurrentUser):
 
 
 @router.patch("/{code}")
-def update_product(code: str, body: ProductUpdate, current: CurrentUser):
+def update_product(code: str, request: Request, body: ProductUpdate, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(403, "Admins only")
 
@@ -639,7 +640,7 @@ def update_product(code: str, body: ProductUpdate, current: CurrentUser):
         if df in raw:  # field was explicitly sent
             updates[df] = raw[df] if raw[df] else None
 
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         # Build SET clause with explicit ::date cast for date fields
@@ -683,8 +684,8 @@ def update_product(code: str, body: ProductUpdate, current: CurrentUser):
 # ── Rules ──────────────────────────────────────────────────────────────────────
 
 @router.get("/{code}/rules")
-def get_rules(code: str, current: CurrentUser):
-    conn, release = _get_db()
+def get_rules(code: str, request: Request, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
@@ -718,12 +719,12 @@ def get_rules(code: str, current: CurrentUser):
 
 
 @router.put("/{code}/rules/{rule_id}")
-def update_rule(code: str, rule_id: str, body: RuleUpdate, current: CurrentUser):
+def update_rule(code: str, rule_id: str, request: Request, body: RuleUpdate, current: CurrentUser):
     """Update rule assignment — only modify fields that are explicitly provided.
     This preserves existing debit/flat-extra overrides when only is_enabled is toggled."""
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(403, "Admins only")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
@@ -766,11 +767,11 @@ def update_rule(code: str, rule_id: str, body: RuleUpdate, current: CurrentUser)
 
 
 @router.delete("/{code}/rules/{rule_id}")
-def delete_rule_assignment(code: str, rule_id: str, current: CurrentUser):
+def delete_rule_assignment(code: str, rule_id: str, request: Request, current: CurrentUser):
     """Remove a rule assignment from a product."""
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(403, "Admins only")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
@@ -798,8 +799,8 @@ def delete_rule_assignment(code: str, rule_id: str, current: CurrentUser):
 # ── Thresholds ─────────────────────────────────────────────────────────────────
 
 @router.get("/{code}/thresholds")
-def get_thresholds(code: str, current: CurrentUser):
-    conn, release = _get_db()
+def get_thresholds(code: str, request: Request, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         # Try dedicated thresholds table first
@@ -851,12 +852,12 @@ def get_thresholds(code: str, current: CurrentUser):
 
 
 @router.put("/{code}/thresholds")
-def save_thresholds(code: str, body: ThresholdUpdate, current: CurrentUser):
+def save_thresholds(code: str, request: Request, body: ThresholdUpdate, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(403, "Admins only")
     if not (body.stp_threshold < body.refer_threshold < body.decline_threshold):
         raise HTTPException(400, "Must satisfy: STP < Refer < Decline")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
@@ -926,8 +927,8 @@ def save_thresholds(code: str, body: ThresholdUpdate, current: CurrentUser):
 # ── Build Table ────────────────────────────────────────────────────────────────
 
 @router.get("/{code}/build-table")
-def get_build_table(code: str, current: CurrentUser):
-    conn, release = _get_db()
+def get_build_table(code: str, request: Request, current: CurrentUser):
+    conn, release = _get_db(request)
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
@@ -955,12 +956,12 @@ def get_build_table(code: str, current: CurrentUser):
 
 
 @router.post("/{code}/build-table")
-def add_build_band(code: str, body: BuildBand, current: CurrentUser):
+def add_build_band(code: str, request: Request, body: BuildBand, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(403, "Admins only")
     if body.bmi_min >= body.bmi_max:
         raise HTTPException(400, "BMI Min must be less than BMI Max")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")
@@ -991,10 +992,10 @@ def add_build_band(code: str, body: BuildBand, current: CurrentUser):
 
 
 @router.delete("/{code}/build-table")
-def delete_build_band(code: str, body: DeleteBand, current: CurrentUser):
+def delete_build_band(code: str, request: Request, body: DeleteBand, current: CurrentUser):
     if current.role not in ("admin", "super_admin"):
         raise HTTPException(403, "Admins only")
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         if not _product_owned(conn, code.upper(), current.tenant_id):
             raise HTTPException(404, f"Product '{code}' not found")

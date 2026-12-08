@@ -14,14 +14,15 @@ Handles:  POST /auth/login
 
 Tables:   uw_user · mfa_config · login_attempts · audit_trail
 """
-from __future__ import annotations
 
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import bcrypt
+import psycopg2
 import pyotp
 from fastapi import APIRouter, Depends, Request, HTTPException
 from jose import jwt
@@ -45,6 +46,8 @@ from backend.services.error_handler import (
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+logger = logging.getLogger("uw_platform")
+
 # When cfg.mfa_enforced is true, users with these roles must have TOTP set up.
 MFA_ENFORCED_ROLES = {
     "admin", "super_admin", "underwriter", "senior_underwriter", "agent",
@@ -62,14 +65,6 @@ def _get_db(request=None):
         release_conn(c, request)
     return conn, _release
 
-
-# For public/unauthenticated endpoints (no valid JWT in Authorization header),
-# force a fresh connection from pool to avoid any request-scoped connection
-# left by middleware early-return path.
-def _get_db_public():
-    from database import get_conn, release_conn
-    conn = get_conn(use_request_conn=False)
-    return conn, release_conn
 
 def _assert_admin_target(cur, current: TokenData, username: str, new_role: str | None = None) -> dict:
     """Resolve an administrative target and enforce tenant/role boundaries."""
@@ -160,7 +155,8 @@ async def login(body: LoginRequest, request: Request):
     # Use fresh connection from pool (not request-scoped) since middleware
     # returns early for unauthenticated requests and may leave pooled
     # connections in inconsistent state.
-    conn, release = _get_db_public()
+    from database import get_conn, release_conn
+    conn = get_conn(use_request_conn=False)
     ip = request.client.host if request.client else None
     try:
         # Ensure clean transaction state
@@ -179,7 +175,7 @@ async def login(body: LoginRequest, request: Request):
             _update_last_login(conn, result["username"])
             conn.commit()
             return TokenResponse(
-                access_token=_make_token(result["username"], result["role"], result["tenant_id"]),
+                access_token=_make_token(result["username"], result["role"], result["tenant_id"], conn=conn),
                 username=result["username"],
                 role=result["role"],
                 full_name=result.get("full_name"),
@@ -273,6 +269,7 @@ async def login(body: LoginRequest, request: Request):
                 body.username, user_dict["role"], user_dict["tenant_id"],
                 expires_minutes=5,
                 token_kind="mfa_challenge",
+                conn=conn,
             )
             _audit(conn, "MFA_CHALLENGE", body.username, body.username, {"ip": ip}, ip,
                    tenant_id=user_dict.get("tenant_id"))
@@ -288,7 +285,7 @@ async def login(body: LoginRequest, request: Request):
             )
 
         # No MFA — issue full token
-        token = _make_token(body.username, user_dict["role"], user_dict["tenant_id"])
+        token = _make_token(body.username, user_dict["role"], user_dict["tenant_id"], conn=conn)
         _update_last_login(conn, body.username)
         _audit(conn, "LOGIN_SUCCESS", body.username, body.username, {"ip": ip, "mfa": False}, ip,
                tenant_id=user_dict.get("tenant_id"))
@@ -303,8 +300,15 @@ async def login(body: LoginRequest, request: Request):
             tenant_name=user_dict.get("tenant_name"),
             password_change_required=bool(user_dict.get("must_change_password")),
         )
+    except psycopg2.Error as db_exc:
+        logger.error("Database error during login", exc_info=db_exc)
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable")
     finally:
-        release(conn)
+        # Ensure connection is always released back to pool
+        try:
+            release_conn(conn)
+        except Exception as release_exc:
+            logger.warning("Failed to release connection in login endpoint", exc_info=release_exc)
 
 
 def _record_failed(conn, username: str, ip: str | None):
@@ -361,7 +365,8 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request):
         raise_mfa_invalid("Invalid MFA challenge")
 
     # Session token in body, not Authorization header — middleware won't find it.
-    conn, release = _get_db_public()
+    from database import get_conn, release_conn
+    conn = get_conn(use_request_conn=False)
     try:
         # Ensure clean transaction state
         conn.rollback()
@@ -396,15 +401,22 @@ async def verify_mfa(body: MFAVerifyRequest, request: Request):
         conn.commit()
         cur.close()
 
-        token = _make_token(body.username, role, tenant_id)
+        token = _make_token(body.username, role, tenant_id, conn=conn)
         _update_last_login(conn, body.username)
         _audit(conn, "MFA_SUCCESS", body.username, body.username, {"ip": ip}, ip,
                tenant_id=tenant_id)
         conn.commit()
 
         return TokenResponse(access_token=token, username=body.username, role=role, tenant_id=tenant_id)
+    except psycopg2.Error as db_exc:
+        logger.error("Database error during MFA verify", exc_info=db_exc)
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable")
     finally:
-        release(conn)
+        # Ensure connection is always released back to pool
+        try:
+            release_conn(conn)
+        except Exception as release_exc:
+            logger.warning("Failed to release connection in MFA verify endpoint", exc_info=release_exc)
 
 
 # ── MFA Enrollment ────────────────────────────────────────────────────────────
@@ -828,7 +840,8 @@ async def forgot_password(body: dict, request: Request):
         return {"message": "If that account exists, a reset link has been sent."}
 
     # Public endpoint — no auth header
-    conn, release = _get_db_public()
+    from database import get_conn, release_conn
+    conn = get_conn(use_request_conn=False)
     try:
         # Ensure clean transaction state
         conn.rollback()
@@ -959,8 +972,7 @@ async def forgot_password(body: dict, request: Request):
                 server.login(smtp_user, smtp_pass)
                 server.sendmail(smtp_from, email_addr, msg.as_string())
         except Exception as mail_err:
-            import logging
-            logging.getLogger("uw_platform").error(f"Password reset email failed: {mail_err}")
+            logger.error(f"Password reset email failed: {mail_err}")
 
         _audit(conn, "PASSWORD_RESET_REQUESTED", user["username"],
                user["username"], {"ip": request.client.host if request.client else None},
@@ -968,8 +980,15 @@ async def forgot_password(body: dict, request: Request):
         conn.commit()
 
         return {"message": "If that account exists, a reset link has been sent."}
+    except psycopg2.Error as db_exc:
+        logger.error("Database error during forgot password", exc_info=db_exc)
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable")
     finally:
-        release(conn)
+        # Ensure connection is always released back to pool
+        try:
+            release_conn(conn)
+        except Exception as release_exc:
+            logger.warning("Failed to release connection in forgot password endpoint", exc_info=release_exc)
 
 
 @router.post("/verify-reset-mfa")
@@ -985,7 +1004,8 @@ async def verify_reset_mfa(request: Request, body: dict):
         raise HTTPException(status_code=400, detail="token and totp_code are required")
 
     # Public endpoint — token in body, not auth header
-    conn, release = _get_db_public()
+    from database import get_conn, release_conn
+    conn = get_conn(use_request_conn=False)
     try:
         # Ensure clean transaction state
         conn.rollback()
@@ -1031,8 +1051,15 @@ async def verify_reset_mfa(request: Request, body: dict):
         conn.commit()
         cur.close()
         return {"message": "MFA verified", "username": t["username"]}
+    except psycopg2.Error as db_exc:
+        logger.error("Database error during verify reset MFA", exc_info=db_exc)
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable")
     finally:
-        release(conn)
+        # Ensure connection is always released back to pool
+        try:
+            release_conn(conn)
+        except Exception as release_exc:
+            logger.warning("Failed to release connection in verify reset MFA endpoint", exc_info=release_exc)
 
 
 @router.post("/reset-password-confirm")
@@ -1049,7 +1076,8 @@ async def reset_password_confirm(request: Request, body: dict):
     _validate_password_strength(new_password)
 
     # Public endpoint — token in body, not auth header
-    conn, release = _get_db_public()
+    from database import get_conn, release_conn
+    conn = get_conn(use_request_conn=False)
     try:
         # Ensure clean transaction state
         conn.rollback()
@@ -1101,8 +1129,15 @@ async def reset_password_confirm(request: Request, body: dict):
         conn.commit()
         cur.close()
         return {"message": "Password reset successfully. You can now log in."}
+    except psycopg2.Error as db_exc:
+        logger.error("Database error during reset password confirm", exc_info=db_exc)
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable")
     finally:
-        release(conn)
+        # Ensure connection is always released back to pool
+        try:
+            release_conn(conn)
+        except Exception as release_exc:
+            logger.warning("Failed to release connection in reset password confirm endpoint", exc_info=release_exc)
 
 
 # ── MFA Setup ─────────────────────────────────────────────────────────────────

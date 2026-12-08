@@ -11,7 +11,6 @@ The evaluate endpoint delegates the actual rules engine to
 services/uw_engine.py.  This router handles HTTP, DB persistence,
 and audit logging.
 """
-from __future__ import annotations
 
 import json
 import logging
@@ -19,7 +18,7 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Request
 from pydantic import BaseModel, model_validator
 
 from deps import CurrentUser
@@ -38,9 +37,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/underwriting", tags=["underwriting"])
 
 
-def _get_db():
+def _get_db(request: Request):
     from database import get_conn, release_conn
-    return get_conn(), release_conn
+    import psycopg2.extras
+    conn = get_conn(request, use_request_conn=True)
+    conn.cursor_factory = psycopg2.extras.RealDictCursor
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 
 # ── Evaluate request schema ───────────────────────────────────────────────────
@@ -351,6 +355,7 @@ def _calc_bmi(applicant: dict) -> float | None:
 
 @router.post("/evaluate")
 def evaluate(
+    request: Request,
     body: EvaluateRequest,
     current: FlexibleAuth,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
@@ -367,7 +372,7 @@ def evaluate(
     # ── Authority limit check for agents ──────────────────────────────────────────
     # Agents with an authority_limit cannot submit cases exceeding that limit
     if current.role == "agent":
-        conn_auth, release_auth = _get_db()
+        conn_auth, release_auth = _get_db(request)
         try:
             cur_auth = conn_auth.cursor()
             cur_auth.execute(
@@ -392,7 +397,7 @@ def evaluate(
     # Load product terms to use as defaults if not provided
     # Use new integer columns (benefit_term_yrs, premium_term_yrs) as primary,
     # fall back to legacy text columns (benefit_terms, premium_terms) for backward compatibility
-    conn_prod, release_prod = _get_db()
+    conn_prod, release_prod = _get_db(request)
     try:
         import psycopg2.extras
         conn_prod.cursor_factory = psycopg2.extras.RealDictCursor
@@ -457,12 +462,11 @@ def evaluate(
         prem_conn, prem_release = get_conn(), release_conn
         try:
             engine = PremiumEngine(prem_conn, tenant_id=current.tenant_id)
-            prem = engine.calculate(
+            prem = engine.calculate_full_premium(
                 product_code=body.product_code,
                 applicant=body.model_dump(),
                 uw_result={"net_debit_points": result.get("net_debit_points", 0), "risk_class": result.get("risk_class")},
                 mode=body.premium_mode or "ANNUAL",
-                formula_type="BASE_PREMIUM",
             )
             if not prem.get("error") and prem.get("formula_found"):
                 result["approved_premium"] = prem.get("annual_premium")
@@ -479,6 +483,8 @@ def evaluate(
                     "all_modes":           prem.get("all_modes"),
                     "steps":               prem.get("steps_executed"),
                     "formula_name":        prem.get("formula_name"),
+                    "substandard_loading": prem.get("substandard_loading"),
+                    "flat_extra":          prem.get("flat_extra"),
                 }
             else:
                 result["premium_detail"] = {"error": prem.get("error", "Formula not found")}
@@ -494,7 +500,7 @@ def evaluate(
         result["net_debit_points"]   = new_debits
         result["icd10_codes"]        = icd10_codes
         result["icd10_debit_points"] = extra_debits
-        conn2, release2 = _get_db()
+        conn2, release2 = _get_db(request)
         try:
             import psycopg2.extras
             conn2.cursor_factory = psycopg2.extras.RealDictCursor
@@ -549,7 +555,7 @@ def evaluate(
         if isinstance(exc, IdempotencyConflict):
             raise_conflict_error(str(exc))
         logger.error("Canonical evaluation persistence failed", exc_info=exc)
-        raise_service_unavailable("Underwriting persistence", "Underwriting decision could not be committed. No case was issued.")
+        raise_service_unavailable("Underwriting persistence: Underwriting decision could not be committed. No case was issued.")
 
     # ── Enqueue outbox event for case.referred ────────────────────────────────
     case_id = result.get("case_id")
@@ -1244,13 +1250,13 @@ def list_cases(current: CurrentUser, page_size: int = 50, page: int = 1):
 
 
 @router.get("/dashboard-stats")
-def dashboard_stats(current: CurrentUser):
+def dashboard_stats(request: Request, current: CurrentUser):
     """
     Aggregate decision counts across BOTH single-evaluate (policy_admin_queue)
     and batch-processed (batch_job_records) records, for the main Dashboard.
     Excludes DRY_RUN and ERROR-status rows to match Performance Analytics.
     """
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         tenant_id = current.tenant_id if current else "00000000-0000-0000-0000-000000000001"

@@ -57,7 +57,7 @@ const PARAMETER_OPTIONS = [
 ];
 
 const API = "/uw-scales";
-const token = () => localStorage.getItem("access_token") || "";
+const token = () => localStorage.getItem("riskuw_token") || "";
 const hdrs = () => ({
   "Content-Type": "application/json",
   Authorization: `Bearer ${token()}`,

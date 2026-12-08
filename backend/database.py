@@ -158,8 +158,14 @@ def clear_request_conn(request, token: contextvars.Token | None = None) -> None:
     """Clear the request-scoped connection from request.state and context variable."""
     if hasattr(request.state, "db_conn"):
         del request.state.db_conn
+    # Always reset the context variable to avoid stale connections leaking across requests.
+    # If token is provided, use it for precise reset. Otherwise, set to None directly.
     if token is not None:
         _request_conn.reset(token)
+    else:
+        # Fallback: directly set to None. This handles cases where set_request_conn
+        # wasn't called (exception before it) but context var has stale value.
+        _request_conn.set(None)
 
 
 def release_conn(conn: psycopg2.extensions.connection, request=None) -> None:
@@ -183,10 +189,25 @@ def release_conn(conn: psycopg2.extensions.connection, request=None) -> None:
         try:
             # Read-only and rejected requests must not retain locks/transactions.
             if not conn.closed:
-                conn.rollback()
+                try:
+                    conn.rollback()
+                except Exception:
+                    # If rollback fails (e.g., aborted transaction), the connection
+                    # is in an unusable state. Close it instead of returning to pool.
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    return
             _pool.putconn(conn)
         except Exception as exc:
             logger.warning("release_conn failed", exc_info=exc)
+            # Ensure connection is closed on any other failure
+            try:
+                if conn and not conn.closed:
+                    conn.close()
+            except Exception:
+                pass
 
 
 def close_pool() -> None:
@@ -200,13 +221,20 @@ def close_pool() -> None:
 
 def health_check() -> bool:
     """Returns True if the DB is reachable."""
+    conn = None
     try:
-        conn = get_conn()
+        # Use fresh connection (not request-scoped) to avoid context variable leaks
+        # from previous requests in the same async task.
+        conn = get_conn(use_request_conn=False)
         cur = conn.cursor()
         cur.execute("SELECT 1")
         cur.close()
         release_conn(conn)
+        conn = None  # Mark as released
         return True
     except Exception as exc:
         logger.error("DB health check failed", exc_info=exc)
         return False
+    finally:
+        if conn is not None:
+            release_conn(conn)

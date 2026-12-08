@@ -111,7 +111,7 @@ const STATS = [
   { label: 'Performance targets', value: 'Pilot-defined' },
 ]
 
-type Step = 'credentials' | 'mfa' | 'forgot' | 'reset_mfa' | 'reset_password' | 'reset_done'
+type Step = 'credentials' | 'mfa' | 'forgot' | 'reset_mfa' | 'reset_password' | 'reset_done' | 'change_password' | 'change_done'
 
 /* ═══════════════════════════════════════════════════════════════ */
 export default function LoginPage() {
@@ -126,6 +126,7 @@ export default function LoginPage() {
   const [form] = Form.useForm()
   const [forgotForm] = Form.useForm()
   const [resetForm] = Form.useForm()
+  const [changePasswordForm] = Form.useForm()
 
   // MFA enrollment state
   const [enrollRequired, setEnrollRequired] = useState(false)
@@ -140,6 +141,16 @@ export default function LoginPage() {
   const [ssoLoading, setSsoLoading] = useState(false)
 
   useEffect(() => { setError('') }, [step])
+
+  // Auto-redirect after forced password change (user is already logged in)
+  useEffect(() => {
+    if (step === 'change_done') {
+      const timer = setTimeout(() => {
+        window.location.href = '/'
+      }, 1500)
+      return () => clearTimeout(timer)
+    }
+  }, [step])
 
   // Load active SSO providers for the login card
   useEffect(() => {
@@ -223,6 +234,20 @@ export default function LoginPage() {
         }
         return
       }
+      // No MFA required — check if password change is forced
+      if (data.password_change_required) {
+        const user: AuthUser = {
+          username:    data.username ?? values.username,
+          role:        data.role ?? 'underwriter',
+          full_name:   data.full_name ?? '',
+          token:       data.access_token,
+          tenant_id:   data.tenant_id ?? '',
+          tenant_name: data.tenant_name ?? '',
+        }
+        setUser(user)
+        setStep('change_password')
+        return
+      }
       const user: AuthUser = {
         username:    data.username ?? values.username,
         role:        data.role ?? 'underwriter',
@@ -254,7 +279,11 @@ export default function LoginPage() {
         tenant_name: data.tenant_name ?? '',
       }
       setUser(user)
-      message.success('Authenticated successfully')
+      if (data.password_change_required) {
+        setStep('change_password')
+      } else {
+        message.success('Authenticated successfully')
+      }
     } catch (error: unknown) {
       setError(apiErrorMessage(error, 'Invalid code. Please try again.'))
     } finally {
@@ -277,7 +306,11 @@ export default function LoginPage() {
         tenant_name: data.tenant_name ?? '',
       }
       setUser(user)
-      message.success('MFA enabled — you are signed in')
+      if (data.password_change_required) {
+        setStep('change_password')
+      } else {
+        message.success('MFA enabled — you are signed in')
+      }
     } catch (error: unknown) {
       setError(apiErrorMessage(error, 'Invalid code. Please try again.'))
     } finally {
@@ -325,6 +358,34 @@ export default function LoginPage() {
     } catch (e: unknown) {
       const err = e as { response?: { data?: { detail?: string } } }
       setError(err.response?.data?.detail ?? 'Reset failed. The link may have expired.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  /* ── Force password change (after login when must_change_password=true) ── */
+  const handleChangePassword = async (values: { new_password: string; confirm_password: string }) => {
+    if (values.new_password !== values.confirm_password) {
+      setError('Passwords do not match'); return
+    }
+    setLoading(true); setError('')
+    try {
+      // Use the user's own username from the auth store
+      const { user } = useAuthStore.getState()
+      const username = user?.username
+      if (!username) throw new Error('No user session')
+      // Call the admin reset-password endpoint (actor is self)
+      await fetch(`/auth/users/${username}/reset-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('riskuw_token')}`,
+        },
+        body: JSON.stringify({ new_password: values.new_password, actor_username: username }),
+      })
+      setStep('change_done')
+    } catch (e: unknown) {
+      setError('Password change failed. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -667,6 +728,70 @@ export default function LoginPage() {
       </>
     )
 
+    /* ── force password change after login ── */
+    if (step === 'change_password') return (
+      <>
+        <div style={{ marginBottom: 32 }}>
+          <div style={{
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            width: 56, height: 56, background: 'rgba(0,212,170,0.1)',
+            border: '1.5px solid rgba(0,212,170,0.3)', borderRadius: '50%', marginBottom: 20,
+          }}>
+            <LockOutlined style={{ fontSize: 22, color: 'var(--teal-400)' }} />
+          </div>
+          <h2 style={{
+            fontFamily: 'var(--font-display)', fontWeight: 700,
+            fontSize: 26, color: 'var(--white)', letterSpacing: '-0.02em', marginBottom: 8,
+          }}>Change Your Password</h2>
+          <p style={{ color: 'var(--slate-400)', fontSize: 14 }}>
+            Your administrator requires you to set a new password before continuing.
+          </p>
+        </div>
+        {error && <Alert message={error} type="error" showIcon style={{ marginBottom: 16 }} />}
+        <Form form={changePasswordForm} onFinish={handleChangePassword} layout="vertical" requiredMark={false}>
+          <Form.Item name="new_password" label="New Password"
+            rules={[
+              { required: true, message: 'Password is required' },
+              { min: 8, message: 'At least 8 characters' },
+            ]}>
+            <Input.Password prefix={<LockOutlined style={{ color: 'var(--slate-500)' }} />}
+              placeholder="New password" size="large" autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item name="confirm_password" label="Confirm Password" style={{ marginTop: 16 }}
+            rules={[{ required: true, message: 'Please confirm your password' }]}>
+            <Input.Password prefix={<LockOutlined style={{ color: 'var(--slate-500)' }} />}
+              placeholder="Repeat new password" size="large" autoComplete="new-password" />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={loading} size="large" block
+            style={{ marginTop: 24, height: 48, fontSize: 15, fontWeight: 600 }}
+            icon={<ArrowRightOutlined />} iconPosition="end">
+            Update Password
+          </Button>
+        </Form>
+      </>
+    )
+
+    /* ── password changed success ── */
+    if (step === 'change_done') return (
+      <div style={{ textAlign: 'center' }}>
+        <div style={{
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          width: 72, height: 72, background: 'rgba(0,212,170,0.1)',
+          border: '1.5px solid rgba(0,212,170,0.3)', borderRadius: '50%', marginBottom: 24,
+        }}>
+          <CheckCircleOutlined style={{ fontSize: 34, color: 'var(--teal-400)' }} />
+        </div>
+        <h2 style={{
+          fontFamily: 'var(--font-display)', fontWeight: 700,
+          fontSize: 26, color: 'var(--white)', letterSpacing: '-0.02em', marginBottom: 12,
+        }}>Password Updated!</h2>
+        <p style={{ color: 'var(--slate-400)', fontSize: 14, lineHeight: 1.7, marginBottom: 32 }}>
+          Your password has been changed successfully.<br />
+          Redirecting to your workspace...
+        </p>
+      </div>
+    )
+
     /* ── success ── */
     if (step === 'reset_done') return (
       <div style={{ textAlign: 'center' }}>
@@ -746,7 +871,7 @@ export default function LoginPage() {
             </span>
           </h1>
           <p style={{ marginTop: 20, color: 'var(--slate-400)', fontSize: 15, lineHeight: 1.7, maxWidth: 400 }}>
-            Enterprise underwriting automation for Indian insurance carriers —
+            Enterprise underwriting automation for insurance carriers —
             life, health, motor, and reinsurance in a single platform.
           </p>
         </div>

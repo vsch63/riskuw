@@ -76,9 +76,13 @@ app = FastAPI(
 # ── CORS ─────────────────────────────────────────────────────────────────────
 # In production nginx strips the origin header so only localhost matters here.
 # Add your actual domain if calling the API directly from the browser.
+# Include both HTTP and HTTPS since the site may be accessed via either.
 _origins = [
     "http://localhost:5173",     # Vite dev server
     "http://localhost:3000",
+    "http://localhost:3002",     # Docker frontend port
+    "http://riskuw.online",
+    "http://www.riskuw.online",
     "https://riskuw.online",
     "https://www.riskuw.online",
 ]
@@ -95,6 +99,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Force HTTPS scheme for redirect URLs when behind SSL-terminating proxy
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+
+class ForceHTTPSRedirectMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        # Trust X-Forwarded-Proto from nginx (SSL termination at host nginx)
+        forwarded_proto = request.headers.get("x-forwarded-proto")
+        if forwarded_proto:
+            request.scope["scheme"] = forwarded_proto
+        response = await call_next(request)
+        return response
+
+app.add_middleware(ForceHTTPSRedirectMiddleware)
 
 # ── Request ID / Correlation ID middleware ──────────────────────────────────
 # Must come after CORS but before other middleware that might need request_id
@@ -198,6 +217,7 @@ legacy_router.include_router(system_router)
 legacy_router.include_router(audit_router)
 legacy_router.include_router(siem_router)
 legacy_router.include_router(uw_scales_router,       prefix="/uw-scales",       tags=["UW Scales"])
+legacy_router.include_router(policy_router)
 legacy_router.include_router(rules_router)
 legacy_router.include_router(premium_formula_router)
 legacy_router.include_router(gst_modal_router)
@@ -295,7 +315,6 @@ except ImportError:
 app.include_router(ocr_router)
 app.include_router(icd10_router)
 app.include_router(agent_router)
-app.include_router(policy_router)
 app.include_router(outbox_router)
 
 try:

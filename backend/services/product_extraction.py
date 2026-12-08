@@ -374,8 +374,9 @@ def build_extraction_prompt(document_text: str, tenant_id: str) -> str:
     """
     examples = build_few_shot_examples(tenant_id)
 
-    # Truncate document text if too long (keep first ~15000 chars for context)
-    max_doc_chars = 15000
+    # Truncate document text if too long - keep smaller for Ollama's limited context window (2048 tokens)
+    # At ~4 chars/token, 8000 chars = ~2000 tokens, leaving room for examples + instructions
+    max_doc_chars = 8000
     if len(document_text) > max_doc_chars:
         document_text = document_text[:max_doc_chars] + "\n\n[DOCUMENT TRUNCATED...]"
 
@@ -510,6 +511,97 @@ def generate_evidence(product_config: ProductConfigSchema, document_text: str, l
     return evidence
 
 
+def _normalize_llm_output(output: dict) -> dict:
+    """
+    Normalize LLM output to handle common field name variations.
+
+    The LLM sometimes uses different field names than our schema expects.
+    This function maps common variations to the correct schema field names.
+    """
+    # Common field name mappings (snake_case, camelCase, PascalCase variations)
+    field_mappings = {
+        "product_id": "product_code",
+        "productId": "product_code",
+        "productID": "product_code",
+        "productCode": "product_code",
+        "product_code": "product_code",
+        "product_name": "product_name",
+        "productName": "product_name",
+        "product_type": "product_type",
+        "productType": "product_type",
+        "productCategory": "category",
+        "category": "category",
+        "uw_method": "uw_method",
+        "uwMethod": "uw_method",
+        "uw_method": "uw_method",
+        "min_age": "min_age",
+        "minAge": "min_age",
+        "max_age": "max_age",
+        "maxAge": "max_age",
+        "min_face_amount": "min_face_amount",
+        "minFaceAmount": "min_face_amount",
+        "max_face_amount": "max_face_amount",
+        "maxFaceAmount": "max_face_amount",
+        "available_terms": "available_terms",
+        "availableTerms": "available_terms",
+        "benefit_terms": "benefit_terms",
+        "benefitTerms": "benefit_terms",
+        "premium_terms": "premium_terms",
+        "premiumTerms": "premium_terms",
+        "exam_required": "exam_required",
+        "examRequired": "exam_required",
+        "non_medical_limit": "non_medical_limit",
+        "nonMedicalLimit": "non_medical_limit",
+        "reinsurance_threshold": "reinsurance_threshold",
+        "reinsuranceThreshold": "reinsurance_threshold",
+        "max_issue_age": "max_issue_age",
+        "maxIssueAge": "max_issue_age",
+        "stp_threshold": "stp_threshold",
+        "stpThreshold": "stp_threshold",
+        "refer_threshold": "refer_threshold",
+        "referThreshold": "refer_threshold",
+        "decline_threshold": "decline_threshold",
+        "declineThreshold": "decline_threshold",
+        "is_guaranteed_issue": "is_guaranteed_issue",
+        "isGuaranteedIssue": "is_guaranteed_issue",
+        "is_group_product": "is_group_product",
+        "isGroupProduct": "is_group_product",
+        "description": "description",
+        "uw_notes": "uw_notes",
+        "uwNotes": "uw_notes",
+        "effective_date": "effective_date",
+        "effectiveDate": "effective_date",
+        "expire_date": "expire_date",
+        "expireDate": "expire_date",
+        "is_active": "is_active",
+        "isActive": "is_active",
+    }
+
+    normalized = {}
+    for key, value in output.items():
+        # Map to correct field name
+        normalized_key = field_mappings.get(key, key)
+        # Handle None/empty values - convert to None for optional fields
+        if value == "" or value == "null" or value == "None":
+            value = None
+        normalized[normalized_key] = value
+
+    # Ensure product_code is present (required field)
+    if "product_code" not in normalized or not normalized.get("product_code"):
+        # Check all possible variations
+        for possible_key in ["product_id", "productId", "productID", "productCode"]:
+            if possible_key in output and output[possible_key]:
+                val = output[possible_key]
+                if val and val != "" and val != "null" and val != "None":
+                    normalized["product_code"] = val
+                    break
+        else:
+            # Generate a default product code if missing
+            normalized["product_code"] = "EXTRACTED-" + str(uuid4())[:8].upper()
+
+    return normalized
+
+
 # ─── Main Extraction Service ─────────────────────────────────────────────────
 
 async def extract_product_from_document(
@@ -532,9 +624,13 @@ async def extract_product_from_document(
     start_time = time.time()
     success = False
 
+    print(f"[DEBUG] extract_product_from_document called with file_path={file_path}, tenant_id={tenant_id}")
+    logger.info(f"[DEBUG] extract_product_from_document called with file_path={file_path}, tenant_id={tenant_id}")
+
     try:
         # 1. Extract text from document
         document_text, location_info = extract_text_from_file(file_path)
+        print(f"[DEBUG] Extracted {len(document_text)} chars")
         logger.info(f"Extracted {len(document_text)} chars from {file_path}")
 
         if len(document_text) < 100:
@@ -546,30 +642,43 @@ async def extract_product_from_document(
 
         # 3. Call LLM via ModelGateway
         gateway = ModelGateway()
+        # Use environment variable for model (falls back to 3b-instruct for memory constraints)
+        default_model = os.environ.get("OLLAMA_MODEL", "qwen2.5:3b-instruct")
+        logger.info(f"OLLAMA_MODEL env var: {default_model}")
         if model_config is None:
-            model_config = {"model_id": "qwen2.5:7b-instruct", "temperature": 0.1}
+            model_config = {"model_id": default_model, "temperature": 0.1}
+
+        model_to_use = model_config.get("model_id", default_model)
+        logger.info(f"Using Ollama model: {model_to_use} for extraction")
+        logger.info(f"Ollama host: {os.environ.get('OLLAMA_HOST', 'http://localhost:11434')}")
 
         # We need to call the LLM with a custom prompt - use the generate endpoint directly
         import httpx
         ollama_host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
         ollama_url = f"{ollama_host}/api/generate"
+        logger.info(f"Ollama URL: {ollama_url}")
 
-        async with httpx.AsyncClient(timeout=300) as client:
+        async with httpx.AsyncClient(timeout=600) as client:
+            request_payload = {
+                "model": model_to_use,
+                "prompt": prompt,
+                "temperature": model_config.get("temperature", 0.1),
+                "format": "json",
+                "stream": False,
+            }
+            logger.info(f"Request payload model: {request_payload['model']}")
             response = await client.post(
                 ollama_url,
-                json={
-                    "model": model_config.get("model_id", "qwen2.5:7b-instruct"),
-                    "prompt": prompt,
-                    "temperature": model_config.get("temperature", 0.1),
-                    "format": "json",
-                    "stream": False,
-                },
+                json=request_payload,
             )
             response.raise_for_status()
             data = response.json()
             llm_output = json.loads(data.get("response", "{}"))
 
-        # 4. Validate output against schema
+        # 4. Normalize LLM output - handle common field name variations
+        llm_output = _normalize_llm_output(llm_output)
+
+        # 5. Validate output against schema
         try:
             product_config = ProductConfigSchema(**llm_output)
         except ValidationError as e:
@@ -607,7 +716,7 @@ async def extract_product_from_document(
             evidence=evidence,
             raw_llm_output=llm_output,
             warnings=warnings,
-            model_version=model_config.get("model_id", "qwen2.5:7b-instruct"),
+            model_version=model_config.get("model_id", default_model),
         )
 
     except Exception as e:

@@ -6,7 +6,6 @@ Rate limiting with per-tenant quotas (Tier1: security & trust).
 Uses Redis-backed token bucket (sliding window) with configurable
 per-tenant limits. Integrated via FastAPI dependency injection.
 """
-from __future__ import annotations
 
 import time
 from dataclasses import dataclass

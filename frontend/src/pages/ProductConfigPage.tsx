@@ -495,8 +495,6 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
   const [saving, setSaving] = useState(false)
   const [prodData, setProdData] = useState<Record<string, any> | null>(null)
   const [form]              = Form.useForm()
-  const [isGI, setIsGI]     = useState(false)
-  const [isGP, setIsGP]     = useState(false)
 
   const mapProduct = (d: any) => ({
     ...d,
@@ -510,13 +508,11 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
 
   const load = async () => {
     setLoad(true)
-    setProdData(null)
     try {
       const r = await api.get(`/products/${code}`)
       const mp = mapProduct(r.data)
       setProdData(mp)
-      setIsGI(Boolean(mp.is_guaranteed_issue))
-      setIsGP(Boolean(mp.is_group_product))
+      form.setFieldsValue(mp)
     } catch { message.error('Failed to load product') }
     finally { setLoad(false) }
   }
@@ -529,8 +525,12 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
   }
 
   const save = async () => {
+    try {
+      await form.validateFields()
+    } catch {
+      return
+    }
     const v = form.getFieldsValue(true)
-    console.log('SAVE is_guaranteed_issue:', v.is_guaranteed_issue, 'is_group_product:', v.is_group_product)
     const errs = []
     if (!v.product_name?.trim()) errs.push('Product Name is required')
     if (v.min_age >= v.max_age)  errs.push('Min Age must be less than Max Age')
@@ -548,8 +548,9 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
         available_terms:     parseTerms(v.available_terms),
         effective_date:      v.effective_date || null,
         expire_date:         v.expire_date || null,
-        is_guaranteed_issue: isGI,
-        is_group_product:    isGP,
+        is_guaranteed_issue: Boolean(v.is_guaranteed_issue),
+        is_group_product:    Boolean(v.is_group_product),
+        is_active:           v.is_active !== false,
       }
       for (const f of STRING_FIELDS) {
         if (payload[f] === false || payload[f] === undefined) delete payload[f]
@@ -558,7 +559,6 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
       await api.patch(`/products/${code}`, payload)
       message.success('Product updated successfully')
       onSaved()
-      setProdData(null)  // force re-render
       load()  // reload form to confirm saved values
     } catch(e:any) {
       const detail = e?.response?.data?.detail || e?.message || 'Save failed'
@@ -570,7 +570,7 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
 
   return (
     <div style={{ maxWidth: 860 }}>
-      <Form key={prodData ? JSON.stringify({gi: prodData.is_guaranteed_issue, gp: prodData.is_group_product, ia: prodData.is_active}) : "loading"} form={form} initialValues={prodData || {}} layout="vertical" requiredMark={false}>
+      <Form form={form} initialValues={prodData} layout="vertical" requiredMark={false}>
         {/* Identity */}
         <div style={card}>
           <div style={secTitle}>Product Identity</div>
@@ -582,7 +582,7 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
           <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:16 }}>
             <Form.Item name="product_name" label="Product Name *" rules={[{required:true}]} help="Full marketing name of the product"><Input placeholder="e.g. Individual Term Life 20yr"/></Form.Item>
             <Form.Item name="product_type" label="Product Type *" help="Broad classification — Term, Endowment, ULIP, etc.">
-              <Select onChange={(v: string) => { if (v.toLowerCase().startsWith("group")) setIsGP(true); else setIsGP(false) }} placeholder="Select type…">{PRODUCT_TYPES.map(t => <Option key={t} value={t}>{t}</Option>)}</Select>
+              <Select onChange={(v: string) => { form.setFieldValue('is_group_product', v.toLowerCase().startsWith('group')) }} placeholder="Select type…">{PRODUCT_TYPES.map(t => <Option key={t} value={t}>{t}</Option>)}</Select>
             </Form.Item>
             <Form.Item name="category" label="Product Category *" help="Individual, Group, or Micro-insurance">
               <Select placeholder="Select category…">{CATEGORIES.map(c => <Option key={c} value={c}>{c}</Option>)}</Select>
@@ -626,7 +626,6 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
             <Form.Item name="exam_required" label="Exam Required" help="When a medical exam is mandatory for this product">
               <Select placeholder="Select…">{EXAM_OPTIONS.map(e => <Option key={e} value={e}>{e}</Option>)}</Select>
             </Form.Item>
-
           </div>
         </div>
 
@@ -675,16 +674,12 @@ function EditProductTab({ code, onSaved }: { code: string; onSaved: () => void }
         {/* Additional Settings */}
         <div style={card}>
           <div style={secTitle}>Additional Settings</div>
-          <div style={{ display:'flex', gap:24, marginBottom:16 }}>
-            <div style={{ display:"flex", alignItems:"center", gap:8, margin:0 }}>
-              <Switch checked={isGI} onChange={v => setIsGI(v)}/>
-              <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:8 }}>Guaranteed Issue</span>
-            </div>
-            <div style={{ display:"flex", alignItems:"center", gap:8, margin:0, marginTop:8 }}>
-              <Switch checked={isGP} onChange={v => setIsGP(v)}/>
-              <span style={{ fontSize:13, color:'var(--slate-400)', marginLeft:8 }}>Group Product</span>
-            </div>
-          </div>
+          <Form.Item name="is_guaranteed_issue" label="Guaranteed Issue" valuePropName="checked" style={{ marginBottom: 16 }}>
+            <Switch checkedChildren="Yes" unCheckedChildren="No"/>
+          </Form.Item>
+          <Form.Item name="is_group_product" label="Group Product" valuePropName="checked" style={{ marginBottom: 16 }}>
+            <Switch checkedChildren="Yes" unCheckedChildren="No"/>
+          </Form.Item>
           <Form.Item name="description" label="Product Description" help="Customer-facing description shown on proposal forms and letters">
             <TextArea rows={3} placeholder="e.g. A pure protection term plan providing life cover for a specified period…"/>
           </Form.Item>
@@ -746,12 +741,14 @@ function ProductScalesTab({ code }: { code: string }) {
       const availableData = Array.isArray(scaleRes.data) ? scaleRes.data : []
       setAttachments(attachmentsData)
       setAvailable(availableData)
+      // Show informative message if no scales attached (not an error)
       if (attachmentsData.length === 0 && availableData.length > 0) {
         message.info('No scales attached to this product')
       } else if (availableData.length === 0) {
         message.warning('No UW scales available. Create scales first.')
       }
     } catch (e: any) {
+      // Only show error for actual failures, not empty results
       const detail = e?.response?.data?.detail
       if (e?.response?.status === 404) {
         message.info('No scales attached to this product')
@@ -1113,7 +1110,7 @@ export default function ProductConfigPage() {
     {
       key: 'ai-extract',
       label: <span><FileTextOutlined style={{ marginRight: 6 }} /> AI Extract</span>,
-      children: selected ? <ProductExtractionPanel onExtractionComplete={reload} /> : null,
+      children: <ProductExtractionPanel onExtractionComplete={reload} />,
     },
     {
       key: 'add',

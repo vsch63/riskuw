@@ -226,6 +226,156 @@ def _get_product(product_code: str, tenant_id=None) -> dict:
     }
 
 
+def _evaluate_uw_scales(conn, product_code: str, applicant: dict, tenant_id: str | None) -> tuple[int, list]:
+    """
+    Evaluate UW-type scales attached to a product.
+    Returns (total_debit_points, rules_fired_list).
+    """
+    from datetime import date
+    today = date.today()
+    total = 0
+    fired = []
+
+    try:
+        # Set tenant context for RLS
+        if tenant_id:
+            with conn.cursor() as cur:
+                cur.execute("SET app.current_tenant_id = %s", (tenant_id,))
+            conn.commit()
+
+        cur = conn.cursor()
+
+        # Get all active UW scales attached to this product
+        if tenant_id:
+            cur.execute(
+                """
+                SELECT s.id::text, s.name
+                FROM uw_product_scale ps
+                JOIN uw_rate_scale s ON s.id = ps.scale_id
+                WHERE ps.product_code = %s
+                  AND s.scale_type = 'UW'
+                  AND s.is_active = true
+                  AND s.tenant_id = %s::uuid
+                ORDER BY s.name
+                """,
+                (product_code, tenant_id),
+            )
+        else:
+            cur.execute(
+                """
+                SELECT s.id::text, s.name
+                FROM uw_product_scale ps
+                JOIN uw_rate_scale s ON s.id = ps.scale_id
+                WHERE ps.product_code = %s
+                  AND s.scale_type = 'UW'
+                  AND s.is_active = true
+                ORDER BY s.name
+                """,
+                (product_code,),
+            )
+        scales = cur.fetchall()
+
+        for scale_row in scales:
+            scale_id   = str(scale_row["id"])
+            scale_name = str(scale_row["name"])
+
+            # Get tranches valid today
+            cur.execute(
+                """
+                SELECT id::text, description, parameter_logic
+                FROM uw_scale_tranche
+                WHERE scale_id = %s::uuid
+                  AND effective_date <= %s
+                  AND (expiry_date IS NULL OR expiry_date >= %s)
+                ORDER BY sort_order
+                """,
+                (scale_id, today, today),
+            )
+            tranches = cur.fetchall()
+
+            matched = []
+            for t in tranches:
+                tid   = str(t["id"])
+                tdesc = str(t["description"])
+                logic = str(t["parameter_logic"])
+
+                # Get parameters for this tranche
+                cur.execute(
+                    """
+                    SELECT parameter_name, min_value, max_value
+                    FROM uw_tranche_parameter
+                    WHERE tranche_id = %s::uuid
+                    ORDER BY sort_order
+                    """,
+                    (tid,),
+                )
+                params  = cur.fetchall()
+                results = []
+
+                for p in params:
+                    pname   = str(p["parameter_name"])
+                    min_v   = float(p["min_value"]) if p["min_value"] is not None else None
+                    max_v   = float(p["max_value"]) if p["max_value"] is not None else None
+
+                    # Map applicant fields to parameter names
+                    app_val = applicant.get(pname)
+                    if app_val is None:
+                        results.append(False)
+                        continue
+                    try:
+                        app_val = float(app_val)
+                    except (TypeError, ValueError):
+                        results.append(False)
+                        continue
+                    ok = True
+                    if min_v is not None and app_val < min_v:
+                        ok = False
+                    if max_v is not None and app_val > max_v:
+                        ok = False
+                    results.append(ok)
+
+                if (logic == "AND" and all(results)) or (logic == "OR" and any(results)):
+                    matched.append((tid, tdesc))
+
+            if len(matched) > 1:
+                logger.warning("Multiple UW scale tranches matched for scale %s: %s", scale_name, matched)
+            elif matched:
+                tid, tdesc = matched[0]
+                age = applicant.get("age")
+                output = None
+                if age is not None:
+                    cur.execute(
+                        """
+                        SELECT value FROM uw_tranche_detail
+                        WHERE tranche_id = %s::uuid
+                          AND age_from <= %s AND age_to >= %s
+                        ORDER BY sort_order LIMIT 1
+                        """,
+                        (tid, int(age), int(age)),
+                    )
+                    row = cur.fetchone()
+                    if row:
+                        output = float(row[0] if isinstance(row, tuple) else row["value"])
+
+                if output is not None:
+                    total += int(output)
+                    fired.append({
+                        "rule_id": f"SCALE_{scale_name.upper().replace(' ', '_')}",
+                        "rule_name": f"UW Scale: {tdesc}",
+                        "debit_points": int(output),
+                        "credit_points": 0,
+                        "category": "UW_SCALE",
+                        "description": f"Matched {tdesc} on {scale_name}",
+                    })
+
+        cur.close()
+    except Exception as exc:
+        import traceback
+        logger.warning("UW scale evaluation failed for %s: %s\n%s", product_code, exc, traceback.format_exc())
+
+    return total, fired
+
+
 def _available_terms(raw) -> list[int]:
     """Normalize the legacy TEXT product term list into integer years."""
     if raw is None or raw == "":
@@ -1372,6 +1522,14 @@ def evaluate_application(
                 fire(std["code"], name, pts, std["category"], desc,
                      requires_aps=bool(rule.get("requires_aps")),
                      aps_reason=rule.get("aps_reason"))
+
+    # ── UW Scale evaluation (attached product scales) ──────────────────────────
+    try:
+        scale_debits, scale_rules = _evaluate_uw_scales(conn, product_code, payload, tenant_id)
+        debits += scale_debits
+        rules_fired.extend(scale_rules)
+    except Exception as exc:
+        logger.warning("UW scale evaluation failed: %s", exc)
 
     # ── Gender credit (females lower mortality at most ages) ──────────────────
     if gender == "FEMALE" and age <= 55:

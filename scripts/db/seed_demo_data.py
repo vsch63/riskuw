@@ -105,7 +105,7 @@ def seed(tenant_id: str, wipe: bool = False, dry_run: bool = False):
             cur.execute("DELETE FROM batch_job_records WHERE applicant_ref LIKE 'APP-D-%'")
             cur.execute("DELETE FROM policy_admin_queue WHERE applicant_ref LIKE 'APP-D-%'")
             cur.execute("DELETE FROM product_decision_thresholds WHERE tenant_id=%s::uuid", (tenant_id,))
-            cur.execute("DELETE FROM product WHERE tenant_id=%s::uuid", (tenant_id,))
+            cur.execute("DELETE FROM products WHERE tenant_id=%s::uuid", (tenant_id,))
             cur.execute("DELETE FROM ri_reinsurer WHERE reinsurer_code='SCOR-IN'")
 
         # ── Products ──────────────────────────────────────────────────
@@ -113,19 +113,19 @@ def seed(tenant_id: str, wipe: bool = False, dry_run: bool = False):
         for p in DEMO_PRODUCTS:
             cur.execute(
                 """
-                INSERT INTO product
-                    (id, tenant_id, product_code, product_name, category,
-                     sub_type, uw_method, min_age, max_age,
-                     min_face, max_face, is_active, is_gi, effective_date)
+                INSERT INTO products
+                    (tenant_id, product_code, product_name, product_type, category,
+                     uw_method, min_age, max_age, min_face_amount, max_face_amount,
+                     is_guaranteed_issue, is_active, effective_date)
                 VALUES
-                    (gen_random_uuid(), %s::uuid, %s, %s, %s,
-                     %s, %s, %s, %s,
-                     %s, %s, true, %s, now())
-                ON CONFLICT DO NOTHING
+                    (%s::uuid, %s, %s, %s, %s,
+                     %s, %s, %s, %s, %s,
+                     %s, true, now())
+                ON CONFLICT (product_code, tenant_id) DO NOTHING
                 """,
                 (
-                    tenant_id, p["code"], p["name"], p["cat"],
-                    p["sub"], p["uw"], p["min_age"], p["max_age"],
+                    tenant_id, p["code"], p["name"], 'individual', p["cat"],
+                    p["uw"], p["min_age"], p["max_age"],
                     p["min_face"], p["max_face"], p["is_gi"],
                 ),
             )
@@ -155,14 +155,14 @@ def seed(tenant_id: str, wipe: bool = False, dry_run: bool = False):
         cur.execute(
             """
             INSERT INTO ri_reinsurer
-                (reinsurer_name, reinsurer_code,
-                 treaty_type, retention_limit, is_active, treaty_effective_date)
+                (tenant_id, reinsurer_name, reinsurer_code,
+                 treaty_type, retention_limit, is_active, treaty_effective_date, currency)
             VALUES
-                ('SCOR Re India', 'SCOR-IN',
-                 'QUOTA_SHARE', 5000000, true, %s)
+                (%s::uuid, 'SCOR Re India', 'SCOR-IN',
+                 'QUOTA_SHARE', 5000000, true, %s, 'INR')
             ON CONFLICT DO NOTHING
             """,
-            (date.today().isoformat(),),
+            (tenant_id, date.today().isoformat()),
         )
         print("   + SCOR Re India  retention=₹50L")
 

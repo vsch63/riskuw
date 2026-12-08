@@ -240,7 +240,7 @@ function AllTenantsTab({ onSelect, refresh }: { onSelect: (t: Tenant) => void; r
 
   const load = async () => {
     setLoading(true)
-    try { const r = await api.get('/tenants/'); setTenants(Array.isArray(r.data) ? r.data : []) }
+    try { const r = await api.get('/tenants'); setTenants(Array.isArray(r.data) ? r.data : []) }
     catch(e: any) { message.error(e?.response?.data?.detail || 'Failed to load tenants') }
     finally { setLoading(false) }
   }

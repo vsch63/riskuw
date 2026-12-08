@@ -2388,8 +2388,9 @@ export default function EvaluatePage() {
                 <Option value="ollama">🦙 Ollama LLM (Local)</Option>
               </Select>
               {aiEngine === 'ollama' && (
-                <Select defaultValue="qwen2.5:7b-instruct" size="small" style={{ flex: 1 }}
+                <Select defaultValue="qwen2.5:3b-instruct" size="small" style={{ flex: 1 }}
                   onChange={v => setLastPayload((p: any) => ({ ...p, ollama_model: v }))}>
+                  <Option value="qwen2.5:3b-instruct">qwen2.5:3b-instruct (3B)</Option>
                   <Option value="qwen2.5:7b-instruct">qwen2.5:7b-instruct (7B)</Option>
                   <Option value="llava-llama3:latest">llava-llama3 (8B)</Option>
                   <Option value="llava:latest">llava (7B)</Option>

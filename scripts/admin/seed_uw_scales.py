@@ -508,7 +508,7 @@ SCALES = [
                 "expiry_date":     OPEN_END,
                 "parameter_logic": "AND",
                 "parameters": [
-                    {"parameter_name": "sum_assured", "parameter_type": "RANGE", "min_value": 0, "max_value": 99999999},
+                    {"parameter_name": "sum_assured", "parameter_type": "RANGE", "min_value": 0, "max_value": 999999.9999},
                 ],
                 "details": [
                     {"age_from": 18, "age_to": 65, "value": 1.00},
@@ -585,19 +585,25 @@ def seed(tenant_id: str, dry_run: bool = False) -> None:
             )
 
             for pi, p in enumerate(tranche["parameters"]):
-                cur.execute(
-                    """
-                    INSERT INTO uw_tranche_parameter
-                        (id, tranche_id, parameter_name, parameter_type,
-                         min_value, max_value, sort_order)
-                    VALUES (%s::uuid,%s::uuid,%s,%s,%s,%s,%s)
-                    """,
-                    (
-                        str(uuid.uuid4()), tranche_id,
-                        p["parameter_name"], p["parameter_type"],
-                        p["min_value"], p["max_value"], pi,
-                    ),
-                )
+                try:
+                    cur.execute(
+                        """
+                        INSERT INTO uw_tranche_parameter
+                            (id, tranche_id, parameter_name, parameter_type,
+                             min_value, max_value, sort_order)
+                        VALUES (%s::uuid,%s::uuid,%s,%s,%s,%s,%s)
+                        """,
+                        (
+                            str(uuid.uuid4()), tranche_id,
+                            p["parameter_name"], p["parameter_type"],
+                            p["min_value"], p["max_value"], pi,
+                        ),
+                    )
+                except Exception as e:
+                    with open('/tmp/seed_error.log', 'w') as f:
+                        f.write(f"FAILED PARAMETER: {p['parameter_name']} min={p['min_value']} max={p['max_value']} type={p['parameter_type']}\n")
+                        f.write(str(e))
+                    raise
 
             for di, d in enumerate(tranche["details"]):
                 cur.execute(

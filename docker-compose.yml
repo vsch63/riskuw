@@ -18,9 +18,12 @@ services:
     image: hashicorp/vault:1.17
     container_name: riskuw_vault
     restart: unless-stopped
+    working_dir: /opt/riskuw
     entrypoint: ["/vault/scripts/entrypoint.sh"]
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
+      # VAULT_UNSEAL_KEY removed - entrypoint reads from /vault/data/unseal-key
+      # which is created on first initialization and persists in the data volume
     ports:
       - "8200:8200"
       - "8201:8201"
@@ -44,6 +47,7 @@ services:
     image: pgvector/pgvector:pg16
     container_name: riskuw_postgres
     restart: unless-stopped
+    working_dir: /opt/riskuw
     environment:
       POSTGRES_USER:     ${DB_USER:-uw_user}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
@@ -67,6 +71,7 @@ services:
     image: redis:7-alpine
     container_name: riskuw_redis
     restart: unless-stopped
+    working_dir: /opt/riskuw
     command: >
       redis-server
       --maxmemory 256mb
@@ -89,6 +94,7 @@ services:
     image: ollama/ollama:0.5.7
     container_name: riskuw_ollama
     restart: unless-stopped
+    working_dir: /opt/riskuw
     # Pre-pull the model at build time (see Dockerfile.ollama) or on first start
     entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 5 && ollama pull qwen2.5:3b-instruct && wait"]
     ports:
@@ -186,6 +192,7 @@ services:
       - 8.8.8.8
       - 8.8.4.4
     restart: unless-stopped
+    working_dir: /opt/riskuw
     env_file: .env
     environment:
       DATABASE_URL: postgresql://${DB_USER:-uw_user}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-uw_platform}
@@ -233,6 +240,7 @@ services:
     container_name: riskuw_outbox_publisher
     command: python -m backend.scripts.publish_outbox --daemon --poll-interval 30 --batch-size 100
     restart: unless-stopped
+    working_dir: /opt/riskuw
     env_file: .env
     environment:
       DATABASE_URL: postgresql://${DB_USER:-uw_user}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-uw_platform}
@@ -277,6 +285,7 @@ services:
         VITE_API_BASE: "/api"
     container_name: riskuw_frontend
     restart: unless-stopped
+    working_dir: /opt/riskuw
     depends_on:
       fastapi:
         condition: service_healthy
@@ -295,6 +304,7 @@ services:
     image: prom/prometheus:v2.54.1
     container_name: riskuw_prometheus
     restart: unless-stopped
+    working_dir: /opt/riskuw
     command:
       - "--config.file=/prometheus-config/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
@@ -319,6 +329,7 @@ services:
     image: grafana/grafana:11.2.1
     container_name: riskuw_grafana
     restart: unless-stopped
+    working_dir: /opt/riskuw
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       # REQUIRED for production — set GRAFANA_ADMIN_PASSWORD in .env
@@ -347,6 +358,7 @@ services:
     image: grafana/loki:2.9.8
     container_name: riskuw_loki
     restart: unless-stopped
+    working_dir: /opt/riskuw
     command: -config.file=/loki-config/config.yml
     volumes:
       - riskuw_loki_config:/loki-config:ro
@@ -368,6 +380,7 @@ services:
     image: grafana/promtail:2.9.8
     container_name: riskuw_promtail
     restart: unless-stopped
+    working_dir: /opt/riskuw
     command: -config.file=/promtail-config/config.yml
     volumes:
       - riskuw_promtail_config:/promtail-config:ro
@@ -394,6 +407,7 @@ services:
     image: grafana/tempo:2.4.1
     container_name: riskuw_tempo
     restart: unless-stopped
+    working_dir: /opt/riskuw
     command: -config.file=/tempo-config/config.yml
     volumes:
       - riskuw_tempo_config:/tempo-config:ro
@@ -418,6 +432,7 @@ services:
     image: alpine:3.19
     container_name: riskuw_backup_cron
     restart: unless-stopped
+    working_dir: /opt/riskuw
     entrypoint: /bin/sh
     command:
       - -c
@@ -448,6 +463,7 @@ services:
     container_name: riskuw_vault_rotation
     user: "root"
     restart: unless-stopped
+    working_dir: /opt/riskuw
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -470,6 +486,8 @@ services:
         condition: service_healthy
     networks:
       - riskuw-network
+    healthcheck:
+      disable: true
 
 # ── Volumes — all prefixed riskuw_ to avoid DNB volume name conflicts ──────────
 volumes:

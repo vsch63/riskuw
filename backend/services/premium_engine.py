@@ -192,7 +192,7 @@ class PremiumEngine:
                     if step["parameter_type"] == "PREVIOUS_RESULT" and step["operator"] == "*":
                         operand = float(step["factor"])
                     else:
-                        operand = self._resolve_parameter(step, applicant, uw_result, accumulated)
+                        operand = self._resolve_parameter(step, applicant, uw_result, accumulated, formula_type)
                         operand = operand * float(step["factor"])
                     if op == "/" and operand == 0:
                         raise ValueError("Division by zero")
@@ -436,6 +436,7 @@ class PremiumEngine:
         applicant: dict,
         uw_result: dict,
         previous_result: float,
+        formula_type: str = "BASE_PREMIUM",
     ) -> float:
         ptype = step["parameter_type"]
 
@@ -504,7 +505,7 @@ class PremiumEngine:
             scale_id = step.get("scale_id")
             if not scale_id:
                 raise ValueError("RATE_SCALE step has no scale_id")
-            return self._lookup_scale_value(str(scale_id), applicant)
+            return self._lookup_scale_value(str(scale_id), applicant, uw_result, formula_type)
 
         if ptype == "CONTEXT_FIELD":
             key = step.get("context_key")
@@ -521,19 +522,37 @@ class PremiumEngine:
 
     # ── Scale lookup ──────────────────────────────────────────────────────────
 
-    def _lookup_scale_value(self, scale_id: str, applicant: dict) -> float:
+    def _lookup_scale_value(self, scale_id: str, applicant: dict, uw_result: dict, formula_type: str = "BASE_PREMIUM") -> float:
         """
         Look up the output value from a UW/Premium scale for this applicant.
         Matches tranches by parameters, then age-band for the value.
+        For PREMIUM scales, matches risk_class against tranche's rating_category directly.
+
+        For BENEFIT formulas using PREMIUM scales: since UW evaluation hasn't run yet,
+        risk_class is not available. We fall back to parameter-based matching (like UW scales)
+        or return an error if no parameters are defined.
         """
         today = date.today()
         cur   = self.conn.cursor()
 
         try:
-            # Get valid tranches
+            # Get scale info to determine scale_type and premium_output_type
             cur.execute(
                 """
-                SELECT id::text, description, parameter_logic
+                SELECT scale_type, premium_output_type
+                FROM uw_rate_scale
+                WHERE id = %s::uuid
+                """,
+                (scale_id,),
+            )
+            scale_info = cur.fetchone()
+            scale_type = scale_info[0] if isinstance(scale_info, tuple) else scale_info.get("scale_type")
+            premium_output_type = scale_info[1] if isinstance(scale_info, tuple) else scale_info.get("premium_output_type")
+
+            # Get valid tranches with rating_category
+            cur.execute(
+                """
+                SELECT id::text, description, parameter_logic, rating_category
                 FROM uw_scale_tranche
                 WHERE scale_id = %s::uuid
                   AND effective_date <= %s
@@ -548,7 +567,19 @@ class PremiumEngine:
             for t in tranches:
                 tid   = str(t[0] if isinstance(t, tuple) else t["id"])
                 logic = str(t[2] if isinstance(t, tuple) else t["parameter_logic"])
+                tranche_rating_category = t[3] if isinstance(t, tuple) else t.get("rating_category")
 
+                # For PREMIUM scales in BASE_PREMIUM (or other premium) formulas,
+                # match risk_class against tranche's rating_category directly
+                if scale_type == "PREMIUM" and tranche_rating_category and formula_type != "BENEFIT":
+                    risk_class = self._map_applicant_value("risk_class", applicant, uw_result)
+                    if risk_class is not None:
+                        ok = str(risk_class).upper() == str(tranche_rating_category).upper()
+                        if ok:
+                            matched.append(tid)
+                        continue  # Skip parameter-based matching for PREMIUM scales
+
+                # For UW scales or PREMIUM scales without rating_category, use parameter-based matching
                 cur.execute(
                     "SELECT parameter_name, min_value, max_value FROM uw_tranche_parameter WHERE tranche_id=%s::uuid",
                     (tid,),
@@ -565,15 +596,19 @@ class PremiumEngine:
                         pname = p.get("parameter_name")
                         min_v = float(p.get("min_value")) if p.get("min_value") is not None else None
                         max_v = float(p.get("max_value")) if p.get("max_value") is not None else None
-                    app_val = self._map_applicant_value(pname, applicant)
+                    app_val = self._map_applicant_value(pname, applicant, uw_result)
 
                     if app_val is None:
                         results.append(False)
                         continue
 
                     ok = True
-                    if min_v is not None and float(app_val) < min_v: ok = False
-                    if max_v is not None and float(app_val) > max_v: ok = False
+                    try:
+                        app_val_float = float(app_val)
+                        if min_v is not None and app_val_float < min_v: ok = False
+                        if max_v is not None and app_val_float > max_v: ok = False
+                    except (ValueError, TypeError):
+                        ok = False
                     results.append(ok)
 
                 if not results:
@@ -581,7 +616,40 @@ class PremiumEngine:
                 if (all(results) if logic == "AND" else any(results)):
                     matched.append(tid)
 
+            # Fallback: if no tranche matched risk_class, try to find STANDARD tranche
+            # Only applies to PREMIUM scales in non-BENEFIT formulas (where risk_class matching was attempted)
+            if len(matched) == 0 and scale_type == "PREMIUM" and formula_type != "BENEFIT":
+                # Re-scan tranches for STANDARD rating_category that matches applicant's age
+                age = applicant.get("age")
+                for t in tranches:
+                    tranche_rating_category = t[3] if isinstance(t, tuple) else t.get("rating_category")
+                    if tranche_rating_category and str(tranche_rating_category).upper() == "STANDARD":
+                        tid = str(t[0] if isinstance(t, tuple) else t["id"])
+                        # Check if this tranche has an age-band detail for the applicant's age
+                        if age is not None:
+                            cur.execute(
+                                """
+                                SELECT 1 FROM uw_tranche_detail
+                                WHERE tranche_id = %s::uuid AND age_from <= %s AND age_to >= %s
+                                LIMIT 1
+                                """,
+                                (tid, int(age), int(age)),
+                            )
+                            if cur.fetchone():
+                                matched.append(tid)
+                                break
+                        else:
+                            matched.append(tid)
+                            break
+
             if len(matched) != 1:
+                if scale_type == "PREMIUM" and formula_type == "BENEFIT" and len(matched) == 0:
+                    raise ValueError(
+                        f"Scale {scale_id}: PREMIUM scales cannot be used in BENEFIT formulas "
+                        f"because risk_class is not available at benefit calculation time. "
+                        f"Use a UW scale (parameter-based) instead, or move the rate scale "
+                        f"to a BASE_PREMIUM formula."
+                    )
                 raise ValueError(
                     f"Scale {scale_id}: expected 1 matching tranche, got {len(matched)}"
                 )
@@ -642,11 +710,16 @@ class PremiumEngine:
         finally:
             cur.close()
 
-    def _map_applicant_value(self, pname: str, applicant: dict):
-        """Map parameter names to applicant field values."""
+    def _map_applicant_value(self, pname: str, applicant: dict, uw_result: dict = None):
+        """Map parameter names to applicant/uw_result field values."""
+        # Direct match in applicant
         direct = applicant.get(pname)
         if direct is not None:
             return direct
+
+        # Check uw_result for specific fields
+        if uw_result and pname in uw_result and uw_result[pname] is not None:
+            return uw_result[pname]
 
         derived = build_formula_context(applicant)
         if pname in derived and derived[pname] is not None:
@@ -662,6 +735,7 @@ class PremiumEngine:
             "policy_term":      lambda a: a.get("coverage_term_yrs"),
             "sum_assured":      lambda a: a.get("face_amount"),
             "family_history":   lambda a: 1 if (a.get("family_history") or {}).get("cardiovascular_before_60") else 0,
+            "risk_class":       lambda a: uw_result.get("risk_class", "STANDARD") if uw_result else "STANDARD",
         }
         if pname in aliases:
             try:
@@ -797,3 +871,154 @@ class PremiumEngine:
                 "total_renewal":    round(modal + ren_gst, 2),
             }
         return modes
+
+    def calculate_full_premium(
+        self,
+        product_code: str,
+        applicant: dict,
+        uw_result: dict,
+        mode: str = "ANNUAL",
+    ) -> dict:
+        """
+        Calculate full premium by chaining BASE_PREMIUM, SUBSTANDARD_LOADING,
+        FLAT_EXTRA formulas, then applying modal factor and GST.
+        """
+        risk_class = uw_result.get("risk_class", "STANDARD")
+
+        # 1. Calculate BASE_PREMIUM
+        base_result = self.calculate(
+            product_code=product_code,
+            applicant=applicant,
+            uw_result=uw_result,
+            mode=mode,
+            formula_type="BASE_PREMIUM",
+        )
+
+        if base_result.get("error"):
+            return base_result
+
+        base_premium = base_result.get("annual_premium", 0.0)
+
+        # 2. Calculate SUBSTANDARD_LOADING if risk_class is a table rating
+        substandard_loading = 0.0
+        if risk_class and risk_class.startswith("TABLE_"):
+            substandard_formula = self._get_formula(product_code, "SUBSTANDARD_LOADING")
+            if substandard_formula:
+                substandard_steps = self._get_steps(str(substandard_formula["id"]))
+                if substandard_steps:
+                    # Execute SUBSTANDARD_LOADING formula to get the table rating factor
+                    # The formula returns the factor (e.g., 1.50 for TABLE_2)
+                    accumulated = 0.0
+                    context = self._build_context(applicant, uw_result, base_premium)
+
+                    for step in substandard_steps:
+                        op = step["operator"]
+                        if op in FLOW_OPS:
+                            continue  # Skip flow control for now
+
+                        try:
+                            if step["parameter_type"] == "PREVIOUS_RESULT" and step["operator"] == "*":
+                                operand = float(step["factor"])
+                            else:
+                                operand = self._resolve_parameter(step, applicant, uw_result, base_premium, "SUBSTANDARD_LOADING")
+                                operand = operand * float(step["factor"])
+
+                            if op == "/" and operand == 0:
+                                raise ValueError("Division by zero")
+
+                            accumulated = OPERATORS[op](accumulated, operand)
+                            import math
+                            if not math.isfinite(accumulated):
+                                raise ValueError("Formula produced a non-finite result")
+
+                        except Exception as e:
+                            logger.warning(f"Substandard loading step failed: {e}")
+                            accumulated = 0.0
+                            break
+
+                    # The formula returns the table rating factor (e.g., 1.50 for TABLE_2)
+                    # The loading amount is base_premium * (factor - 1.0)
+                    table_rating_factor = accumulated
+                    if table_rating_factor > 1.0:
+                        substandard_loading = base_premium * (table_rating_factor - 1.0)
+
+        # 3. Calculate FLAT_EXTRA
+        flat_extra = 0.0
+        flat_extra_formula = self._get_formula(product_code, "FLAT_EXTRA")
+        if flat_extra_formula:
+            flat_extra_steps = self._get_steps(str(flat_extra_formula["id"]))
+            if flat_extra_steps:
+                accumulated = 0.0
+                context = self._build_context(applicant, uw_result, base_premium + substandard_loading)
+
+                for step in flat_extra_steps:
+                    op = step["operator"]
+                    if op in FLOW_OPS:
+                        continue
+
+                    try:
+                        if step["parameter_type"] == "PREVIOUS_RESULT" and step["operator"] == "*":
+                            operand = float(step["factor"])
+                        else:
+                            operand = self._resolve_parameter(step, applicant, uw_result, base_premium + substandard_loading, "FLAT_EXTRA")
+                            operand = operand * float(step["factor"])
+
+                        if op == "/" and operand == 0:
+                            raise ValueError("Division by zero")
+
+                        accumulated = OPERATORS[op](accumulated, operand)
+                        import math
+                        if not math.isfinite(accumulated):
+                            raise ValueError("Formula produced a non-finite result")
+
+                    except Exception as e:
+                        logger.warning(f"Flat extra step failed: {e}")
+                        accumulated = 0.0
+                        break
+
+                flat_extra = accumulated
+
+        # 4. Total annual premium
+        annual_premium = base_premium + substandard_loading + flat_extra
+
+        # 5. Apply modal factor and GST
+        modal_factor = self._get_modal_factor(product_code, mode)
+        modal_premium = round(annual_premium * modal_factor, 2)
+
+        gst = self._get_gst_config(product_code)
+        fy_gst_rate  = float(gst["first_year_rate"]) / 100 if gst else 0.18
+        ren_gst_rate = float(gst["renewal_rate"])    / 100 if gst else 0.05
+
+        gst_first_year = round(modal_premium * fy_gst_rate, 2)
+        gst_renewal = round(modal_premium * ren_gst_rate, 2)
+        total_first_year = round(modal_premium + gst_first_year, 2)
+        total_renewal = round(modal_premium + gst_renewal, 2)
+
+        # Build result similar to calculate()
+        result = {
+            "product_code":      product_code,
+            "mode":              mode,
+            "formula_type":      "FULL_PREMIUM",
+            "steps_executed":    base_result.get("steps_executed", []),
+            "base_result":       round(annual_premium, 2),
+            "calculated_value":  round(annual_premium, 2),
+            "annual_premium":    round(annual_premium, 2),
+            "modal_factor":      modal_factor,
+            "modal_premium":     modal_premium,
+            "gst_first_year":    gst_first_year,
+            "gst_renewal":       gst_renewal,
+            "total_first_year":  total_first_year,
+            "total_renewal":     total_renewal,
+            "all_modes":         self._calc_all_modes(annual_premium, product_code, gst),
+            "formula_found":     True,
+            "formula_name":      "Full Premium Calculation",
+            "error":             None,
+        }
+
+        # Add substandard and flat extra details
+        if substandard_loading > 0:
+            result["substandard_loading"] = round(substandard_loading, 2)
+        if flat_extra > 0:
+            result["flat_extra"] = round(flat_extra, 2)
+
+        return result

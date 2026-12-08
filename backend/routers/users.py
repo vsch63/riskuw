@@ -13,9 +13,14 @@ from deps import CurrentUser
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-def _get_db():
+def _get_db(request=None):
     from database import get_conn, release_conn
-    return get_conn(), release_conn
+    import psycopg2.extras
+    conn = get_conn(request, use_request_conn=True)
+    conn.cursor_factory = psycopg2.extras.RealDictCursor
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 
 def _row(r) -> dict:

@@ -92,15 +92,15 @@ def decode_token(token: str, *, allow_mfa_challenge: bool = False) -> TokenData:
 def load_active_identity(username: str, conn=None) -> dict:
     """Resolve current privileges and revocation state, never trusting JWT roles alone.
 
-    Uses a fresh connection from the pool (not request-scoped) to avoid
-    interfering with the request's transaction state.
+    Prefers the request-scoped connection (set by middleware) to avoid extra pool usage.
+    Falls back to a fresh connection if not in a request context.
     """
     from backend.services.error_handler import raise_user_inactive, raise_tenant_mismatch
-    get_conn, release_conn = _get_db()
+    from database import get_conn, release_conn
     owned = conn is None
     if owned:
-        # Use a fresh connection to avoid transaction conflicts with request-scoped connection
-        conn = get_conn(use_request_conn=False)
+        # Use request-scoped connection if available (set by middleware), otherwise fresh
+        conn = get_conn(use_request_conn=True)
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -123,7 +123,7 @@ def load_active_identity(username: str, conn=None) -> dict:
         return data
     finally:
         if owned:
-            release_conn(conn)
+            release_conn(conn, request=None)
 
 
 def authenticate_token(token: str, *, allow_mfa_challenge: bool = False) -> TokenData:

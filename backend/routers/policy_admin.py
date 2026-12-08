@@ -25,12 +25,14 @@ router = APIRouter(prefix="/policy", tags=["policy-admin"])
 ALLOWED_ROLES = ("underwriter", "senior_underwriter", "admin", "super_admin")
 
 
-def _get_db():
+def _get_db(request=None):
     from database import get_conn, release_conn
     import psycopg2.extras
-    conn = get_conn()
+    conn = get_conn(request, use_request_conn=True)
     conn.cursor_factory = psycopg2.extras.RealDictCursor
-    return conn, release_conn
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 
 def _get_config(cur, tenant_id: str, key: str, default: str) -> str:
@@ -269,16 +271,20 @@ def issue_policy(case_id: str, body: IssuePolicyRequest, current: CurrentUser = 
         # ── Link policy_admin_queue entry to this uw_case ───────────────────────
         # Find a matching queue entry (same applicant_ref + product_code + tenant)
         # that doesn't already have a different uw_case linked, and update it.
+        # Use CTE for ORDER BY + LIMIT in UPDATE (PostgreSQL requirement)
         cur.execute("""
             UPDATE policy_admin_queue
             SET case_id = %s
-            WHERE applicant_ref = %s
-              AND product_code = %s
-              AND tenant_id = %s
-              AND (case_id IS NULL OR case_id = '' OR case_id = %s)
-              AND status IN ('UNPROCESSED', 'IN_REVIEW', 'PENDING', 'IN_PROGRESS')
-            ORDER BY decision_date DESC
-            LIMIT 1
+            WHERE id = (
+                SELECT id FROM policy_admin_queue
+                WHERE applicant_ref = %s
+                  AND product_code = %s
+                  AND tenant_id = %s
+                  AND (case_id IS NULL OR case_id = '' OR case_id = %s)
+                  AND status IN ('UNPROCESSED', 'IN_REVIEW', 'PENDING', 'IN_PROGRESS')
+                ORDER BY decision_date DESC
+                LIMIT 1
+            )
         """, (case["case_id"], case["applicant_ref"], case["product_code"], current.tenant_id, case["case_id"]))
 
         # ── Enqueue outbox event for policy.created ─────────────────────────────

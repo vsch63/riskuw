@@ -13,11 +13,10 @@ This is the generalization of the product-scoped Premium Formula Builder:
     the same engine now serves BENEFIT, FCL, SAR and (future) medical / RI
     formulas.
 """
-from __future__ import annotations
 
 import psycopg2.extras
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from deps import CurrentUser
@@ -39,12 +38,14 @@ from backend.services.error_handler import (
 router = APIRouter(prefix="/formulas", tags=["Formula Engine"])
 
 
-def _get_db():
+def _get_db(request=None):
     from database import get_conn, release_conn
     import psycopg2.extras
-    conn = get_conn()
+    conn = get_conn(request, use_request_conn=True)
     conn.cursor_factory = psycopg2.extras.RealDictCursor
-    return conn, release_conn
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 
 def _row(r) -> dict:
@@ -177,14 +178,14 @@ def _rate_scale_output_type(cur, scale_id: str | None, tenant_id: str) -> str | 
 # ---------------------------------------------------------------------------
 
 @router.post("/parse")
-def parse_expression(body: ExpressionIn, current: CurrentUser = CurrentUser):
+def parse_expression(request: Request, body: ExpressionIn, current: CurrentUser = CurrentUser):
     """Validate direct formula text without changing a saved formula.
 
     The response is the same structured sentence representation that is
     stored by ``/{formula_id}/expression``.  Keeping this endpoint separate
     lets the UI show a preview before replacing existing steps.
     """
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         output_type = _rate_scale_output_type(cur, body.scale_id, current.tenant_id)
@@ -202,10 +203,10 @@ def parse_expression(body: ExpressionIn, current: CurrentUser = CurrentUser):
         release(conn)
 
 @router.get("")
-def list_formulas(formula_type: str | None = None,
+def list_formulas(request: Request, formula_type: str | None = None,
                   product_code: str | None = None,
                   current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         sql = """
@@ -230,8 +231,8 @@ def list_formulas(formula_type: str | None = None,
 
 
 @router.post("", status_code=201)
-def create_formula(body: FormulaIn, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def create_formula(request: Request, body: FormulaIn, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         try:
             validate_formula_type(body.formula_type)
@@ -267,8 +268,8 @@ def create_formula(body: FormulaIn, current: CurrentUser = CurrentUser):
 
 
 @router.get("/reference-tables")
-def list_reference_tables(current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def list_reference_tables(request: Request, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute("""
@@ -282,8 +283,95 @@ def list_reference_tables(current: CurrentUser = CurrentUser):
         release(conn)
 
 
+# ---------------------------------------------------------------------------
+# Reference tables
+# ---------------------------------------------------------------------------
+
+@router.post("/reference-tables", status_code=201)
+def create_reference_table(request: Request, body: ReferenceTableIn, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO uw_reference_table (tenant_id, table_code, table_name, description, key_field, is_active, created_by, updated_by)
+            VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (tenant_id, table_code) DO UPDATE SET
+                table_name = EXCLUDED.table_name, description = EXCLUDED.description,
+                key_field = EXCLUDED.key_field, is_active = EXCLUDED.is_active,
+                updated_by = EXCLUDED.updated_by, updated_at = now()
+            RETURNING id
+        """, (
+            current.tenant_id, body.table_code, body.table_name, body.description,
+            body.key_field, body.is_active, current.username, current.username,
+        ))
+        row = cur.fetchone()
+        conn.commit()
+        tid = dict(row)["id"] if hasattr(row, "keys") else row[0]
+        return {"ok": True, "id": tid}
+    finally:
+        release(conn)
+
+
+@router.get("/reference-tables/{ref_table_id}")
+def get_reference_table(request: Request, ref_table_id: str, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT id::text, table_code, table_name, description, key_field, is_active
+            FROM uw_reference_table WHERE id = %s::uuid AND tenant_id = %s::uuid
+        """, (ref_table_id, current.tenant_id))
+        header = _row(cur.fetchone())
+        if not header:
+            raise_not_found_error("FORMULA_REF_TABLE_MISSING", f"Reference table not found: {ref_table_id}")
+        cur.execute("""
+            SELECT id::text, match_type, band_min, band_max, match_value,
+                   output_value, is_active, sort_order
+            FROM uw_reference_table_row
+            WHERE reference_table_id = %s::uuid ORDER BY sort_order, band_min NULLS LAST
+        """, (ref_table_id,))
+        header["rows"] = [dict(r) for r in cur.fetchall()]
+        return header
+    finally:
+        release(conn)
+
+
+@router.post("/reference-tables/{ref_table_id}/rows", status_code=201)
+def add_reference_row(request: Request, ref_table_id: str, body: ReferenceTableRowIn, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
+    try:
+        cur = conn.cursor()
+        cur.execute("""
+            INSERT INTO uw_reference_table_row
+                (reference_table_id, match_type, band_min, band_max, match_value,
+                 output_value, is_active, sort_order)
+            VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s)
+        """, (
+            ref_table_id, body.match_type, body.band_min, body.band_max, body.match_value,
+            body.output_value, body.is_active, body.sort_order,
+        ))
+        conn.commit()
+        return {"ok": True}
+    finally:
+        release(conn)
+
+
+@router.delete("/reference-tables/{ref_table_id}/rows/{row_id}")
+def delete_reference_row(request: Request, ref_table_id: str, row_id: str, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "DELETE FROM uw_reference_table_row WHERE id = %s::uuid AND reference_table_id = %s::uuid",
+            (row_id, ref_table_id))
+        conn.commit()
+        return {"ok": True}
+    finally:
+        release(conn)
+
+
 @router.get("/user-labels")
-def list_formula_user_labels(product_code: str | None = None,
+def list_formula_user_labels(request: Request, product_code: str | None = None,
                              current: CurrentUser = CurrentUser):
     """User labels for the formula builder dropdown.
 
@@ -293,7 +381,7 @@ def list_formula_user_labels(product_code: str | None = None,
     product-associated labels but fall back to the full list (a fresh
     product/formula may legitimately introduce a label no formula uses yet).
     """
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute("""
@@ -353,8 +441,8 @@ def get_formula_metadata(current: CurrentUser = CurrentUser):
 
 
 @router.get("/{formula_id}")
-def get_formula(formula_id: str, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def get_formula(request: Request, formula_id: str, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute("""
@@ -379,8 +467,8 @@ def get_formula(formula_id: str, current: CurrentUser = CurrentUser):
 
 
 @router.put("/{formula_id}")
-def update_formula(formula_id: str, body: FormulaIn, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def update_formula(request: Request, formula_id: str, body: FormulaIn, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         try:
             validate_formula_type(body.formula_type)
@@ -418,8 +506,8 @@ def update_formula(formula_id: str, body: FormulaIn, current: CurrentUser = Curr
 
 
 @router.delete("/{formula_id}")
-def delete_formula(formula_id: str, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def delete_formula(request: Request, formula_id: str, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute("""
@@ -438,8 +526,8 @@ def delete_formula(formula_id: str, current: CurrentUser = CurrentUser):
 
 
 @router.post("/{formula_id}/steps", status_code=201)
-def add_step(formula_id: str, body: StepIn, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def add_step(request: Request, formula_id: str, body: StepIn, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         _validate_context_step(body.parameter_type, body.context_key)
         cur = conn.cursor()
@@ -475,7 +563,7 @@ def add_step(formula_id: str, body: StepIn, current: CurrentUser = CurrentUser):
 
 
 @router.post("/{formula_id}/expression")
-def apply_expression(formula_id: str, body: ExpressionIn,
+def apply_expression(request: Request, formula_id: str, body: ExpressionIn,
                      current: CurrentUser = CurrentUser):
     """Replace a formula's sentence steps from direct arithmetic text.
 
@@ -483,7 +571,7 @@ def apply_expression(formula_id: str, body: ExpressionIn,
     representation remains the existing typed ``uw_formula_step`` rows, so
     all existing evaluators and audit/versioning flows continue to apply.
     """
-    conn, release = _get_db()
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -576,8 +664,8 @@ def apply_expression(formula_id: str, body: ExpressionIn,
 
 
 @router.delete("/{formula_id}/steps/{step_id}")
-def delete_step(formula_id: str, step_id: str, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
+def delete_step(request: Request, formula_id: str, step_id: str, current: CurrentUser = CurrentUser):
+    conn, release = _get_db(request)
     try:
         cur = conn.cursor()
         cur.execute(
@@ -590,93 +678,6 @@ def delete_step(formula_id: str, step_id: str, current: CurrentUser = CurrentUse
         conn.commit()
         _log(conn, current, "uw_formula_step", str(step_id), "formula.step.delete",
              before=before, entity_ref=str(formula_id))
-        return {"ok": True}
-    finally:
-        release(conn)
-
-
-# ---------------------------------------------------------------------------
-# Reference tables
-# ---------------------------------------------------------------------------
-
-@router.post("/reference-tables", status_code=201)
-def create_reference_table(body: ReferenceTableIn, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            INSERT INTO uw_reference_table (tenant_id, table_code, table_name, description, key_field, is_active, created_by, updated_by)
-            VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (tenant_id, table_code) DO UPDATE SET
-                table_name = EXCLUDED.table_name, description = EXCLUDED.description,
-                key_field = EXCLUDED.key_field, is_active = EXCLUDED.is_active,
-                updated_by = EXCLUDED.updated_by, updated_at = now()
-            RETURNING id
-        """, (
-            current.tenant_id, body.table_code, body.table_name, body.description,
-            body.key_field, body.is_active, current.username, current.username,
-        ))
-        row = cur.fetchone()
-        conn.commit()
-        tid = dict(row)["id"] if hasattr(row, "keys") else row[0]
-        return {"ok": True, "id": tid}
-    finally:
-        release(conn)
-
-
-@router.get("/reference-tables/{ref_table_id}")
-def get_reference_table(ref_table_id: str, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            SELECT id::text, table_code, table_name, description, key_field, is_active
-            FROM uw_reference_table WHERE id = %s::uuid AND tenant_id = %s::uuid
-        """, (ref_table_id, current.tenant_id))
-        header = _row(cur.fetchone())
-        if not header:
-            raise_not_found_error("FORMULA_REF_TABLE_MISSING", f"Reference table not found: {ref_table_id}")
-        cur.execute("""
-            SELECT id::text, match_type, band_min, band_max, match_value,
-                   output_value, is_active, sort_order
-            FROM uw_reference_table_row
-            WHERE reference_table_id = %s::uuid ORDER BY sort_order, band_min NULLS LAST
-        """, (ref_table_id,))
-        header["rows"] = [dict(r) for r in cur.fetchall()]
-        return header
-    finally:
-        release(conn)
-
-
-@router.post("/reference-tables/{ref_table_id}/rows", status_code=201)
-def add_reference_row(ref_table_id: str, body: ReferenceTableRowIn, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
-    try:
-        cur = conn.cursor()
-        cur.execute("""
-            INSERT INTO uw_reference_table_row
-                (reference_table_id, match_type, band_min, band_max, match_value,
-                 output_value, is_active, sort_order)
-            VALUES (%s::uuid, %s, %s, %s, %s, %s, %s, %s)
-        """, (
-            ref_table_id, body.match_type, body.band_min, body.band_max, body.match_value,
-            body.output_value, body.is_active, body.sort_order,
-        ))
-        conn.commit()
-        return {"ok": True}
-    finally:
-        release(conn)
-
-
-@router.delete("/reference-tables/{ref_table_id}/rows/{row_id}")
-def delete_reference_row(ref_table_id: str, row_id: str, current: CurrentUser = CurrentUser):
-    conn, release = _get_db()
-    try:
-        cur = conn.cursor()
-        cur.execute(
-            "DELETE FROM uw_reference_table_row WHERE id = %s::uuid AND reference_table_id = %s::uuid",
-            (row_id, ref_table_id))
-        conn.commit()
         return {"ok": True}
     finally:
         release(conn)

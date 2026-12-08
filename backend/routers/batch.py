@@ -126,11 +126,14 @@ from fastapi import UploadFile, File, Form, BackgroundTasks, Query
 from fastapi.responses import StreamingResponse
 import psycopg2.extras
 
-def _jobs_db():
+def _jobs_db(request=None):
     from database import get_conn, release_conn
-    conn = get_conn()
+    import psycopg2.extras
+    conn = get_conn(request, use_request_conn=True)
     conn.cursor_factory = psycopg2.extras.RealDictCursor
-    return conn, release_conn
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 def _fmt_job(row: dict) -> dict:
     for f in ("submitted_at","started_at","completed_at"):

@@ -7,7 +7,6 @@ Mount in main.py:
     from routers.uw_scales import router as uw_scales_router
     app.include_router(uw_scales_router, prefix="/uw-scales", tags=["UW Scales"])
 """
-from __future__ import annotations
 
 import uuid
 from datetime import date
@@ -145,14 +144,15 @@ def _require_admin(user: CurrentUser):
     if user.role not in ADMIN_ROLES:
         raise HTTPException(status_code=403, detail="Admin role required")
 
-def _get_tenant(conn, username: str) -> str:
-    cur = conn.cursor()
-    cur.execute("SELECT tenant_id FROM uw_user WHERE username=%s", (username,))
-    row = cur.fetchone()
-    cur.close()
-    if not row:
-        raise HTTPException(status_code=403, detail="User tenant not found")
-    return str(row["tenant_id"])
+def _get_tenant(user: CurrentUser) -> str:
+    """Get tenant_id from JWT token (already validated by auth dependency).
+
+    Avoids querying uw_user table which would be blocked by RLS policies
+    that require app.current_tenant_id to be set first.
+    """
+    if not user.tenant_id:
+        raise HTTPException(status_code=403, detail="User tenant not found in token")
+    return user.tenant_id
 
 
 # ── Scale list & detail ───────────────────────────────────────────────────────
@@ -166,7 +166,7 @@ def list_scales(
 ):
     conn, release = _get_db(request)
     try:
-        tenant_id = _get_tenant(conn, user.username)
+        tenant_id = _get_tenant(user)
         cur = conn.cursor()
         q = """
             SELECT s.*, COUNT(t.id) AS tranche_count
@@ -196,14 +196,19 @@ def list_attachments(
 ):
     conn, release = _get_db(request)
     try:
+        tenant_id = _get_tenant(user)
         cur = conn.cursor()
+        # Join with products table to ensure we only return attachments
+        # for products belonging to the current tenant. This also ensures
+        # RLS on uw_rate_scale works correctly since we filter by tenant_id.
         q = """
             SELECT ps.*, s.name AS scale_name, s.scale_type, s.premium_output_type
             FROM uw_product_scale ps
             JOIN uw_rate_scale s ON s.id = ps.scale_id
-            WHERE 1=1
+            JOIN products p ON p.product_code = ps.product_code
+            WHERE p.tenant_id = %s::uuid
         """
-        params: list = []
+        params: list = [tenant_id]
         if product_code:
             q += " AND ps.product_code = %s"; params.append(product_code)
         q += " ORDER BY ps.created_at DESC"
@@ -219,7 +224,7 @@ def list_attachments(
 def get_scale(request: Request, scale_id: str, user: CurrentUser = CurrentUser):
     conn, release = _get_db(request)
     try:
-        tenant_id = _get_tenant(conn, user.username)
+        tenant_id = _get_tenant(user)
         cur = conn.cursor()
         cur.execute(
             "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
@@ -262,7 +267,7 @@ def create_scale(request: Request, body: ScaleIn, user: CurrentUser = CurrentUse
     conn, release = _get_db(request)
     conn.autocommit = False
     try:
-        tenant_id = _get_tenant(conn, user.username)
+        tenant_id = _get_tenant(user)
         cur = conn.cursor()
 
         scale_id = str(uuid.uuid4())
@@ -332,7 +337,7 @@ def update_scale(request: Request, scale_id: str, body: ScaleIn, user: CurrentUs
     conn, release = _get_db(request)
     conn.autocommit = False
     try:
-        tenant_id = _get_tenant(conn, user.username)
+        tenant_id = _get_tenant(user)
         cur = conn.cursor()
         cur.execute(
             "SELECT id FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
@@ -368,7 +373,7 @@ def delete_scale(request: Request, scale_id: str, user: CurrentUser = CurrentUse
     conn, release = _get_db(request)
     conn.autocommit = False
     try:
-        tenant_id = _get_tenant(conn, user.username)
+        tenant_id = _get_tenant(user)
         cur = conn.cursor()
         cur.execute(
             "DELETE FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
@@ -395,7 +400,7 @@ def add_tranche(request: Request, scale_id: str, body: TrancheIn, user: CurrentU
     conn, release = _get_db(request)
     conn.autocommit = False
     try:
-        tenant_id = _get_tenant(conn, user.username)
+        tenant_id = _get_tenant(user)
         cur = conn.cursor()
         cur.execute(
             "SELECT id FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
@@ -481,7 +486,22 @@ def attach_to_product(request: Request, body: ProductScaleIn, user: CurrentUser 
     conn, release = _get_db(request)
     conn.autocommit = False
     try:
+        tenant_id = _get_tenant(user)
         cur = conn.cursor()
+        # Verify product belongs to current tenant
+        cur.execute(
+            "SELECT 1 FROM products WHERE product_code = %s AND tenant_id = %s::uuid",
+            (body.product_code, tenant_id),
+        )
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail=f"Product '{body.product_code}' not found")
+        # Verify scale belongs to current tenant
+        cur.execute(
+            "SELECT 1 FROM uw_rate_scale WHERE id = %s::uuid AND tenant_id = %s::uuid",
+            (body.scale_id, tenant_id),
+        )
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail="Scale not found")
         cur.execute(
             """
             INSERT INTO uw_product_scale (id, product_code, scale_id, effective_from, created_by)
@@ -493,6 +513,8 @@ def attach_to_product(request: Request, body: ProductScaleIn, user: CurrentUser 
         )
         conn.commit(); cur.close()
         return {"message": "Scale attached to product"}
+    except HTTPException:
+        conn.rollback(); raise
     except Exception as exc:
         conn.rollback()
         raise HTTPException(status_code=500, detail=str(exc))
@@ -506,8 +528,19 @@ def detach_from_product(request: Request, attachment_id: str, user: CurrentUser 
     conn, release = _get_db(request)
     conn.autocommit = False
     try:
+        tenant_id = _get_tenant(user)
         cur = conn.cursor()
-        cur.execute("DELETE FROM uw_product_scale WHERE id=%s::uuid", (attachment_id,))
+        # Verify attachment exists and belongs to a product in current tenant
+        cur.execute(
+            """
+            DELETE FROM uw_product_scale ps
+            USING products p
+            WHERE ps.id = %s::uuid
+              AND p.product_code = ps.product_code
+              AND p.tenant_id = %s::uuid
+            """,
+            (attachment_id, tenant_id),
+        )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Attachment not found")
         conn.commit(); cur.close()
@@ -599,6 +632,254 @@ def evaluate_scale(request: Request, body: dict, user: CurrentUser = CurrentUser
             "tranche_description": tranche["description"],
             "output_value":        output,
         }
+    finally:
+        release(conn)
+
+
+# ── Scale Validation ──────────────────────────────────────────────────────────────
+
+class ValidationResult(BaseModel):
+    valid: bool
+    errors: list[str] = []
+    warnings: list[str] = []
+
+
+@router.post("/{scale_id}/validate", summary="Validate scale configuration")
+def validate_scale(request: Request, scale_id: str, user: CurrentUser = CurrentUser):
+    """Validate a scale configuration for:
+    - Overlapping tranches (same effective date range)
+    - Missing age coverage gaps
+    - Parameter completeness
+    - Rating category consistency
+    """
+    conn, release = _get_db(request)
+    try:
+        tenant_id = _get_tenant(user)
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
+            (scale_id, tenant_id),
+        )
+        scale = _row(cur.fetchone())
+        if not scale:
+            raise HTTPException(status_code=404, detail="Scale not found")
+
+        cur.execute(
+            "SELECT * FROM uw_scale_tranche WHERE scale_id=%s ORDER BY sort_order, effective_date",
+            (scale_id,),
+        )
+        tranches = _rows(cur.fetchall())
+
+        errors = []
+        warnings = []
+
+        if not tranches:
+            warnings.append("Scale has no tranches defined")
+
+        # Check for overlapping effective date ranges WITH SAME PARAMETERS
+        # Only flag as error if tranches have identical parameter constraints
+        for i, t1 in enumerate(tranches):
+            for t2 in tranches[i+1:]:
+                t1_start = t1["effective_date"]
+                t1_end = t1["expiry_date"] or date(9999, 12, 31)
+                t2_start = t2["effective_date"]
+                t2_end = t2["expiry_date"] or date(9999, 12, 31)
+                if t1_start <= t2_end and t2_start <= t1_end:
+                    # Check if they have different parameter constraints
+                    cur.execute(
+                        "SELECT parameter_name, parameter_type, min_value, max_value FROM uw_tranche_parameter WHERE tranche_id=%s ORDER BY sort_order",
+                        (t1["id"],),
+                    )
+                    params1 = _rows(cur.fetchall())
+                    cur.execute(
+                        "SELECT parameter_name, parameter_type, min_value, max_value FROM uw_tranche_parameter WHERE tranche_id=%s ORDER BY sort_order",
+                        (t2["id"],),
+                    )
+                    params2 = _rows(cur.fetchall())
+
+                    params_differ = (params1 != params2)
+                    if not params_differ:
+                        errors.append(
+                            f"Tranches '{t1['description']}' and '{t2['description']}' "
+                            f"have overlapping effective date ranges with identical parameters"
+                        )
+                    else:
+                        warnings.append(
+                            f"Tranches '{t1['description']}' and '{t2['description']}' "
+                            f"have overlapping date ranges but different parameters (OK if intentional)"
+                        )
+
+        # Check parameter completeness for each tranche
+        for tranche in tranches:
+            tid = tranche["id"]
+            cur.execute(
+                "SELECT * FROM uw_tranche_parameter WHERE tranche_id=%s ORDER BY sort_order",
+                (tid,),
+            )
+            params = _rows(cur.fetchall())
+            if not params:
+                warnings.append(
+                    f"Tranche '{tranche['description']}' has no parameters defined"
+                )
+
+            # Check detail coverage for age-based scales
+            cur.execute(
+                "SELECT * FROM uw_tranche_detail WHERE tranche_id=%s ORDER BY age_from",
+                (tid,),
+            )
+            details = _rows(cur.fetchall())
+            if details:
+                # Check for gaps in age coverage
+                details.sort(key=lambda d: d["age_from"])
+                prev_to = -1
+                for d in details:
+                    if d["age_from"] > prev_to + 1 and prev_to >= 0:
+                        warnings.append(
+                            f"Tranche '{tranche['description']}' has age gap: "
+                            f"{prev_to + 1} to {d['age_from'] - 1}"
+                        )
+                    prev_to = max(prev_to, d["age_to"])
+
+        # Check rating category validity
+        valid_rating_categories = {
+            "STANDARD", "PREFERRED", "PREFERRED_PLUS", "STANDARD_PLUS",
+            "TABLE_1", "TABLE_2", "TABLE_3", "TABLE_4", "TABLE_5", "TABLE_6",
+            "TABLE_7", "TABLE_8", "TABLE_9", "TABLE_10", "TABLE_11", "TABLE_12",
+            "TABLE_13", "TABLE_14", "TABLE_15", "TABLE_16",
+            "FLAT_EXTRA", "PERCENTAGE_EXTRA", "TEMP_EXTRA", "PERM_EXTRA",
+            "POSTPONE", "DECLINE", "REFERRAL_MEDICAL", "REFERRAL_FINANCIAL", "REFERRAL_MANUAL"
+        }
+        for tranche in tranches:
+            if tranche["rating_category"] not in valid_rating_categories:
+                errors.append(
+                    f"Tranche '{tranche['description']}' has invalid rating_category: "
+                    f"{tranche['rating_category']}"
+                )
+
+        # Check premium output type consistency
+        if scale["scale_type"] == "PREMIUM" and not scale["premium_output_type"]:
+            errors.append("PREMIUM scale must have premium_output_type set")
+
+        cur.close()
+        return ValidationResult(
+            valid=len(errors) == 0,
+            errors=errors,
+            warnings=warnings,
+        )
+    finally:
+        release(conn)
+
+
+@router.post("/validate-new", summary="Validate a new scale configuration before creation")
+def validate_new_scale(request: Request, body: ScaleIn, user: CurrentUser = CurrentUser):
+    """Validate a scale configuration payload before creating it."""
+    _require_admin(user)
+    errors = []
+    warnings = []
+
+    # Validate tranche count
+    if not body.tranches:
+        warnings.append("Scale has no tranches defined")
+
+    # Check for duplicate sort_order
+    sort_orders = [t.sort_order for t in body.tranches]
+    if len(sort_orders) != len(set(sort_orders)):
+        warnings.append("Duplicate tranche sort_order values detected")
+
+    # Check parameter names are valid
+    for i, tranche in enumerate(body.tranches):
+        param_names = [p.parameter_name for p in tranche.parameters]
+        if len(param_names) != len(set(param_names)):
+            warnings.append(f"Tranche {i} has duplicate parameter names")
+
+        # Check detail age ranges
+        for j, detail in enumerate(tranche.details):
+            if detail.age_to < detail.age_from:
+                errors.append(f"Tranche {i}, detail {j}: age_to must be >= age_from")
+
+    # Check premium output type
+    if body.scale_type == "PREMIUM" and not body.premium_output_type:
+        errors.append("premium_output_type required when scale_type is PREMIUM")
+
+    return ValidationResult(
+        valid=len(errors) == 0,
+        errors=errors,
+        warnings=warnings,
+    )
+
+
+@router.get("/{scale_id}/coverage", summary="Check age coverage completeness")
+def check_age_coverage(request: Request, scale_id: str, user: CurrentUser = CurrentUser):
+    """Check if scale has complete age coverage across all tranches."""
+    conn, release = _get_db(request)
+    try:
+        tenant_id = _get_tenant(user)
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
+            (scale_id, tenant_id),
+        )
+        scale = _row(cur.fetchone())
+        if not scale:
+            raise HTTPException(status_code=404, detail="Scale not found")
+
+        cur.execute(
+            """
+            SELECT td.age_from, td.age_to, td.value, td.sort_order, t.description as tranche_description
+            FROM uw_tranche_detail td
+            JOIN uw_scale_tranche t ON t.id = td.tranche_id
+            WHERE t.scale_id = %s
+            ORDER BY td.age_from
+            """,
+            (scale_id,),
+        )
+        raw_details = cur.fetchall()
+        cur.close()
+
+        # Debug: log the raw details structure
+        import logging
+        logger = logging.getLogger("uw_platform")
+        logger.info(f"Coverage raw details type: {type(raw_details)}, first: {raw_details[0] if raw_details else 'empty'}")
+
+        details = _rows(raw_details)
+        logger.info(f"Coverage details after _rows: {details}")
+
+        if not details:
+            return {
+                "complete": False,
+                "gaps": [{"from": 0, "to": 100, "message": "No age details defined"}],
+                "covered_ranges": [],
+            }
+
+        # Merge overlapping ranges
+        details.sort(key=lambda d: d["age_from"])
+        merged = []
+        for d in details:
+            if not merged or d["age_from"] > merged[-1]["to"] + 1:
+                merged.append({"from": d["age_from"], "to": d["age_to"]})
+            else:
+                merged[-1]["to"] = max(merged[-1]["to"], d["age_to"])
+
+        # Find gaps assuming 0-100 coverage expected
+        gaps = []
+        expected_start = 0
+        for r in merged:
+            if r["from"] > expected_start:
+                gaps.append({"from": expected_start, "to": r["from"] - 1})
+            expected_start = r["to"] + 1
+        if expected_start <= 100:
+            gaps.append({"from": expected_start, "to": 100})
+
+        return {
+            "complete": len(gaps) == 0,
+            "gaps": gaps,
+            "covered_ranges": merged,
+        }
+    except Exception as e:
+        import logging
+        logger = logging.getLogger("uw_platform")
+        logger.error(f"Coverage error: {e}", exc_info=True)
+        raise
     finally:
         release(conn)
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from vaultmgr.vault_client import vault
+from vaultmgr.vault_client import get_vault
 
 logger = logging.getLogger("uw_platform")
 
@@ -38,6 +38,7 @@ class AppRoleTokenRotator:
             return
 
         # Only start if using AppRole auth
+        vault = get_vault()
         if not vault._role_id or not vault._secret_id:
             logger.info("Not starting token rotator - not using AppRole authentication")
             return
@@ -66,6 +67,7 @@ class AppRoleTokenRotator:
                 # Check if token needs refresh - always attempt if using AppRole
                 # Don't check vault.enabled here - it may be False from a previous failure
                 # but we should still attempt re-authentication
+                vault = get_vault()
                 if vault._role_id and vault._secret_id:
                     vault._refresh_token_if_needed()
             except Exception as exc:

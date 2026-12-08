@@ -27,17 +27,19 @@ UUID_RE = re.compile(
 def _valid_uuid(v: str) -> bool:
     return bool(UUID_RE.match(v))
 
-def _get_db():
+def _get_db(request=None):
     from database import get_conn, release_conn
     import psycopg2.extras
-    conn = get_conn()
+    conn = get_conn(request, use_request_conn=True)
     conn.cursor_factory = psycopg2.extras.RealDictCursor
     if not conn.autocommit:
         try:
             conn.rollback()
         except Exception:
             pass
-    return conn, release_conn
+    def _release(c):
+        release_conn(c, request)
+    return conn, _release
 
 def _rows(rs) -> list[dict]:
     return [dict(r) for r in rs]

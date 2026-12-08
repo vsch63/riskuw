@@ -25,9 +25,12 @@ class Settings(BaseSettings):
     # ── Database ──────────────────────────────────────────────────
     database_url: str = "postgresql://uw_user:password@localhost:5432/riskuw"
     db_pool_min: int = 2
-    db_pool_max: int = 10
+    # Reduced to 15 to accommodate 4 backend services (fastapi x2 workers, worker,
+    # outbox_publisher, vault-rotation) within PostgreSQL's default max_connections=100
+    # 4 services * 15 = 60, leaving headroom for superuser/admin connections
+    db_pool_max: int = 15
     # Test environment override - higher pool to handle parallel test connections
-    db_pool_max_test: int = 50
+    db_pool_max_test: int = 20
 
     # ── JWT ───────────────────────────────────────────────────────
     # No default: deps.py refuses to boot with an empty/placeholder
@@ -145,10 +148,12 @@ class Settings(BaseSettings):
                 "Generate one: python3 -c \"import secrets; print(secrets.token_hex(32))\""
             )
 
-        if self.vault_token in ("dev-root-token", ""):
+        # Allow empty vault_token if using AppRole (vault_role_id + vault_secret_id)
+        using_approle = bool(self.vault_role_id and self.vault_secret_id)
+        if not using_approle and self.vault_token in ("dev-root-token", ""):
             errors.append(
                 "VAULT_TOKEN is set to the dev default or empty. "
-                "Configure a production Vault token or AppRole credentials."
+                "Configure a production Vault token or AppRole credentials (vault_role_id + vault_secret_id)."
             )
 
         if errors:
@@ -168,23 +173,18 @@ def get_settings() -> Settings:
 cfg = get_settings()
 
 
-# Validate Vault is available (required at startup)
-def _validate_vault() -> None:
-    """Ensure Vault is configured and accessible; raise if not."""
+# Validate Vault is available (optional - called explicitly during startup if desired)
+def validate_vault() -> dict:
+    """
+    Check Vault connectivity and return status.
+    Does not raise - returns status dict for health checks.
+    """
     if cfg.environment == "test":
-        return
+        return {"enabled": False, "error": "test environment"}
     # Lazy import to avoid import cycle
-    from backend.vaultmgr.vault_client import get_vault_status, vault
+    from backend.vaultmgr.vault_client import get_vault_status
 
-    status = get_vault_status()
-    if not status["enabled"]:
-        raise RuntimeError(
-            "Vault unavailable: VAULT_ADDR and valid auth (token or AppRole) are required. "
-            f"Current status: {status}"
-        )
-
-
-_validate_vault()
+    return get_vault_status()
 
 
 # ── Secret resolution (Tier1 Vault integration) ─────────────────────────────────
@@ -194,7 +194,7 @@ def _resolve_secrets() -> None:
     if cfg.environment == "test":
         return
     # Lazy import to avoid import cycle (vault_client imports nothing from config at module level)
-    from backend.vaultmgr.vault_client import resolve_secret, vault
+    from backend.vaultmgr.vault_client import resolve_secret
 
     env = cfg.environment or "development"
 

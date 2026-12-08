@@ -32,7 +32,7 @@ fi
 
 # Unseal on every boot (restarts reseal the node).
 UNSEAL_KEY="${VAULT_UNSEAL_KEY:-$(cat "$STATE_DIR/unseal-key" 2>/dev/null || echo '')}"
-if [ -n "$UNSEAL_KEY" ] && vault status -format=json 2>/dev/null | grep -qE '"sealed":true'; then
+if [ -n "$UNSEAL_KEY" ] && vault status -format=json 2>/dev/null | grep -qE '"sealed":\s*true'; then
   echo ">> Unsealing Vault"
   vault operator unseal "$UNSEAL_KEY" >/dev/null
 fi

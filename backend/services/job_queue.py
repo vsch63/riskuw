@@ -257,7 +257,7 @@ def main():
     log.info("Worker ready", queue=QUEUE_NAME)
 
     # Periodic SLA breach scan
-    from services.inapp_notify import check_sla_breaches
+    from backend.services.inapp_notify import check_sla_breaches
     scan_every = 6
     scan_ticks = 0
     worker_id = f"worker-{os.getpid()}"

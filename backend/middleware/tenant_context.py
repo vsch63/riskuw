@@ -18,7 +18,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
 from api_key_auth import hash_key
-from database import get_conn, release_conn, set_request_conn, clear_request_conn, _pool
+from database import get_conn, release_conn, set_request_conn, clear_request_conn
 from deps import TokenData, decode_token
 
 logger = logging.getLogger("uw_platform")
@@ -40,7 +40,7 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         # Skip tenant context for health checks and docs
-        if request.url.path in ("/health", "/docs", "/redoc", "/openapi.json"):
+        if request.url.path in ("/health", "/api/health", "/docs", "/redoc", "/openapi.json"):
             return await call_next(request)
 
         tenant_id = None
@@ -49,12 +49,13 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
 
         # Try API key first (X-API-Key header)
         x_api_key = request.headers.get("X-API-Key")
+        api_key_conn = None
         if x_api_key:
             key_hash = hash_key(x_api_key)
             # Use a connection with row_security=off to bypass RLS for API key validation
-            conn = get_conn()
+            api_key_conn = get_conn(use_request_conn=False)
             try:
-                cur = conn.cursor()
+                cur = api_key_conn.cursor()
                 cur.execute("SET LOCAL row_security = off")
                 cur.execute("""
                     SELECT k.tenant_id::text, k.environment, k.is_active, k.expires_at,
@@ -81,7 +82,9 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
                                     extra={"tenant_id": tenant_id, "key_prefix": x_api_key[:20]},
                                 )
             finally:
-                release_conn(conn)
+                # Always release the API key validation connection
+                release_conn(api_key_conn)
+                api_key_conn = None
 
         # Fall back to JWT (Authorization header)
         if tenant_id is None:
@@ -119,7 +122,9 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
         conn = None
         token = None
         try:
-            conn = get_conn(request)
+            # Use fresh connection (not request-scoped) for middleware session variable setup
+            # This avoids pool exhaustion when middleware runs for every request
+            conn = get_conn(use_request_conn=False)
             logger.debug(f"Middleware got connection: {id(conn)}, closed: {conn.closed}, autocommit: {conn.autocommit}")
             # Set this connection as the request-scoped connection so endpoints reuse it
             token = set_request_conn(request, conn)
@@ -173,9 +178,37 @@ class TenantContextMiddleware(BaseHTTPMiddleware):
             raise
 
         finally:
-            # Clear request-scoped connection tracking only.
-            # Do NOT release the connection here - the endpoint's finally block
-            # calls release_conn() which properly handles request-scoped connections.
-            # Releasing here causes double-release and pool corruption.
+            # Release the request-scoped connection back to the pool.
+            # Endpoints also call release_conn() which detects request-scoped connections
+            # and returns early (doesn't release). Since WE own this connection (got it fresh
+            # with use_request_conn=False), we must release it directly via _pool.putconn().
+            # Import _pool here to get the current value (avoids stale import at module load time)
+            from database import _pool
+            if conn is not None and not conn.closed:
+                try:
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        # If rollback fails (e.g., aborted transaction), the connection
+                        # is in an unusable state. Close it instead of returning to pool.
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                        conn = None  # Mark as closed so we don't try to putconn
+                    if conn is not None:
+                        if _pool is not None:
+                            _pool.putconn(conn)
+                        else:
+                            conn.close()
+                except Exception as exc:
+                    logger.warning("Middleware release_conn failed", exc_info=exc)
+                    # Ensure connection is closed on any other failure
+                    try:
+                        if conn and not conn.closed:
+                            conn.close()
+                    except Exception:
+                        pass
+            # Always clear request-scoped connection state, even if set_request_conn wasn't called
+            # (e.g., exception before set_request_conn). Pass token (may be None) to reset context var.
             clear_request_conn(request, token)
-            # Connection will be released by endpoint via release_conn(conn, request)

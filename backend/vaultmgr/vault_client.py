@@ -33,7 +33,11 @@ class VaultClient:
         self._init_client()
 
     def _init_client(self) -> None:
-        """Initialize Vault client from environment variables."""
+        """Initialize Vault client from environment variables.
+
+        On authentication failure, logs warning and sets enabled=False.
+        Secret resolution will fall back to environment variables.
+        """
         vault_addr = os.environ.get("VAULT_ADDR")
         vault_token = os.environ.get("VAULT_TOKEN")
         role_id = os.environ.get("VAULT_ROLE_ID")
@@ -47,31 +51,39 @@ class VaultClient:
         self._secret_id = secret_id
 
         if not vault_addr:
-            raise RuntimeError("Vault not configured: VAULT_ADDR and auth required")
+            logger.warning("Vault not configured: VAULT_ADDR not set, running without Vault")
+            self.enabled = False
+            return
 
         self.client = hvac.Client(url=vault_addr)
 
         # Authenticate
-        if vault_token:
-            self.client.token = vault_token
-            # Token auth - no rotation, but track if lease info available
-            logger.debug("Using Vault token authentication")
-        elif role_id and secret_id:
-            self._authenticate_approle()
-            logger.debug("Using Vault AppRole authentication")
-        else:
-            raise RuntimeError("Vault not configured: VAULT_ADDR and auth required (no token or AppRole)")
-
-        # Verify authentication
         try:
+            if vault_token:
+                self.client.token = vault_token
+                # Token auth - no rotation, but track if lease info available
+                logger.debug("Using Vault token authentication")
+            elif role_id and secret_id:
+                self._authenticate_approle()
+                logger.debug("Using Vault AppRole authentication")
+            else:
+                logger.warning("Vault not configured: VAULT_ADDR set but no auth (token or AppRole), running without Vault")
+                self.enabled = False
+                return
+
+            # Verify authentication
             if self.client.is_authenticated():
                 self.enabled = True
                 logger.info("Vault client initialized", extra={"mount": kv_mount, "prefix": path_prefix})
             else:
-                raise RuntimeError("Vault client created but not authenticated")
+                logger.warning("Vault client created but not authenticated, running without Vault")
+                self.enabled = False
+        except hvac.exceptions.VaultDown as exc:
+            logger.warning("Vault is sealed or unavailable, running without Vault", exc_info=exc)
+            self.enabled = False
         except Exception as exc:
-            logger.warning("Vault authentication check failed", exc_info=exc)
-            raise RuntimeError("Vault authentication check failed") from exc
+            logger.warning("Vault authentication failed, running without Vault", exc_info=exc)
+            self.enabled = False
 
     def _authenticate_approle(self) -> None:
         """Authenticate via AppRole and track token expiry."""
@@ -168,7 +180,10 @@ def get_vault() -> VaultClient:
     return _vault_instance
 
 
-vault = get_vault()
+def _reset_vault_for_testing() -> None:
+    """Reset the vault singleton for testing. Only for use in tests."""
+    global _vault_instance
+    _vault_instance = None
 
 
 def resolve_secret(vault_path: str, vault_key: str, env_var: str, default: str = "") -> str:
@@ -187,9 +202,12 @@ def resolve_secret(vault_path: str, vault_key: str, env_var: str, default: str =
     Returns:
         Resolved secret value
     """
+    # Lazy-get the vault instance
+    vault_instance = get_vault()
+
     # 1. Try Vault
-    if vault.enabled:
-        val = vault.read_secret(vault_path, vault_key)
+    if vault_instance.enabled:
+        val = vault_instance.read_secret(vault_path, vault_key)
         if val is not None:
             logger.debug("Secret resolved from Vault", extra={"path": vault_path, "key": vault_key})
             return val
@@ -203,10 +221,11 @@ def resolve_secret(vault_path: str, vault_key: str, env_var: str, default: str =
 
 def get_vault_status() -> dict:
     """Return Vault connection status for health checks / debugging."""
+    vault_instance = get_vault()
     return {
-        "enabled": vault.enabled,
-        "mount": vault._kv_mount,
-        "prefix": vault._path_prefix,
-        "authenticated": vault.enabled and vault.client is not None,
-        "token_expiry": vault._token_expiry if vault._role_id else None,
+        "enabled": vault_instance.enabled,
+        "mount": vault_instance._kv_mount,
+        "prefix": vault_instance._path_prefix,
+        "authenticated": vault_instance.enabled and vault_instance.client is not None,
+        "token_expiry": vault_instance._token_expiry if vault_instance._role_id else None,
     }

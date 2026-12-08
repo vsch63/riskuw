@@ -1,202 +1,175 @@
-#!/bin/bash
-# ─────────────────────────────────────────────────────────────────────────────
-# deploy.sh — RiskUW Docker deployment
-# Docker Hub: vsch63/riskuw-backend, vsch63/riskuw-frontend
-#
-# LOCAL  — build + push to Docker Hub
-# SERVER — pull + start containers
-#
-# Usage:
-#   ./deploy.sh build    # build images locally
-#   ./deploy.sh push     # push to Docker Hub
-#   ./deploy.sh start    # pull latest + start on server
-#   ./deploy.sh update   # build + push + restart (full cycle)
-#   ./deploy.sh restart  # restart containers without rebuild
-#   ./deploy.sh status   # show container status
-#   ./deploy.sh logs     # tail all logs
-# ─────────────────────────────────────────────────────────────────────────────
+#!/usr/bin/env bash
+# deploy.sh — Deploy RiskUW to 156.67.103.73
+# Usage: ./deploy.sh [user@host] [--dry-run]
+
 set -euo pipefail
 
-PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
-COMPOSE="docker compose -f $PROJECT_DIR/docker-compose.yml"
-DOCKERHUB_USER="vsch63"
-BACKEND_IMAGE="$DOCKERHUB_USER/riskuw-backend:latest"
-FRONTEND_IMAGE="$DOCKERHUB_USER/riskuw-frontend:latest"
-VITE_API_BASE="${VITE_API_BASE:-https://riskuw.online}"
+# ── Config ──────────────────────────────────────────────────────────────
+REMOTE_HOST="root@156.67.103.73"
+DRY_RUN=false
 
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
+# Parse args
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=true ;;
+    *@*) REMOTE_HOST="$arg" ;;
+  esac
+done
 
-log()  { echo -e "${CYAN}[$(date '+%H:%M:%S')]${NC} $*"; }
-ok()   { echo -e "${GREEN}✅  $*${NC}"; }
-warn() { echo -e "${YELLOW}⚠️   $*${NC}"; }
-fail() { echo -e "${RED}❌  $*${NC}"; exit 1; }
+LOCAL_PROJECT="/opt/riskuw"
+REMOTE_PROJECT="/opt/riskuw"
+ENV_FILE=".env.production"
 
-CMD="${1:-help}"
+# Colors
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC='\033[0m'
+log()  { echo -e "${BLUE}[$(date '+%H:%M:%S')]${NC} $*"; }
+ok()   { echo -e "${GREEN}✓${NC} $*"; }
+warn() { echo -e "${YELLOW}⚠${NC} $*"; }
+err()  { echo -e "${RED}✗${NC} $*"; }
 
-# ── Help ──────────────────────────────────────────────────────────────────────
-if [[ "$CMD" == "help" || "$CMD" == "--help" ]]; then
-  echo -e "${BOLD}RiskUW Docker Deployment${NC} (DockerHub: $DOCKERHUB_USER)"
-  echo ""
-  echo "  ${CYAN}./deploy.sh build${NC}    — Build images locally"
-  echo "  ${CYAN}./deploy.sh push${NC}     — Push images to Docker Hub"
-  echo "  ${CYAN}./deploy.sh start${NC}    — Pull latest images + start on this machine"
-  echo "  ${CYAN}./deploy.sh update${NC}   — Full cycle: build → push → restart server"
-  echo "  ${CYAN}./deploy.sh restart${NC}  — Restart containers without rebuild"
-  echo "  ${CYAN}./deploy.sh status${NC}   — Show all container status"
-  echo "  ${CYAN}./deploy.sh logs${NC}     — Tail all logs"
-  echo "  ${CYAN}./deploy.sh stop${NC}     — Stop all RiskUW containers"
-  echo ""
+# ── Pre-flight checks ───────────────────────────────────────────────────
+log "Pre-flight checks..."
+
+# Check local files exist
+for f in docker-compose.yml Dockerfile.backend docker/nginx-frontend.conf backend/main.py frontend/package.json; do
+  [[ -f "$LOCAL_PROJECT/$f" ]] || { err "Missing $f"; exit 1; }
+done
+ok "Local project files present"
+
+# Check SSH connectivity (skip in dry-run)
+if ! $DRY_RUN; then
+  log "Testing SSH to $REMOTE_HOST..."
+  ssh -o ConnectTimeout=10 "$REMOTE_HOST" "echo 'SSH ok'" || { err "SSH failed"; exit 1; }
+  ok "SSH connection works"
+else
+  log "Skipping SSH test (dry-run)"
+fi
+
+# Check .env.production exists locally
+if [[ ! -f "$LOCAL_PROJECT/$ENV_FILE" ]]; then
+  warn "$ENV_FILE not found locally. Checking for .env.production-156..."
+  if [[ -f "$LOCAL_PROJECT/.env.production-156" ]]; then
+    cp "$LOCAL_PROJECT/.env.production-156" "$LOCAL_PROJECT/$ENV_FILE"
+    ok "Copied .env.production-156 → .env.production"
+  else
+    err "$ENV_FILE missing! Create it with real secrets (SMTP_PASSWORD, ANTHROPIC_API_KEY, DB_PASSWORD, etc.)"
+    exit 1
+  fi
+fi
+ok "Environment file ready"
+
+# ── Sync files ──────────────────────────────────────────────────────────
+log "Syncing project to $REMOTE_HOST:$REMOTE_PROJECT..."
+
+RSYNC_EXCLUDES=(
+  --exclude '.git'
+  --exclude 'node_modules'
+  --exclude '__pycache__'
+  --exclude '*.pyc'
+  --exclude '.pytest_cache'
+  --exclude '*.log'
+  --exclude '*.pid'
+  --exclude 'riskuw_postgres_data'
+  --exclude 'riskuw_redis_data'
+  --exclude 'riskuw_vault_data'
+  --exclude 'riskuw_ollama_data'
+  --exclude 'riskuw_prometheus_data'
+  --exclude 'riskuw_loki_data'
+  --exclude 'riskuw_tempo_data'
+  --exclude 'riskuw_grafana_data'
+  --exclude '.env*'
+  --exclude '*.md'
+  --exclude 'DEPLOYMENT_GUIDE*'
+  --exclude 'test_*'
+)
+
+if $DRY_RUN; then
+  log "Dry-run: would run rsync with excludes:"
+  printf '  %s\n' "${RSYNC_EXCLUDES[@]}"
+else
+  rsync -avz "${RSYNC_EXCLUDES[@]}" "$LOCAL_PROJECT/" "$REMOTE_HOST:$REMOTE_PROJECT/"
+  ok "Files synced"
+fi
+
+# ── Remote deploy ───────────────────────────────────────────────────────
+if $DRY_RUN; then
+  log "Dry run complete. Run without --dry-run to actually deploy."
   exit 0
 fi
 
-# ── Pre-flight ────────────────────────────────────────────────────────────────
-preflight() {
-  command -v docker >/dev/null 2>&1 || fail "Docker not installed"
-  docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 not found"
-}
+log "Deploying on remote host..."
 
-# ── BUILD — run on local machine ──────────────────────────────────────────────
-if [[ "$CMD" == "build" || "$CMD" == "update" ]]; then
-  preflight
-  [[ -f "$PROJECT_DIR/.env" ]] || fail ".env not found"
+ssh "$REMOTE_HOST" << 'REMOTE_EOF'
+set -euo pipefail
+cd /opt/riskuw
 
-  log "Building backend image: $BACKEND_IMAGE"
-  docker build \
-    -f "$PROJECT_DIR/Dockerfile.backend" \
-    -t "$BACKEND_IMAGE" \
-    "$PROJECT_DIR"
-  ok "Backend image built"
-
-  log "Building frontend image: $FRONTEND_IMAGE"
-  log "VITE_API_BASE=$VITE_API_BASE"
-  docker build \
-    -f "$PROJECT_DIR/Dockerfile.frontend" \
-    --build-arg VITE_API_BASE="$VITE_API_BASE" \
-    -t "$FRONTEND_IMAGE" \
-    "$PROJECT_DIR"
-  ok "Frontend image built"
-
-  # Show image sizes
-  echo ""
-  echo -e "${BOLD}── Built images ──────────────────────────────────${NC}"
-  docker images | grep "vsch63/riskuw"
-  echo ""
-
-  [[ "$CMD" == "build" ]] && exit 0
+# Ensure .env.production exists on remote
+if [[ ! -f .env.production ]]; then
+  echo "ERROR: .env.production missing on remote!" >&2
+  exit 1
 fi
 
-# ── PUSH — push to Docker Hub ─────────────────────────────────────────────────
-if [[ "$CMD" == "push" || "$CMD" == "update" ]]; then
-  preflight
-  log "Logging in to Docker Hub as $DOCKERHUB_USER..."
-  docker login -u "$DOCKERHUB_USER" || fail "Docker Hub login failed"
+# Load env for docker compose
+set -a
+source .env.production
+set +a
 
-  log "Pushing $BACKEND_IMAGE..."
-  docker push "$BACKEND_IMAGE"
-  ok "Backend pushed → hub.docker.com/r/$DOCKERHUB_USER/riskuw-backend"
+# Stop existing stack gracefully
+echo "Stopping existing containers..."
+docker compose down --remove-orphans || true
 
-  log "Pushing $FRONTEND_IMAGE..."
-  docker push "$FRONTEND_IMAGE"
-  ok "Frontend pushed → hub.docker.com/r/$DOCKERHUB_USER/riskuw-frontend"
+# Pull base images (optional, speeds up build)
+docker compose pull --ignore-pull-failures 2>/dev/null || true
 
-  [[ "$CMD" == "push" ]] && exit 0
+# Build and start
+echo "Building and starting services..."
+docker compose up -d --build
+
+# Wait for services to be healthy
+echo "Waiting for services to stabilize..."
+sleep 10
+
+# Health checks
+echo "Running health checks..."
+for i in {1..30}; do
+  if curl -sf http://localhost:8001/health | grep -q '"status":"ok"'; then
+    echo "✓ FastAPI healthy"
+    break
+  fi
+  sleep 2
+  [[ $i -eq 30 ]] && { echo "✗ FastAPI health check failed"; docker compose logs --tail=20 fastapi; exit 1; }
+done
+
+if curl -sf http://localhost:3002 | grep -q '<html'; then
+  echo "✓ Frontend serving"
+else
+  echo "✗ Frontend check failed"; docker compose logs --tail=20 frontend; exit 1
 fi
 
-# ── START — run on server (pull + up) ─────────────────────────────────────────
-if [[ "$CMD" == "start" || "$CMD" == "update" ]]; then
-  preflight
-  [[ -f "$PROJECT_DIR/.env" ]] || fail ".env not found at $PROJECT_DIR/.env"
+# Show status
+docker compose ps
+echo ""
+echo "=== Deployment successful ==="
+echo "API:  http://localhost:8001"
+echo "UI:   http://localhost:3002"
+echo "Docs: http://localhost:8001/docs"
+REMOTE_EOF
 
-  # Warn if default passwords still set
-  grep -q "CHANGE_THIS" "$PROJECT_DIR/.env" && \
-    warn ".env still has placeholder values — update before production use"
+ok "Remote deployment complete"
 
-  # Port conflict check
-  log "Checking ports..."
-  for port in 3002 5433 6380 8001; do
-    if ss -tlnp 2>/dev/null | grep -q ":$port " && \
-       ! docker ps --filter "name=riskuw_" --format "{{.Ports}}" 2>/dev/null | grep -q ":$port->"; then
-      warn "Port $port already in use — may conflict"
-    fi
-  done
-
-  log "Pulling latest images from Docker Hub..."
-  $COMPOSE pull
-  ok "Images pulled"
-
-  # Clean Zone.Identifier files (Windows upload artifacts)
-  find "$PROJECT_DIR/migrations/" -name "*.Identifier" -delete 2>/dev/null || true
-
-  log "Starting RiskUW containers..."
-  $COMPOSE up -d
-  ok "Containers started"
-
-  # Wait for health
-  wait_healthy() {
-    local name=$1 max=${2:-60} waited=0
-    log "Waiting for $name..."
-    while [[ $waited -lt $max ]]; do
-      status=$(docker inspect --format='{{.State.Health.Status}}' \
-        "riskuw_$name" 2>/dev/null || echo "starting")
-      [[ "$status" == "healthy" ]] && { ok "$name healthy"; return 0; }
-      sleep 3; waited=$((waited+3)); echo -n "."
-    done
-    echo ""; warn "$name timed out — check: docker logs riskuw_$name"
-  }
-
-  wait_healthy postgres 60
-  wait_healthy redis    30
-  wait_healthy fastapi  90
-  wait_healthy frontend 60
-
-  # API smoke test
-  sleep 3
-  curl -sf http://127.0.0.1:8001/health > /dev/null 2>&1 && \
-    ok "API responding on :8001" || \
-    warn "API not responding yet — check: docker logs riskuw_fastapi"
-
-  # Summary
-  echo ""
-  echo -e "${BOLD}── RiskUW containers ─────────────────────────────${NC}"
-  $COMPOSE ps
-  echo ""
-  echo -e "${BOLD}── Port map ──────────────────────────────────────${NC}"
-  echo -e "  Frontend : ${CYAN}http://localhost:3002${NC}"
-  echo -e "  FastAPI  : ${CYAN}http://localhost:8001${NC}"
-  echo -e "  API docs : ${CYAN}http://localhost:8001/docs${NC}"
-  echo -e "  Postgres : ${CYAN}localhost:5433${NC}"
-  echo -e "  Redis    : ${CYAN}localhost:6380${NC}"
-  echo ""
-  ok "RiskUW is live"
-fi
-
-# ── RESTART ───────────────────────────────────────────────────────────────────
-if [[ "$CMD" == "restart" ]]; then
-  preflight
-  log "Restarting RiskUW containers..."
-  $COMPOSE restart
-  ok "All RiskUW containers restarted"
-  $COMPOSE ps
-fi
-
-# ── STATUS ────────────────────────────────────────────────────────────────────
-if [[ "$CMD" == "status" ]]; then
-  echo -e "\n${BOLD}── RiskUW (vsch63) ───────────────────────────────${NC}"
-  $COMPOSE ps 2>/dev/null || echo "RiskUW not running"
-  echo -e "\n${BOLD}── DNB (running alongside) ───────────────────────${NC}"
-  docker ps --filter "name=dnb_" \
-    --format "table {{.Names}}\t{{.Ports}}\t{{.Status}}" 2>/dev/null || true
-fi
-
-# ── LOGS ──────────────────────────────────────────────────────────────────────
-if [[ "$CMD" == "logs" ]]; then
-  $COMPOSE logs -f
-fi
-
-# ── STOP ──────────────────────────────────────────────────────────────────────
-if [[ "$CMD" == "stop" ]]; then
-  log "Stopping RiskUW containers (data preserved)..."
-  $COMPOSE down
-  ok "RiskUW stopped — DNB still running"
-fi
+# ── Post-deploy info ────────────────────────────────────────────────────
+echo ""
+echo -e "${GREEN}========================================${NC}"
+echo -e "${GREEN}  RiskUW deployed to $REMOTE_HOST${NC}"
+echo -e "${GREEN}========================================${NC}"
+echo ""
+echo "Access via SSH tunnel:"
+echo "  ssh -L 3002:localhost:3002 -L 8001:localhost:8001 $REMOTE_HOST"
+echo "  Then open: http://localhost:3002"
+echo ""
+echo "Or configure nginx/SSL on the server for public domain access."
+echo ""
+echo "Useful commands on server:"
+echo "  ssh $REMOTE_HOST 'cd /opt/riskuw && docker compose logs -f fastapi'"
+echo "  ssh $REMOTE_HOST 'cd /opt/riskuw && docker compose ps'"
+echo "  ssh $REMOTE_HOST 'cd /opt/riskuw && docker compose restart fastapi frontend'"

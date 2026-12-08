@@ -37,6 +37,7 @@ PARAMETER_ALIASES = {
     "age": "AGE",
     "annual_income": "ANNUAL_INCOME",
     "annual_salary": "ANNUAL_SALARY",
+    "base_rate": "RATE_SCALE",        # common alias for rate scale
     "coverage_term": "POLICY_TERM",
     "coverage_term_yrs": "POLICY_TERM",
     "debit_points": "DEBIT_POINTS",
@@ -97,6 +98,10 @@ def _normalise_input(expression: str) -> str:
     value = expression.strip().replace("×", "*").replace("÷", "/").replace("−", "-")
     # A standalone x/X is the common business notation for multiplication.
     value = re.sub(r"(?<![A-Za-z0-9_])x(?![A-Za-z0-9_])", "*", value, flags=re.IGNORECASE)
+    # Support dot notation like applicant.age -> age, financial.existing_coverage -> existing_coverage
+    # This handles common prefixes: applicant., financial., policy., etc.
+    value = re.sub(r"\b(?:applicant|financial|policy|uw|underwriting)\.([A-Za-z_][A-Za-z0-9_]*)\b",
+                   lambda m: m.group(1), value, flags=re.IGNORECASE)
     for pattern, replacement in _PHRASE_ALIASES:
         value = re.sub(pattern, replacement, value, flags=re.IGNORECASE)
     return value

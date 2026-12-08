@@ -6,7 +6,7 @@ import {
 import {
   UserOutlined, CheckCircleOutlined, CloseCircleOutlined,
   SwapOutlined, SearchOutlined, ReloadOutlined,
-  FileTextOutlined, MedicineBoxOutlined,
+  FileTextOutlined, MedicineBoxOutlined, FileAddOutlined,
 } from '@ant-design/icons'
 import { api, apiErrorMessage, uwAPI } from '../api/client'
 import { useCurrency } from '../context/CurrencyContext'
@@ -62,10 +62,12 @@ export default function QueuePage() {
   const [physicianLoading, setPhysicianLoading] = useState(false)
   const [decideOpen, setDecideOpen] = useState(false)
   const [apsOpen, setApsOpen]       = useState(false)
+  const [issueOpen, setIssueOpen]   = useState(false)
   const [selected, setSelected]     = useState<QueueCase | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [decideForm] = Form.useForm()
   const [apsForm]    = Form.useForm()
+  const [issueForm]  = Form.useForm()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -167,6 +169,37 @@ export default function QueuePage() {
     }
   }
 
+  const openIssue = (c: QueueCase) => {
+    setSelected(c)
+    issueForm.setFieldsValue({
+      nominee_name: '',
+      nominee_relation: '',
+      premium_mode: 'ANNUAL',
+    })
+    setIssueOpen(true)
+  }
+
+  const handleIssue = async () => {
+    if (!selected) return
+    try {
+      await issueForm.validateFields()
+    } catch { return }
+    setSubmitting(true)
+    try {
+      const v = issueForm.getFieldsValue()
+      // Use the uw_case UUID from case_id field in queue
+      const caseId = selected.case_id || selected.id
+      await api.post(`/policy/issue/${encodeURIComponent(caseId)}`, v)
+      message.success('Policy issued successfully')
+      setIssueOpen(false)
+      load()
+    } catch (error) {
+      message.error(apiErrorMessage(error, 'Failed to issue policy'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   // Metrics
   const total    = cases.length
   const pending  = cases.filter(c => c.status === 'UNPROCESSED').length
@@ -243,16 +276,28 @@ export default function QueuePage() {
     },
     {
       title: 'Actions',
-      width: 140,
+      width: 180,
       render: (_: unknown, record: QueueCase) => (
         <div style={{ display: 'flex', gap: 6 }}>
-          {record.outcome?.includes('REFER') && (
-             <Tooltip title="Record final decision (referred cases)">
+          {/* Show Decide for any case not yet PROCESSED (including STP) */}
+          {(record.status !== 'PROCESSED') && (
+             <Tooltip title="Record final decision">
               <Button
                 size="small"
                 icon={<CheckCircleOutlined />}
                 style={{ borderColor: 'rgba(0,212,170,0.3)', color: 'var(--teal-400)' }}
                 onClick={() => openDecide(record)}
+              />
+            </Tooltip>
+          )}
+          {/* Show Issue Policy for PROCESSED + APPROVED cases */}
+          {(record.status === 'PROCESSED' && record.outcome?.includes('APPROVED')) && (
+             <Tooltip title="Issue policy for this approved case">
+              <Button
+                size="small"
+                icon={<FileAddOutlined />}
+                style={{ borderColor: 'rgba(34,197,94,0.3)', color: '#22c55e' }}
+                onClick={() => openIssue(record)}
               />
             </Tooltip>
           )}
@@ -427,6 +472,38 @@ export default function QueuePage() {
           </Form.Item>
           <Form.Item name="notes" label="Additional Notes" help="Specific tests, records, or questions to include in the APS letter sent to the physician">
             <TextArea rows={3} placeholder="e.g. Please include latest ECG, creatinine panel, and medication list from the past 12 months." />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      {/* Issue Policy modal */}
+      <Modal
+        title={<span style={{ color: 'var(--white)', fontFamily: 'var(--font-display)', fontWeight: 700 }}>
+          Issue Policy — {selected?.applicant_ref}
+        </span>}
+        open={issueOpen}
+        onCancel={() => setIssueOpen(false)}
+        onOk={handleIssue}
+        confirmLoading={submitting}
+        okText="Issue Policy"
+        styles={{ content: { background: 'var(--navy-800)', border: '1px solid var(--alpha-1)' },
+                  header: { background: 'var(--navy-800)' },
+                  footer: { background: 'var(--navy-800)' } }}
+      >
+        <Form form={issueForm} layout="vertical" style={{ marginTop: 16 }}>
+          <Form.Item name="nominee_name" label="Nominee Name" help="Full name of the nominee (optional)">
+            <Input placeholder="e.g. Priya Sharma" />
+          </Form.Item>
+          <Form.Item name="nominee_relation" label="Relation to Applicant" help="Relationship to the applicant (optional)">
+            <Input placeholder="e.g. Spouse, Child, Parent" />
+          </Form.Item>
+          <Form.Item name="premium_mode" label="Premium Payment Mode" initialValue="ANNUAL" help="How premiums will be collected">
+            <Select style={{ width: '100%' }}>
+              <Option value="ANNUAL">Annual</Option>
+              <Option value="HALF_YEARLY">Half-Yearly</Option>
+              <Option value="QUARTERLY">Quarterly</Option>
+              <Option value="MONTHLY">Monthly</Option>
+            </Select>
           </Form.Item>
         </Form>
       </Modal>

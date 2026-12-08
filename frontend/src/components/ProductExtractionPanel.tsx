@@ -132,6 +132,8 @@ export default function ProductExtractionPanel({ onExtractionComplete }: { onExt
   const fileInputRef = useRef<HTMLInputElement>(null)
   const uploadingRef = useRef(false) // Guard against duplicate uploads
   const [reviewForm] = Form.useForm()
+  // Track selected file for display with delete option
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
 
   // Load drafts on mount
   useEffect(() => {
@@ -150,14 +152,35 @@ export default function ProductExtractionPanel({ onExtractionComplete }: { onExt
     }
   }
 
-  // Handle file upload
-  const handleUpload = async (file: File) => {
+  // Handle file selection (show file with delete option before extraction)
+  const handleFileSelect = (file: File) => {
+    // Validate file type
+    const allowedExtensions = ['.pdf', '.docx', '.doc']
+    const fileExt = '.' + file.name.split('.').pop()?.toLowerCase()
+    if (!allowedExtensions.includes(fileExt)) {
+      message.error('Unsupported file type. Allowed: PDF, DOCX, DOC')
+      return
+    }
+    // Validate file size (10MB)
+    if (file.size > 10 * 1024 * 1024) {
+      message.error('File too large. Maximum size: 10MB')
+      return
+    }
+    setSelectedFile(file)
+  }
+
+  // Handle file upload/extraction
+  const handleUpload = async () => {
+    if (!selectedFile) {
+      message.error('Please select a file first')
+      return
+    }
     // Guard against duplicate uploads
     if (uploadingRef.current) return
     uploadingRef.current = true
     setUploading(true)
     const formData = new FormData()
-    formData.append('file', file)
+    formData.append('file', selectedFile)
 
     try {
       // Use aiApi (3 min timeout) for extraction since Ollama cold start can take 150s+
@@ -172,7 +195,7 @@ export default function ProductExtractionPanel({ onExtractionComplete }: { onExt
       if (draft?.draft_id) {
         setReviewDraft({
           id: draft.draft_id,
-          filename: file.name,
+          filename: selectedFile.name,
           status: 'pending_review',
           extracted_json: draft.product_config,
           evidence_links: draft.evidence,
@@ -195,10 +218,13 @@ export default function ProductExtractionPanel({ onExtractionComplete }: { onExt
           premium_terms: draft.product_config?.premium_terms ?? [],
         }
         setEditedConfig(configWithDefaults)
+        // Clear selected file after successful extraction
+        setSelectedFile(null)
       } else {
         message.error('Extraction succeeded but no draft ID returned')
       }
     } catch (e: any) {
+      console.error('Extraction error:', e) // DEBUG
       message.error(e?.response?.data?.detail || 'Extraction failed')
     } finally {
       setUploading(false)
@@ -206,10 +232,9 @@ export default function ProductExtractionPanel({ onExtractionComplete }: { onExt
     }
   }
 
-  // Prevent default upload behavior, we handle it manually
-  const beforeUpload = (file: File) => {
-    handleUpload(file)
-    return false // Prevent default upload
+  // Clear selected file
+  const clearSelectedFile = () => {
+    setSelectedFile(null)
   }
 
   // Open draft for review
@@ -373,7 +398,15 @@ export default function ProductExtractionPanel({ onExtractionComplete }: { onExt
         </div>
 
         <Dragger
-          beforeUpload={beforeUpload}
+          onChange={({ file }) => {
+            if (file.status === 'done' || file.status === 'removed') {
+              // Don't auto-upload, just track selection
+              return
+            }
+            if (file.originFileObj) {
+              handleFileSelect(file.originFileObj)
+            }
+          }}
           accept=".pdf,.docx,.doc"
           multiple={false}
           style={{ border: '2px dashed var(--alpha-07)', borderRadius: 10, minHeight: 120 }}
@@ -389,7 +422,28 @@ export default function ProductExtractionPanel({ onExtractionComplete }: { onExt
           </p>
         </Dragger>
 
-        {uploading && (
+        {/* Show selected file with delete option */}
+        {selectedFile && !uploading && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, padding: '12px 16px', background: 'var(--alpha-02)', border: '1px solid var(--alpha-07)', borderRadius: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <FileTextOutlined style={{ fontSize: 20, color: '#00d4aa' }} />
+              <div>
+                <div style={{ fontWeight: 500, color: 'var(--slate-200)' }}>{selectedFile.name}</div>
+                <div style={{ fontSize: 12, color: '#6b7280' }}>{(selectedFile.size / 1024).toFixed(1)} KB</div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <Button type="primary" icon={<UploadOutlined />} loading={uploading} onClick={handleUpload} disabled={!selectedFile}>
+                Extract
+              </Button>
+              <Button danger icon={<DeleteOutlined />} onClick={clearSelectedFile} disabled={uploading}>
+                Remove
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {uploading && selectedFile && (
           <Spin tip="Extracting product configuration…" style={{ marginTop: 16 }} />
         )}
       </Card>
