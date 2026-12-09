@@ -144,15 +144,38 @@ def _require_admin(user: CurrentUser):
     if user.role not in ADMIN_ROLES:
         raise HTTPException(status_code=403, detail="Admin role required")
 
-def _get_tenant(user: CurrentUser) -> str:
+def _get_tenant(user: CurrentUser, *, require_tenant: bool = False) -> str | None:
     """Get tenant_id from JWT token (already validated by auth dependency).
 
-    Avoids querying uw_user table which would be blocked by RLS policies
-    that require app.current_tenant_id to be set first.
+    For super_admin users, tenant_id may be None in the token (no tenant assigned).
+    If require_tenant is True (for write operations), query the database to get
+    the user's tenant_id from uw_user table. This works because middleware has
+    already set app.current_tenant_id session variable.
+
+    Returns None for super_admin read operations (meaning "all tenants"),
+    or the tenant_id string for write operations or non-super_admin users.
     """
-    if not user.tenant_id:
-        raise HTTPException(status_code=403, detail="User tenant not found in token")
-    return user.tenant_id
+    if user.tenant_id:
+        return user.tenant_id
+
+    # super_admin without tenant_id in token
+    if user.role == "super_admin":
+        if require_tenant:
+            # Query database for user's tenant_id (middleware has set RLS session vars)
+            from database import get_conn, release_conn
+            conn = get_conn(use_request_conn=True)
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT tenant_id::text FROM uw_user WHERE username=%s", (user.username,))
+                row = cur.fetchone()
+                cur.close()
+                if row:
+                    return str(row[0]) if isinstance(row, tuple) else str(row.get("tenant_id"))
+            finally:
+                release_conn(conn, request=None)
+        return None  # For read operations: "all tenants"
+
+    raise HTTPException(status_code=403, detail="User tenant not found in token")
 
 
 # ── Scale list & detail ───────────────────────────────────────────────────────
@@ -168,13 +191,22 @@ def list_scales(
     try:
         tenant_id = _get_tenant(user)
         cur = conn.cursor()
-        q = """
-            SELECT s.*, COUNT(t.id) AS tranche_count
-            FROM uw_rate_scale s
-            LEFT JOIN uw_scale_tranche t ON t.scale_id = s.id
-            WHERE s.tenant_id = %s::uuid
-        """
-        params: list = [tenant_id]
+        if tenant_id:
+            q = """
+                SELECT s.*, COUNT(t.id) AS tranche_count
+                FROM uw_rate_scale s
+                LEFT JOIN uw_scale_tranche t ON t.scale_id = s.id
+                WHERE s.tenant_id = %s::uuid
+            """
+            params: list = [tenant_id]
+        else:
+            # super_admin: see all scales across all tenants
+            q = """
+                SELECT s.*, COUNT(t.id) AS tranche_count
+                FROM uw_rate_scale s
+                LEFT JOIN uw_scale_tranche t ON t.scale_id = s.id
+            """
+            params = []
         if scale_type:
             q += " AND s.scale_type = %s"; params.append(scale_type)
         if active_only:
@@ -198,17 +230,26 @@ def list_attachments(
     try:
         tenant_id = _get_tenant(user)
         cur = conn.cursor()
-        # Join with products table to ensure we only return attachments
-        # for products belonging to the current tenant. This also ensures
-        # RLS on uw_rate_scale works correctly since we filter by tenant_id.
-        q = """
-            SELECT ps.*, s.name AS scale_name, s.scale_type, s.premium_output_type
-            FROM uw_product_scale ps
-            JOIN uw_rate_scale s ON s.id = ps.scale_id
-            JOIN products p ON p.product_code = ps.product_code
-            WHERE p.tenant_id = %s::uuid
-        """
-        params: list = [tenant_id]
+        if tenant_id:
+            # Join with products table to ensure we only return attachments
+            # for products belonging to the current tenant.
+            q = """
+                SELECT ps.*, s.name AS scale_name, s.scale_type, s.premium_output_type
+                FROM uw_product_scale ps
+                JOIN uw_rate_scale s ON s.id = ps.scale_id
+                JOIN products p ON p.product_code = ps.product_code
+                WHERE p.tenant_id = %s::uuid
+            """
+            params: list = [tenant_id]
+        else:
+            # super_admin: see all attachments across all tenants
+            q = """
+                SELECT ps.*, s.name AS scale_name, s.scale_type, s.premium_output_type
+                FROM uw_product_scale ps
+                JOIN uw_rate_scale s ON s.id = ps.scale_id
+                JOIN products p ON p.product_code = ps.product_code
+            """
+            params = []
         if product_code:
             q += " AND ps.product_code = %s"; params.append(product_code)
         q += " ORDER BY ps.created_at DESC"
@@ -226,10 +267,17 @@ def get_scale(request: Request, scale_id: str, user: CurrentUser = CurrentUser):
     try:
         tenant_id = _get_tenant(user)
         cur = conn.cursor()
-        cur.execute(
-            "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
-            (scale_id, tenant_id),
-        )
+        if tenant_id:
+            cur.execute(
+                "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
+                (scale_id, tenant_id),
+            )
+        else:
+            # super_admin: can access any scale
+            cur.execute(
+                "SELECT * FROM uw_rate_scale WHERE id=%s",
+                (scale_id,),
+            )
         scale = _row(cur.fetchone())
         if not scale:
             raise HTTPException(status_code=404, detail="Scale not found")
@@ -265,9 +313,10 @@ def get_scale(request: Request, scale_id: str, user: CurrentUser = CurrentUser):
 def create_scale(request: Request, body: ScaleIn, user: CurrentUser = CurrentUser):
     _require_admin(user)
     conn, release = _get_db(request)
-    conn.autocommit = False
     try:
-        tenant_id = _get_tenant(user)
+        tenant_id = _get_tenant(user, require_tenant=True)
+        if not tenant_id:
+            raise HTTPException(status_code=403, detail="Unable to determine tenant for scale creation")
         cur = conn.cursor()
 
         scale_id = str(uuid.uuid4())
@@ -335,14 +384,18 @@ def create_scale(request: Request, body: ScaleIn, user: CurrentUser = CurrentUse
 def update_scale(request: Request, scale_id: str, body: ScaleIn, user: CurrentUser = CurrentUser):
     _require_admin(user)
     conn, release = _get_db(request)
-    conn.autocommit = False
     try:
-        tenant_id = _get_tenant(user)
+        tenant_id = _get_tenant(user, require_tenant=True)
+        if not tenant_id:
+            raise HTTPException(status_code=403, detail="Unable to determine tenant for scale update")
         cur = conn.cursor()
-        cur.execute(
-            "SELECT id FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
-            (scale_id, tenant_id),
-        )
+        if user.role == "super_admin":
+            cur.execute("SELECT id FROM uw_rate_scale WHERE id=%s", (scale_id,))
+        else:
+            cur.execute(
+                "SELECT id FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
+                (scale_id, tenant_id),
+            )
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Scale not found")
         cur.execute(
@@ -371,14 +424,18 @@ def update_scale(request: Request, scale_id: str, body: ScaleIn, user: CurrentUs
 def delete_scale(request: Request, scale_id: str, user: CurrentUser = CurrentUser):
     _require_admin(user)
     conn, release = _get_db(request)
-    conn.autocommit = False
     try:
-        tenant_id = _get_tenant(user)
+        tenant_id = _get_tenant(user, require_tenant=True)
+        if not tenant_id:
+            raise HTTPException(status_code=403, detail="Unable to determine tenant for scale deletion")
         cur = conn.cursor()
-        cur.execute(
-            "DELETE FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
-            (scale_id, tenant_id),
-        )
+        if user.role == "super_admin":
+            cur.execute("DELETE FROM uw_rate_scale WHERE id=%s", (scale_id,))
+        else:
+            cur.execute(
+                "DELETE FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
+                (scale_id, tenant_id),
+            )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Scale not found")
         conn.commit(); cur.close()
@@ -398,14 +455,18 @@ def delete_scale(request: Request, scale_id: str, user: CurrentUser = CurrentUse
 def add_tranche(request: Request, scale_id: str, body: TrancheIn, user: CurrentUser = CurrentUser):
     _require_admin(user)
     conn, release = _get_db(request)
-    conn.autocommit = False
     try:
-        tenant_id = _get_tenant(user)
+        tenant_id = _get_tenant(user, require_tenant=True)
+        if not tenant_id:
+            raise HTTPException(status_code=403, detail="Unable to determine tenant for tranche creation")
         cur = conn.cursor()
-        cur.execute(
-            "SELECT id FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
-            (scale_id, tenant_id),
-        )
+        if user.role == "super_admin":
+            cur.execute("SELECT id FROM uw_rate_scale WHERE id=%s", (scale_id,))
+        else:
+            cur.execute(
+                "SELECT id FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
+                (scale_id, tenant_id),
+            )
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Scale not found")
 
@@ -458,13 +519,28 @@ def add_tranche(request: Request, scale_id: str, body: TrancheIn, user: CurrentU
 def delete_tranche(request: Request, scale_id: str, tranche_id: str, user: CurrentUser = CurrentUser):
     _require_admin(user)
     conn, release = _get_db(request)
-    conn.autocommit = False
     try:
+        tenant_id = _get_tenant(user, require_tenant=True)
+        if not tenant_id:
+            raise HTTPException(status_code=403, detail="Unable to determine tenant for tranche deletion")
         cur = conn.cursor()
-        cur.execute(
-            "DELETE FROM uw_scale_tranche WHERE id=%s AND scale_id=%s",
-            (tranche_id, scale_id),
-        )
+        if user.role == "super_admin":
+            cur.execute(
+                "DELETE FROM uw_scale_tranche WHERE id=%s AND scale_id=%s",
+                (tranche_id, scale_id),
+            )
+        else:
+            # Verify scale belongs to tenant first
+            cur.execute(
+                "SELECT 1 FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
+                (scale_id, tenant_id),
+            )
+            if not cur.fetchone():
+                raise HTTPException(status_code=404, detail="Scale not found")
+            cur.execute(
+                "DELETE FROM uw_scale_tranche WHERE id=%s AND scale_id=%s",
+                (tranche_id, scale_id),
+            )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Tranche not found")
         conn.commit(); cur.close()
@@ -484,22 +560,35 @@ def delete_tranche(request: Request, scale_id: str, tranche_id: str, user: Curre
 def attach_to_product(request: Request, body: ProductScaleIn, user: CurrentUser = CurrentUser):
     _require_admin(user)
     conn, release = _get_db(request)
-    conn.autocommit = False
     try:
-        tenant_id = _get_tenant(user)
+        tenant_id = _get_tenant(user, require_tenant=True)
+        if not tenant_id:
+            raise HTTPException(status_code=403, detail="Unable to determine tenant for attachment")
         cur = conn.cursor()
-        # Verify product belongs to current tenant
-        cur.execute(
-            "SELECT 1 FROM products WHERE product_code = %s AND tenant_id = %s::uuid",
-            (body.product_code, tenant_id),
-        )
+        # Verify product belongs to current tenant (or any tenant for super_admin)
+        if user.role == "super_admin":
+            cur.execute(
+                "SELECT 1 FROM products WHERE product_code = %s",
+                (body.product_code,),
+            )
+        else:
+            cur.execute(
+                "SELECT 1 FROM products WHERE product_code = %s AND tenant_id = %s::uuid",
+                (body.product_code, tenant_id),
+            )
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail=f"Product '{body.product_code}' not found")
-        # Verify scale belongs to current tenant
-        cur.execute(
-            "SELECT 1 FROM uw_rate_scale WHERE id = %s::uuid AND tenant_id = %s::uuid",
-            (body.scale_id, tenant_id),
-        )
+        # Verify scale belongs to current tenant (or any tenant for super_admin)
+        if user.role == "super_admin":
+            cur.execute(
+                "SELECT 1 FROM uw_rate_scale WHERE id = %s::uuid",
+                (body.scale_id,),
+            )
+        else:
+            cur.execute(
+                "SELECT 1 FROM uw_rate_scale WHERE id = %s::uuid AND tenant_id = %s::uuid",
+                (body.scale_id, tenant_id),
+            )
         if not cur.fetchone():
             raise HTTPException(status_code=404, detail="Scale not found")
         cur.execute(
@@ -511,10 +600,12 @@ def attach_to_product(request: Request, body: ProductScaleIn, user: CurrentUser 
             (str(uuid.uuid4()), body.product_code,
              body.scale_id, body.effective_from, user.username),
         )
-        conn.commit(); cur.close()
+        conn.commit()
+        cur.close()
         return {"message": "Scale attached to product"}
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as exc:
         conn.rollback()
         raise HTTPException(status_code=500, detail=str(exc))
@@ -526,27 +617,41 @@ def attach_to_product(request: Request, body: ProductScaleIn, user: CurrentUser 
 def detach_from_product(request: Request, attachment_id: str, user: CurrentUser = CurrentUser):
     _require_admin(user)
     conn, release = _get_db(request)
-    conn.autocommit = False
     try:
-        tenant_id = _get_tenant(user)
+        tenant_id = _get_tenant(user, require_tenant=True)
+        if not tenant_id:
+            raise HTTPException(status_code=403, detail="Unable to determine tenant for detachment")
         cur = conn.cursor()
         # Verify attachment exists and belongs to a product in current tenant
-        cur.execute(
-            """
-            DELETE FROM uw_product_scale ps
-            USING products p
-            WHERE ps.id = %s::uuid
-              AND p.product_code = ps.product_code
-              AND p.tenant_id = %s::uuid
-            """,
-            (attachment_id, tenant_id),
-        )
+        if user.role == "super_admin":
+            cur.execute(
+                """
+                DELETE FROM uw_product_scale ps
+                USING products p
+                WHERE ps.id = %s::uuid
+                  AND p.product_code = ps.product_code
+                """,
+                (attachment_id,),
+            )
+        else:
+            cur.execute(
+                """
+                DELETE FROM uw_product_scale ps
+                USING products p
+                WHERE ps.id = %s::uuid
+                  AND p.product_code = ps.product_code
+                  AND p.tenant_id = %s::uuid
+                """,
+                (attachment_id, tenant_id),
+            )
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Attachment not found")
-        conn.commit(); cur.close()
+        conn.commit()
+        cur.close()
         return {"message": "Attachment removed"}
     except HTTPException:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     except Exception as exc:
         conn.rollback()
         raise HTTPException(status_code=500, detail=str(exc))
@@ -656,10 +761,17 @@ def validate_scale(request: Request, scale_id: str, user: CurrentUser = CurrentU
     try:
         tenant_id = _get_tenant(user)
         cur = conn.cursor()
-        cur.execute(
-            "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
-            (scale_id, tenant_id),
-        )
+        if tenant_id:
+            cur.execute(
+                "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
+                (scale_id, tenant_id),
+            )
+        else:
+            # super_admin: can validate any scale
+            cur.execute(
+                "SELECT * FROM uw_rate_scale WHERE id=%s",
+                (scale_id,),
+            )
         scale = _row(cur.fetchone())
         if not scale:
             raise HTTPException(status_code=404, detail="Scale not found")
@@ -815,10 +927,17 @@ def check_age_coverage(request: Request, scale_id: str, user: CurrentUser = Curr
     try:
         tenant_id = _get_tenant(user)
         cur = conn.cursor()
-        cur.execute(
-            "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
-            (scale_id, tenant_id),
-        )
+        if tenant_id:
+            cur.execute(
+                "SELECT * FROM uw_rate_scale WHERE id=%s AND tenant_id=%s",
+                (scale_id, tenant_id),
+            )
+        else:
+            # super_admin: can check any scale
+            cur.execute(
+                "SELECT * FROM uw_rate_scale WHERE id=%s",
+                (scale_id,),
+            )
         scale = _row(cur.fetchone())
         if not scale:
             raise HTTPException(status_code=404, detail="Scale not found")
@@ -883,3 +1002,4 @@ def check_age_coverage(request: Request, scale_id: str, user: CurrentUser = Curr
     finally:
         release(conn)
 
+# cache bust
