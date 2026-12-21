@@ -32,8 +32,8 @@ if [ -L /etc/nginx/sites-enabled/default ]; then
     echo "   → Removed default server config"
 fi
 
-# Remove old riskuw.conf if it exists
-if [ -L /etc/nginx/sites-enabled/riskuw.conf ]; then
+# Remove old riskuw.conf if it exists (could be symlink or regular file)
+if [ -e /etc/nginx/sites-enabled/riskuw.conf ]; then
     rm /etc/nginx/sites-enabled/riskuw.conf
     echo "   → Removed old riskuw.conf"
 fi
