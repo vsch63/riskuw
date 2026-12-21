@@ -3,9 +3,10 @@
 # Run this on the production server as root
 #
 # This script:
-# 1. Updates nginx config to proxy to frontend container (port 3002)
-# 2. Applies the correct API routing with /api prefix
-# 3. Reloads nginx to serve the React SPA
+# 1. Stops certbot (which resets nginx configs)
+# 2. Updates nginx config to proxy to frontend container (port 3002)
+# 3. Applies the correct API routing with /api prefix
+# 4. Starts nginx fresh
 
 set -e
 
@@ -19,8 +20,20 @@ if [ "$(id -u)" -ne 0 ]; then
    exit 1
 fi
 
+# Stop certbot to prevent it from resetting nginx configs
+echo "[1/5] Stopping certbot (prevents config reset)..."
+systemctl stop certbot.timer 2>/dev/null || true
+systemctl stop certbot.service 2>/dev/null || true
+echo "   → Certbot stopped"
+
+# Stop nginx completely (not just reload)
+echo "[2/5] Stopping nginx..."
+nginx -s stop 2>/dev/null || killall nginx 2>/dev/null || true
+sleep 2
+echo "   → Nginx stopped"
+
 # Backup existing nginx config
-echo "[1/4] Backing up existing nginx config..."
+echo "[3/5] Backing up existing nginx config..."
 if [ -f /etc/nginx/sites-enabled/riskuw.conf ]; then
     cp /etc/nginx/sites-enabled/riskuw.conf /etc/nginx/sites-enabled/riskuw.conf.bak
     echo "   → Backed up to riskuw.conf.bak"
@@ -39,7 +52,7 @@ if [ -e /etc/nginx/sites-enabled/riskuw.conf ]; then
 fi
 
 # Create nginx configuration that proxies to Docker frontend
-echo "[2/4] Installing nginx configuration..."
+echo "[4/5] Installing nginx configuration..."
 cat > /etc/nginx/sites-available/riskuw << 'EOF'
 server {
     listen 80 default_server;
@@ -79,11 +92,18 @@ EOF
 # Enable the configuration
 ln -sf /etc/nginx/sites-available/riskuw /etc/nginx/sites-enabled/riskuw
 
-echo "[3/4] Testing nginx configuration..."
-nginx -t
+echo "[5/5] Testing and starting nginx..."
+nginx -t && nginx
 
-echo "[4/4] Reloading nginx..."
-nginx -s reload
+echo "=========================================="
+echo "Deployment Complete"
+echo "=========================================="
+echo ""
+echo "Verify deployment:"
+echo "  curl -I http://localhost"
+echo "  curl http://localhost | head -10"
+echo ""
+echo "Expected: Should return React app HTML, not default nginx page"
 
 echo "=========================================="
 echo "Deployment Complete"
