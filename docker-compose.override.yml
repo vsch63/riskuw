@@ -1,0 +1,21 @@
+# Override file to fix nginx connectivity
+# The frontend needs to be on dnb_default network so dnb_nginx can reach it
+
+version: '3.8'
+services:
+  frontend:
+    # Add dnb_default network so dnb_nginx can reach it via hostname 'frontend'
+    networks:
+      - dnb_default
+  fastapi:
+    networks:
+      - dnb_default
+  worker:
+    networks:
+      - dnb_default
+
+networks:
+  dnb_default:
+    external: true
+  riskuw-network:
+    external: true
